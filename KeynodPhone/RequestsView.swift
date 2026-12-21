@@ -254,6 +254,7 @@ private struct RequestCard: View {
         switch request.kind {
         case "create": return "plus.circle"
         case "delete": return "trash"
+        case "allow": return "checkmark.shield"
         default: return "key"
         }
     }
@@ -310,6 +311,7 @@ struct KindBadge: View {
         case "get": return ("Get", "eye", .orange)
         case "create": return ("New secret", "plus.circle", .green)
         case "delete": return ("Delete secret", "trash", .red)
+        case "allow": return ("Allow mapping", "checkmark.shield", .teal)
         case "permission": return ("Permission", "lock.shield", .orange)
         case "reply": return ("Reply", "bubble.left.and.bubble.right", .purple)
         case "decide": return ("Decision", "questionmark.bubble", .blue)

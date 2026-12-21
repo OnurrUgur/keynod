@@ -1,0 +1,71 @@
+import CryptoKit
+import Foundation
+
+/// The project mapping files (`keynod.toml`) the user allowed with `keynod allow`.
+/// Kept by the app in `allowed-maps.json` in the data folder and sealed with the
+/// vault seal key (see `MapGrants`): a list that doesn't check allows nothing, so
+/// a process that edits the file can't allow a mapping without the approval.
+/// Used from the CLI server's threads.
+final class MapTrust {
+    static let shared = MapTrust()
+
+    private let lock = NSLock()
+    private let fileURL = Store.dataDir.appendingPathComponent("allowed-maps.json")
+    private var loaded = false
+    private var key: SymmetricKey?
+    private var keyProblem: String?
+    private var grants: [MapGrants.Grant] = []
+
+    /// True when the mapping file at `path` (its real path) was allowed with exactly these contents.
+    func isAllowed(path: String, digest: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        loadIfNeeded()
+        return MapGrants.isAllowed(grants, path: path, digest: digest)
+    }
+
+    /// Allows these contents of the mapping file at `path`, replacing an older allowance for it.
+    func allow(path: String, digest: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        loadIfNeeded()
+        let updated = MapGrants.allowing(grants, path: path, digest: digest)
+        try write(updated)
+        grants = updated
+    }
+
+    /// Takes the allowance for `path` away. False when there was none.
+    func deny(path: String) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        loadIfNeeded()
+        let updated = MapGrants.removing(grants, path: path)
+        guard updated.count != grants.count else { return false }
+        try write(updated)
+        grants = updated
+        return true
+    }
+
+    private func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        do {
+            key = try VaultSealKey.key.loadOrCreate().key
+        } catch {
+            keyProblem = "\(error)"
+            NSLog("%@", "Keynod: no seal key for allowed project mappings: \(error)")
+            return
+        }
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        if let opened = MapGrants.open(data, key: key) {
+            grants = opened
+        } else {
+            NSLog("Keynod: allowed-maps.json has no valid seal; no project mapping is allowed until it is allowed again")
+        }
+    }
+
+    private func write(_ list: [MapGrants.Grant]) throws {
+        guard let key else { throw CLIError("no seal key (\(keyProblem ?? "unknown reason"))") }
+        guard let data = MapGrants.seal(list, key: key) else { throw CLIError("could not encode the list") }
+        Store.makeDataDir()
+        try data.write(to: fileURL, options: .atomic)
+        chmod(fileURL.path, 0o600)
+    }
+}

@@ -82,6 +82,10 @@ keynod secret delete <id or full title>...
 # Run a command with secrets injected into env vars or 0600 temp files
 # Non-TTY stdout/stderr replaces secret values with <concealed>
 keynod run --env ANTHROPIC_API_KEY="Anthropic/Key" --file P8="App Store Connect/Private Key" -- fastlane beta
+# Or let the project's keynod.toml name them (no --env or --file), once you've allowed it
+keynod allow [path]   # always prompts; refused inside Claude Code
+keynod run -- fastlane beta
+keynod deny [path]
 
 # Write a secret to a 0600 file (warns if inside git and not ignored)
 keynod inject "Stripe/Live Key" --to .env.local [--force]
@@ -135,6 +139,30 @@ When **Remote Mode** is on:
 When Remote Mode is off, Keynod isn't running, the socket is held by a program that isn't Keynod, or `KEYNOD_HOOKS_OFF=1` is set, the hooks exit silently so Claude Code behaves normally.
 
 Questions sent to the iPhone (the Bash command, Claude's last message) travel through iCloud and the push notification in readable text. Keynod replaces the secrets Key Catcher recognises with a marker before they leave the Mac, but that is best effort.
+
+## Project Mapping (`keynod.toml`)
+
+Put a `keynod.toml` next to your code and commit it. It holds no values, only which field goes into which variable:
+
+```toml
+# keynod.toml: which Keynod secrets this project uses. No values; safe to commit.
+[env]
+OPENAI_API_KEY = "OpenAI/Key"
+STRIPE_SECRET_KEY = "Stripe/Live Key"
+
+[files]
+ASC_KEY_PATH = "App Store Connect/Private Key"   # a 0600 temp file; the variable holds its path
+```
+
+Then `keynod run -- npm start` (with no `--env` or `--file`) uses the nearest `keynod.toml` from the current folder up, stopping at your home folder. With `--env` or `--file`, the mapping isn't read: the command line means exactly what it says.
+
+A mapping releases nothing until you allow it. A repository you clone could ship one asking for your Stripe key next to a script that sends it somewhere, so, like `direnv allow`:
+
+- `keynod allow` prints what the file maps, then asks for Touch ID / Face ID. The dialog names the file and every reference in it. Run it in your own terminal: it is refused inside Claude Code, where an agent could have just edited the file.
+- The allowance is for that file's real path and its exact contents (SHA-256). Any change, including a `git pull` that adds a line, needs a new `keynod allow`. `keynod deny` takes it away.
+- Every `run` still asks as before, naming each field it releases; inside Claude Code, every time.
+
+The allowed files are kept by the app in `allowed-maps.json`, sealed like `vault.json`: a list changed outside the app allows nothing.
 
 ## iPhone Face ID Approvals
 
