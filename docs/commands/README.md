@@ -10,11 +10,13 @@
 | [`run`](run.md) | Run a command with secrets in its environment or in `0600` temporary files | yes¹ |
 | [`allow` / `deny`](allow.md) | Trust a project's `keynod.toml`, or take that trust back | `allow` every time |
 | [`inject`](inject.md) | Write one secret to a `0600` file | yes¹ |
-| [`get`](get.md) | Print a value (needs `--reveal`; refused inside Claude Code) | every time |
+| [`mapping`](allow.md#checking-a-mapping) | Which `keynod.toml` applies and whether it is allowed | no |
+| [`get`](get.md) | Print a value (needs `--reveal`; refused to agents) | every time |
 | [`decide` / `code`](decide.md) | Ask your paired iPhone a question or for a code, from a script | on the iPhone |
 | [`hooks`](hooks.md) | Install, remove or check the Claude Code hooks | no |
+| [`mcp`](../mcp.md) | MCP server for agents: list secrets, run commands, never a value | each run it starts¹ |
 
-¹ Every time inside Claude Code. Elsewhere, the identical command from the same shell may repeat for 5 minutes without asking.
+¹ Every time inside Claude Code and under `keynod mcp`. Elsewhere, the identical command from the same shell may repeat for 5 minutes without asking.
 
 ## References
 

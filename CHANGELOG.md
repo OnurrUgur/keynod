@@ -6,10 +6,15 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `keynod mcp`: an MCP server built into the command. Its tools list secrets by name (`list_secrets`), run a command with them through `keynod run` (`run_with_secrets`, one approval per run) and say whether a project's `keynod.toml` is allowed (`mapping_status`). None returns a value. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- `keynod mapping [path]`: which `keynod.toml` applies, what it maps and whether it is allowed; asks for nothing. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
 - A short page for each command in [`docs/commands`](docs/commands/README.md), an install guide and this changelog. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
 
 ### Changed
 
+- `keynod run` also hides a released value's base64, base64url, percent-encoded, hex and JSON-escaped forms in output that isn't a terminal. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- Commands started under `keynod mcp` are treated like Claude Code's, whichever client started the server: every run asks, and `get` and `allow` are refused. `get` and `allow` are also refused to a detached caller (its parent is launchd), such as a LaunchAgent or cron job. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- A `run`, `inject` or `get` whose command stops while its approval is up is withdrawn: the dialog closes and nothing is released. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
 - The README leads with what Keynod does and a feature list; the full command reference moved to `docs/commands`. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
 
 ## [0.2.0] - 2026-12-21
