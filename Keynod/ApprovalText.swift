@@ -180,12 +180,40 @@ enum ApprovalText {
         return destination(argv[at + 1], cwd: cwd, home: home, realpath: realpath) == target
     }
 
+    /// The file a `keynod import` command line names, resolved like a destination
+    /// (see `destination`): the one argument after `import` that isn't a flag,
+    /// where `--title` takes a value and `--dry-run` takes none. Nil when there
+    /// isn't exactly one, or another flag appears. The command parses its
+    /// arguments the same way, so the approval names the file it read.
+    static func importSource(argv: [String], cwd: String, home: String, realpath: (String) -> String?) -> String? {
+        guard argv.count >= 3, argv[1] == "import" else { return nil }
+        var file: String?
+        var i = 2
+        while i < argv.count {
+            let argument = argv[i]
+            if argument == "--title" {
+                guard i + 1 < argv.count else { return nil }
+                i += 2
+                continue
+            }
+            if argument == "--dry-run" {
+                i += 1
+                continue
+            }
+            guard !argument.hasPrefix("-"), file == nil else { return nil }
+            file = argument
+            i += 1
+        }
+        guard let file else { return nil }
+        return destination(file, cwd: cwd, home: home, realpath: realpath)
+    }
+
     // MARK: What is asking
 
     /// The full, unshortened command a request comes from: for `run` the real
     /// file that will be executed (absolute path) and its arguments, each
     /// shown as it runs (see `displayArgument`); for `inject` the destination
-    /// as it will be written.
+    /// as it will be written; for `import` the file the values were read from.
     static func command(purpose: String, argv: [String], home: String, exec: String? = nil, target: String? = nil) -> CommandText {
         var text = "\(tool) \(purpose)"
         if purpose == "run", let dd = runSeparator(argv), dd + 1 < argv.count {
@@ -194,6 +222,8 @@ enum ApprovalText {
         } else if purpose == "inject" {
             if let target { text += " --to " + tilde(target, home: home) }
             if argv.dropFirst(2).contains("--force") { text += " --force" }
+        } else if purpose == "import" {
+            if let target { text += " " + tilde(target, home: home) }
         }
         return CommandText(lead: flatten(text), program: nil, arguments: "")
     }

@@ -20,6 +20,10 @@ enum CLI {
                                                  stdin), so it stays out of argv and shell history
       keynod secret delete <id or full title>... permanently delete secrets and their values
                                                  (asks for approval every time; exact id or full title only)
+      keynod import <file> [--title "T"] [--dry-run]
+                                                 store the variables of a .env file as one new secret,
+                                                 one concealed field per variable (asks for approval;
+                                                 never prints a value; the file itself is left as it is)
       keynod run [--env NAME=ref]... [--file NAME=ref]... -- cmd args...
                                                  run cmd with secrets in its environment / temp files
                                                  (non-TTY output replaces secret values with <concealed>)
@@ -46,6 +50,7 @@ enum CLI {
         case "help", "-h", "--help": print(usage); exit(0)
         case "list": list(args)
         case "secret": secret(args)
+        case "import": importFile(args)
         case "run": runCommand(args)
         case "inject": inject(args)
         case "get": get(args)
@@ -187,6 +192,118 @@ enum CLI {
         let reply = call(CLIRequest(op: "create", cwd: cwd(), title: title, details: details, fields: fields))
         print(reply.message ?? "created")
         exit(0)
+    }
+
+    // MARK: import
+
+    private static let importUsage = "usage: keynod import <file> [--title \"T\"] [--dry-run]"
+
+    /// `keynod import <file>`: the variables of a dotenv file become one new secret, one concealed
+    /// field per variable, in a single `create` request (always approved; see `CLIServer.create`).
+    /// The app names the file from this command's arguments, so they are parsed the way
+    /// `ApprovalText.importSource` parses them.
+    private static func importFile(_ args: [String]) -> Never {
+        var path: String?, title: String?, dryRun = false
+        var i = 0
+        while i < args.count {
+            let a = args[i]
+            switch a {
+            case "--help", "-h": print(usage); exit(0)
+            case "--title":
+                guard title == nil else { fail("import: --title may be given only once") }
+                guard i + 1 < args.count else { fail("import: --title needs a value") }
+                title = args[i + 1]
+                i += 1
+            case "--dry-run": dryRun = true
+            default:
+                guard path == nil, !a.hasPrefix("-") else { fail("import: unexpected \"\(a)\" (\(importUsage))") }
+                path = a
+            }
+            i += 1
+        }
+        guard let path else { fail(importUsage) }
+        guard let file = ApprovalText.destination(path, cwd: cwd(), home: NSHomeDirectory(), realpath: realPath) else {
+            fail("import: unsupported path \"\(path)\" (use an absolute, relative or ~/ path)")
+        }
+        let shown = ApprovalText.tilde(file, home: NSHomeDirectory())
+        let data = readImportFile(file, shown: shown)
+        guard let text = String(data: data, encoding: .utf8) else { fail("import: \(shown) is not UTF-8 text") }
+        let plan: DotEnv.Plan
+        do {
+            plan = try DotEnv.plan(try DotEnv.parse(text))
+        } catch {
+            fail("import: \(shown): \(error)")
+        }
+        let name = (title ?? DotEnv.defaultTitle(for: file)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains("\n") else { fail("import: the title must be one non-empty line") }
+        let names = plan.variables.map(\.name)
+        plan.notes.forEach { fputs("keynod: note: \($0)\n", stderr) }
+
+        if dryRun {
+            print("would import \(names.count) variable\(names.count == 1 ? "" : "s") from \(shown) into \"\(name)\":")
+            print("  " + names.joined(separator: ", "))
+            exit(0)
+        }
+
+        // `secret add` never changes an existing secret; say so before asking for approval.
+        let existing = call(CLIRequest(op: "list")).secrets ?? []
+        if existing.contains(where: { CLIRef.normalize($0.title) == CLIRef.normalize(name) }) {
+            fail("import: a secret titled \"\(name)\" already exists; choose another with --title \"...\"")
+        }
+
+        let fields = plan.variables.map { CLIField(label: $0.name, concealed: true, data: Data($0.value.utf8)) }
+        let reply = call(CLIRequest(op: "create", cwd: cwd(), purpose: "import", title: name, fields: fields))
+        print(reply.message.map { $0.replacingOccurrences(of: "created ", with: "imported into ", options: .anchored) }
+            ?? "imported into \"\(name)\"")
+        print("  " + names.joined(separator: ", "))
+        print("")
+        print("Use them through Keynod, e.g.:")
+        print("  keynod run --env \(names[0])=\"\(name)/\(names[0])\" -- <command>")
+        print("")
+        print("The values are still in plain text in \(shown). Once nothing reads the file, delete it")
+        print("(rm \(shown)) or empty its values.")
+        switch gitHistory(of: file) {
+        case .tracked:
+            print("warning: \(shown) is tracked by git, so these values are in the repository's history.")
+        case .committed:
+            print("warning: \(shown) was committed to git before, so these values are in the repository's history.")
+        case .untracked:
+            break
+        }
+        print("A key that was ever committed, shared, or read by an AI agent is not safe just because it moved:")
+        print("rotate it with its provider and store the new one.")
+        exit(0)
+    }
+
+    /// The file `keynod import` reads: a regular file, not a symlink (so the approval names the
+    /// file that was read), at most 1 MB.
+    private static func readImportFile(_ file: String, shown: String) -> Data {
+        let fd = open(file, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ELOOP {
+                fail("import: \(shown) is a symlink; import the file it points to (\(realPath(file) ?? "unknown"))")
+            }
+            fail("import: could not open \(shown): \(String(cString: strerror(errno)))")
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { fail("import: \(shown) is not a regular file") }
+        guard Int(info.st_size) <= AppModel.maxFileSize else { fail("import: \(shown) is larger than 1 MB") }
+        let data = handle.readDataToEndOfFile()
+        guard data.count <= AppModel.maxFileSize else { fail("import: \(shown) is larger than 1 MB") }
+        return data
+    }
+
+    private enum GitHistory { case untracked, tracked, committed }
+
+    /// Whether git knows the file: tracked now, or in some commit. Local only (no network).
+    private static func gitHistory(of file: String) -> GitHistory {
+        let dir = (file as NSString).deletingLastPathComponent
+        let name = (file as NSString).lastPathComponent
+        guard git(dir, ["rev-parse", "--is-inside-work-tree"]) == 0 else { return .untracked }
+        if git(dir, ["ls-files", "--error-unmatch", "--", name]) == 0 { return .tracked }
+        let log = gitOutput(dir, ["log", "--all", "--format=%h", "-n", "1", "--", name])
+        return (log ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .untracked : .committed
     }
 
     /// Reads a line from the terminal without echoing it (`readpassphrase`).
@@ -665,6 +782,21 @@ enum CLI {
         let dir = (path as NSString).deletingLastPathComponent
         guard git(dir, ["rev-parse", "--is-inside-work-tree"]) == 0 else { return true }
         return git(dir, ["check-ignore", "-q", path]) == 0
+    }
+
+    /// What a git command printed, or nil when it failed.
+    private static func gitOutput(_ dir: String, _ args: [String]) -> String? {
+        let p = Process()
+        let out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.arguments = ["-C", dir] + args
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     private static func git(_ dir: String, _ args: [String]) -> Int32 {
