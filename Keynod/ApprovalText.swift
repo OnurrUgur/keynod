@@ -292,6 +292,14 @@ enum ApprovalText {
         elideEnd(flatten(redact(sanitize(summary))), 400)
     }
 
+    /// How a parent process is named in "who": this program's own MCP server (`keynod mcp`: the
+    /// same executable, by its real path, started with `mcp`) as "keynod mcp", anything else by
+    /// its file name. Both come from the kernel, not from the caller.
+    static func parentName(name: String, path: String?, argv: [String], ownExecutable: String?) -> String {
+        if let path, let ownExecutable, path == ownExecutable, argv.count >= 2, argv[1] == "mcp" { return "\(tool) mcp" }
+        return name
+    }
+
     /// Who is asking, by the client's parent processes (nearest first).
     /// `parentPID` 1 means the client was detached from its shell (its parent is launchd).
     static func who(parents: [String], parentPID: pid_t?, fromClaude: Bool) -> String {

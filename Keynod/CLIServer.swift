@@ -141,6 +141,7 @@ final class CLIServer {
         case "ask": return question(req, caller: caller, connection: connection)
         case "allow": return allowMap(req, caller: caller)
         case "deny": return denyMap(caller: caller)
+        case "mapping": return mappingStatus(caller: caller)
         default: return .failure("unknown operation \"\(req.op)\"")
         }
     }
@@ -571,6 +572,18 @@ final class CLIServer {
         }
     }
 
+    /// `keynod mapping` (and `keynod mcp`'s mapping_status): whether a mapping file is allowed with
+    /// exactly the contents the command read. No approval: it releases nothing and changes nothing.
+    private func mappingStatus(caller: CallerInfo) -> CLIResponse {
+        guard let path = caller.mapping, path.hasPrefix("/"), let digest = caller.mappingDigest,
+              ProjectMap.isDigest(digest) else {
+            return .failure("refused: no project mapping file named")
+        }
+        var response = CLIResponse(ok: true)
+        response.allowed = MapTrust.shared.isAllowed(path: path, digest: digest)
+        return response
+    }
+
     private static func value(of field: SecretField, approval: CLIApproval?) throws -> Data {
         guard case .phone(let keys)? = approval else {
             var context: LAContext?
@@ -791,6 +804,9 @@ struct CallerInfo {
     static let incompleteMessage = "refused: the calling process can't be identified (it has exited, or its "
         + "arguments or working directory can't be read)"
 
+    /// This app's own executable (real path): a parent running it as `keynod mcp` is named so.
+    private static let ownExecutable = AppIdentity.realExecutablePath()
+
     let pid: pid_t
     /// From the kernel, for the verified pid.
     let argv: [String]
@@ -835,8 +851,9 @@ struct CallerInfo {
             let name = path.map { URL(fileURLWithPath: $0).lastPathComponent }
                 ?? args.first.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "?"
             let claude = ClaudeProcess.matches(name: name, path: path, argv: args)
-            entries.append(Entry(pid: p, start: ProcInfo.startTime(of: p), path: path,
-                                 display: claude ? "claude" : name, isClaude: claude))
+            let display = claude ? "claude"
+                : ApprovalText.parentName(name: name, path: path, argv: args, ownExecutable: Self.ownExecutable)
+            entries.append(Entry(pid: p, start: ProcInfo.startTime(of: p), path: path, display: display, isClaude: claude))
             current = ProcInfo.parent(of: p)
         }
         chain = entries

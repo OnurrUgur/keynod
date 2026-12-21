@@ -326,6 +326,20 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertEqual(ApprovalText.who(parents: ["claude"], parentPID: 10, fromClaude: true), "claude")
     }
 
+    func testParentNameShowsKeynodsOwnMCPServer() {
+        let own = "/Applications/Keynod.app/Contents/MacOS/Keynod"
+        XCTAssertEqual(ApprovalText.parentName(name: "Keynod", path: own, argv: ["keynod", "mcp"], ownExecutable: own),
+                       "keynod mcp")
+        // The same binary doing something else, another program started as "mcp", or no path: the file name.
+        XCTAssertEqual(ApprovalText.parentName(name: "Keynod", path: own, argv: ["keynod", "run"], ownExecutable: own), "Keynod")
+        XCTAssertEqual(ApprovalText.parentName(name: "node", path: "/usr/local/bin/node", argv: ["node", "mcp"],
+                                               ownExecutable: own), "node")
+        XCTAssertEqual(ApprovalText.parentName(name: "Keynod", path: nil, argv: ["keynod", "mcp"], ownExecutable: own), "Keynod")
+        XCTAssertEqual(ApprovalText.parentName(name: "Keynod", path: own, argv: ["keynod", "mcp"], ownExecutable: nil), "Keynod")
+        XCTAssertEqual(ApprovalText.who(parents: ["keynod mcp", "claude"], parentPID: 10, fromClaude: true),
+                       "claude \u{2190} keynod mcp")
+    }
+
     func testWhoSaysSoWhenTheCallerIsDetached() {
         XCTAssertEqual(ApprovalText.who(parents: [], parentPID: 1, fromClaude: false), "a detached process (its parent is launchd)")
         XCTAssertEqual(ApprovalText.who(parents: [], parentPID: nil, fromClaude: false), "an unknown parent process")
