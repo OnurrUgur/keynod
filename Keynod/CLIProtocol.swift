@@ -7,14 +7,15 @@ import Foundation
 /// The app checks who is calling itself: the peer's code signature and audit token, then the sealed
 /// request's `caller` block, whose pid must be the peer's; arguments, directory and parents come from the kernel.
 struct CLIRequest: Codable {
-    /// "list", "read", "create", "delete" or "ask".
+    /// "list", "read", "create", "delete", "ask", "allow" or "deny".
     var op: String
     /// The command's working directory. Not used by the app, which reads it from the kernel.
     var cwd: String?
-    /// For "read": "run", "inject" or "get".
+    /// For "read": "run", "inject" or "get". For "create": nil (`secret add`) or "import"
+    /// (`keynod import`; the app then names the file from the caller's arguments).
     var purpose: String?
     /// For "read": `<secret>/<field label>` references. For "delete": the secrets to delete,
-    /// each by its id or its full title.
+    /// each by its id or its full title. For "allow": the references the mapping file names.
     var refs: [String]?
     /// For "create": the new secret's title, description and fields.
     var title: String?
@@ -57,11 +58,17 @@ struct CLICaller: Codable {
     var programIdentity: String?
     /// For "inject": the file it will write, as `ApprovalText.destination` resolves it.
     var target: String?
+    /// For "run" without --env or --file, "allow" and "deny": the real path of the project
+    /// mapping file (`keynod.toml`) the command read.
+    var mapping: String?
+    /// For "run" and "allow": `ProjectMap.digest` of the mapping file's bytes as the command read them.
+    var mappingDigest: String?
 
     static func current(exec: String? = nil, execFound: String? = nil, programIdentity: String? = nil,
-                        target: String? = nil) -> CLICaller {
+                        target: String? = nil, mapping: String? = nil, mappingDigest: String? = nil) -> CLICaller {
         CLICaller(pid: getpid(), environment: ApprovalText.environmentDigest(ProcessInfo.processInfo.environment),
-                  exec: exec, execFound: execFound, programIdentity: programIdentity, target: target)
+                  exec: exec, execFound: execFound, programIdentity: programIdentity, target: target,
+                  mapping: mapping, mappingDigest: mappingDigest)
     }
 }
 
