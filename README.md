@@ -50,7 +50,7 @@ Masking and the Claude Code guard catch accidents; they don't stop a command you
   keynod list                                 # "no secrets" means it works
   ```
 
-No paid Apple Developer account? `make dev` builds a development build with a free Apple ID, with a vault of its own: see [CONTRIBUTING.md](CONTRIBUTING.md).
+No paid Apple Developer account? `make dev` builds a development build with a free Apple ID, with a vault of its own: see [CONTRIBUTING.md](CONTRIBUTING.md#running-it-without-a-paid-apple-developer-account).
 
 Step by step, the iPhone build, moving between builds and uninstalling: [docs/install.md](docs/install.md).
 

@@ -25,7 +25,7 @@ The DMG gives the Vault, Touch ID, the `keynod` command, Key Catcher, `import` a
 
 ## From source
 
-You need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; a free Apple ID's personal team may work for the Mac app but hasn't been tested, and the iPhone app's iCloud link needs the paid program. Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
+You need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; the iPhone app's iCloud link needs it. With only a free Apple ID, `make dev` builds a Mac development build with its Personal Team and a vault of its own ([CONTRIBUTING.md](../CONTRIBUTING.md#running-it-without-a-paid-apple-developer-account)). Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
 
 ```bash
 git clone https://github.com/OnurrUgur/keynod.git && cd keynod
