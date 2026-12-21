@@ -79,6 +79,10 @@ keynod secret add --title "Anthropic" [--details "Production #ai"] \
   [--field "Org=acme"] [--concealed "Key"] [--file "Cert=./key.p8"]
 keynod secret delete <id or full title>...
 
+# Move a .env file into the Vault: one new secret ("<folder> .env"), one concealed field per
+# variable (always prompts). Values are never printed; the file stays until you delete it.
+keynod import .env [--title "My App"] [--dry-run]
+
 # Run a command with secrets injected into env vars or 0600 temp files
 # Non-TTY stdout/stderr replaces secret values with <concealed>
 keynod run --env ANTHROPIC_API_KEY="Anthropic/Key" --file P8="App Store Connect/Private Key" -- fastlane beta
@@ -102,7 +106,7 @@ The list of secrets (`vault.json`) carries a seal only the app can make. If it c
 
 Any agent that can run shell commands can use Keynod: Claude Code, Antigravity, Codex, Cursor, Gemini CLI and others. The agent never needs to see a secret. It names the secret, Keynod asks you, and the value goes straight into the command.
 
-1. Store the secret once: `keynod secret add --title "OpenAI" --concealed "Key"` (you type the key, it isn't echoed), or copy the key and press **Save to Vault** on the Key Catcher card.
+1. Store the secret once: `keynod secret add --title "OpenAI" --concealed "Key"` (you type the key, it isn't echoed), or copy the key and press **Save to Vault** on the Key Catcher card. A project's existing `.env` moves in one step with `keynod import .env` (see below).
 2. Tell the agent how to use it. Paste this into the file your agent reads for project or global instructions: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex and most others, `GEMINI.md` or Antigravity's rules for Gemini-based agents.
 
 ```markdown
@@ -116,6 +120,16 @@ Any agent that can run shell commands can use Keynod: Claude Code, Antigravity, 
 What works the same for every agent: the Touch ID or iPhone approval naming the exact command, and `<concealed>` masking in captured output. Inside Claude Code every `run` and `inject` asks again: there is no repeat window, because an agent can change what an approved command reads (a script, a Makefile) and run it once more. Outside Claude Code, the identical command from the same shell may repeat for 5 minutes without asking; other agents aren't recognised, so they get that window too.
 
 What is Claude Code only: the [hooks](#claude-code-hooks) below, and the guard that refuses `keynod get --reveal` inside an agent session (Keynod recognises Claude Code's process; other agents are not detected). With other agents, the instruction above is what keeps them away from `get`.
+
+## Moving a `.env` file into Keynod
+
+```bash
+keynod import .env --dry-run      # which variables it would store (names only)
+keynod import .env                # one Touch ID prompt; creates the secret "my-app .env"
+keynod run --env OPENAI_API_KEY="my-app .env/OPENAI_API_KEY" -- npm start
+```
+
+`keynod import` reads `NAME=value` lines (with `export`, comments, quotes and multi-line quoted values such as PEM keys) and stores each variable as a concealed field named after it. A name set twice keeps its last value; empty ones are skipped; `${...}` is stored as written, not expanded. It never prints a value, and it never deletes or rewrites the file: once nothing reads it, delete it yourself. It warns when the file is tracked by git or was committed before. A key that was ever committed, shared, or read by an AI agent isn't safe just because it moved into Keynod: rotate it with its provider.
 
 ## Claude Code Hooks
 

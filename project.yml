@@ -101,6 +101,7 @@ targets:
       - Keynod/PeerIdentity.swift
       - Keynod/SecureChannel.swift
       - Keynod/VaultSeal.swift
+      - Keynod/DotEnv.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KEYNOD_BUNDLE_PREFIX).tests

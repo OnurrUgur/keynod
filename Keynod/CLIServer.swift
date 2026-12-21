@@ -173,6 +173,19 @@ final class CLIServer {
 
     private func create(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
+        // `keynod import` sends its fields here too. The dialog names the file the values came
+        // from, taken from the caller's own arguments (read from the kernel), not from the request.
+        let importing = req.purpose == "import"
+        guard req.purpose == nil || importing else { return .failure("unknown purpose \"\(req.purpose ?? "")\"") }
+        var source: String?
+        if importing {
+            guard let file = ApprovalText.importSource(argv: caller.argv, cwd: caller.cwd ?? "", home: NSHomeDirectory(),
+                                                       realpath: ProcInfo.realPath),
+                  ApprovalText.pathDisplaysFaithfully(file) else {
+                return .failure("refused: the file to import doesn't match the command line")
+            }
+            source = file
+        }
         let title = (req.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let details = (req.details ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let items = req.fields ?? []
@@ -201,7 +214,7 @@ final class CLIServer {
 
         let labels = items.map(\.label).joined(separator: ", ")
         let what = "(\(labels.isEmpty ? "no fields" : labels))"
-        let asker = Asker(caller: caller, purpose: "secret add")
+        let asker = Asker(caller: caller, purpose: importing ? "import" : "secret add", target: source)
         let ask = Self.ask(kind: "create", reason: Self.reason(asker, verb: "create", fields: ["\(title) \(what)"]),
                            asker: asker, summary: "new secret \"\(title)\" \(what)")
         let approval: CLIApproval
@@ -517,10 +530,10 @@ final class CLIServer {
         /// `command` is the whole command line, read from the kernel for the
         /// verified caller, with the program and destination the command
         /// reported (and the app checked); it is shortened only where it is shown.
-        init(caller: CallerInfo, purpose: String) {
+        init(caller: CallerInfo, purpose: String, target: String? = nil) {
             let home = NSHomeDirectory()
             command = ApprovalText.command(purpose: purpose, argv: caller.argv, home: home,
-                                           exec: caller.exec, target: caller.target)
+                                           exec: caller.exec, target: target ?? caller.target)
             who = ApprovalText.who(parents: caller.chain.map(\.display), parentPID: caller.parentPID, fromClaude: caller.fromClaude)
             cwd = ApprovalText.tilde(caller.cwd ?? "", home: home)
         }

@@ -11,7 +11,8 @@ struct CLIRequest: Codable {
     var op: String
     /// The command's working directory. Not used by the app, which reads it from the kernel.
     var cwd: String?
-    /// For "read": "run", "inject" or "get".
+    /// For "read": "run", "inject" or "get". For "create": nil (`secret add`) or "import"
+    /// (`keynod import`; the app then names the file from the caller's arguments).
     var purpose: String?
     /// For "read": `<secret>/<field label>` references. For "delete": the secrets to delete,
     /// each by its id or its full title.

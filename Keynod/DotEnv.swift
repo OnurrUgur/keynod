@@ -1,0 +1,209 @@
+import Foundation
+
+/// Reads the `NAME=value` lines of a dotenv file for `keynod import`.
+///
+/// Understands what common loaders write: blank lines, `#` comments, an
+/// optional `export`, single, double and backtick quotes (values may span
+/// lines, as PEM keys do), `\n`, `\r`, `\t`, `\"` and `\\` inside double
+/// quotes, and an inline comment after a space. Where loaders disagree in a way
+/// that could silently cut a secret, it stops instead: an unclosed quote, text
+/// after a closing quote, or a line that isn't `NAME=value`.
+///
+/// Errors and notes name lines and variable names only. A value never appears
+/// in either, so nothing printed by `keynod import` can leak one.
+enum DotEnv {
+    struct Entry: Equatable {
+        let name: String
+        let value: String
+        /// The line the variable starts on (1-based).
+        let line: Int
+        /// In single quotes or backticks: taken exactly as written.
+        let literal: Bool
+    }
+
+    struct Failure: Error, Equatable, CustomStringConvertible {
+        /// Nil when the problem is the file as a whole.
+        let line: Int?
+        let reason: String
+
+        var description: String { line.map { "line \($0): \(reason)" } ?? reason }
+    }
+
+    /// What `keynod import` stores, after duplicates and empty values are sorted out.
+    struct Plan: Equatable {
+        var variables: [Entry]
+        /// Things the user should know (never a value).
+        var notes: [String]
+    }
+
+    /// The most variables one import stores.
+    static let maxVariables = 100
+
+    /// A name `keynod run --env` accepts: a letter or `_`, then letters, digits or `_`.
+    static func isValidName(_ s: String) -> Bool {
+        guard let first = s.unicodeScalars.first, first == "_" || isLetter(first) else { return false }
+        return s.unicodeScalars.allSatisfy { $0 == "_" || isLetter($0) || ("0"..."9").contains($0) }
+    }
+
+    private static func isLetter(_ s: Unicode.Scalar) -> Bool {
+        ("A"..."Z").contains(s) || ("a"..."z").contains(s)
+    }
+
+    private static func isBlank(_ s: Unicode.Scalar) -> Bool { s == " " || s == "\t" }
+
+    /// Every `NAME=value` in `input`, in order (duplicates included).
+    static func parse(_ input: String) throws -> [Entry] {
+        var text = input
+        if text.unicodeScalars.first == "\u{FEFF}" { text.unicodeScalars.removeFirst() }
+        text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let s = Array(text.unicodeScalars)
+        var entries: [Entry] = []
+        var i = 0
+        var line = 1
+
+        func skipToLineEnd() {
+            while i < s.count, s[i] != "\n" { i += 1 }
+        }
+
+        while i < s.count {
+            while i < s.count, isBlank(s[i]) { i += 1 }
+            guard i < s.count else { break }
+            if s[i] == "\n" {
+                i += 1
+                line += 1
+                continue
+            }
+            if s[i] == "#" {
+                skipToLineEnd()
+                continue
+            }
+
+            let start = line
+            let nameStart = i
+            while i < s.count, s[i] != "=", s[i] != "\n" { i += 1 }
+            guard i < s.count, s[i] == "=" else { throw Failure(line: start, reason: "expected NAME=value") }
+            var name = String(String.UnicodeScalarView(s[nameStart..<i])).trimmingCharacters(in: .whitespaces)
+            if name.hasPrefix("export ") || name.hasPrefix("export\t") {
+                name = String(name.dropFirst("export".count)).trimmingCharacters(in: .whitespaces)
+            }
+            // The text before "=" is not repeated: on a malformed line it could be part of a key.
+            guard isValidName(name) else {
+                throw Failure(line: start, reason: "the name before \"=\" is not a variable name "
+                    + "(letters, digits and _, not starting with a digit)")
+            }
+            i += 1
+            while i < s.count, isBlank(s[i]) { i += 1 }
+
+            var value = String.UnicodeScalarView()
+            var literal = false
+            if i < s.count, s[i] == "\"" || s[i] == "'" || s[i] == "`" {
+                let quote = s[i]
+                literal = quote != "\""
+                i += 1
+                var closed = false
+                while i < s.count {
+                    let c = s[i]
+                    if c == quote {
+                        closed = true
+                        i += 1
+                        break
+                    }
+                    if quote == "\"", c == "\\", i + 1 < s.count {
+                        let next = s[i + 1]
+                        switch next {
+                        case "n": value.append("\n")
+                        case "r": value.append("\r")
+                        case "t": value.append("\t")
+                        case "\"": value.append("\"")
+                        case "\\": value.append("\\")
+                        default:
+                            value.append(c)
+                            value.append(next)
+                            if next == "\n" { line += 1 }
+                        }
+                        i += 2
+                        continue
+                    }
+                    if c == "\n" { line += 1 }
+                    value.append(c)
+                    i += 1
+                }
+                guard closed else { throw Failure(line: start, reason: "a quoted value is never closed") }
+                while i < s.count, isBlank(s[i]) { i += 1 }
+                if i < s.count, s[i] != "\n" {
+                    guard s[i] == "#" else {
+                        throw Failure(line: line, reason: "unexpected text after the closing quote")
+                    }
+                    skipToLineEnd()
+                }
+            } else {
+                // Unquoted: up to the end of the line, or to a "#" that follows a space or tab.
+                while i < s.count, s[i] != "\n" {
+                    if s[i] == "#", value.isEmpty || value.last.map(isBlank) == true { break }
+                    value.append(s[i])
+                    i += 1
+                }
+                skipToLineEnd()
+                while let last = value.last, isBlank(last) { value.removeLast() }
+            }
+            entries.append(Entry(name: name, value: String(value), line: start, literal: literal))
+        }
+        return entries
+    }
+
+    /// What one import stores: each name once (the last value wins), empty
+    /// values left out, in the order the names first appear.
+    static func plan(_ entries: [Entry], limit: Int = DotEnv.maxVariables) throws -> Plan {
+        var order: [String] = []
+        var latest: [String: Entry] = [:]
+        var lines: [String: [Int]] = [:]
+        for entry in entries {
+            if latest[entry.name] == nil { order.append(entry.name) }
+            latest[entry.name] = entry
+            lines[entry.name, default: []].append(entry.line)
+        }
+
+        var notes: [String] = []
+        var variables: [Entry] = []
+        var byFolded: [String: String] = [:]
+        for name in order {
+            guard let entry = latest[name] else { continue }
+            let seen = lines[name] ?? []
+            if seen.count > 1 {
+                let list = seen.map { String($0) }.joined(separator: ", ")
+                notes.append("\(name) is set on lines \(list); the last value is imported")
+            }
+            if entry.value.isEmpty {
+                notes.append("\(name) is empty and was skipped")
+                continue
+            }
+            // Keynod matches field labels without case, so these two couldn't be told apart.
+            if let other = byFolded[name.lowercased()] {
+                throw Failure(line: entry.line, reason: "\(other) and \(name) differ only in case; "
+                    + "Keynod matches field names without case, so rename one of them")
+            }
+            byFolded[name.lowercased()] = name
+            if !entry.literal, entry.value.contains("${") {
+                notes.append("\(name) refers to another variable (${...}); it is stored as written, not expanded")
+            }
+            if !entry.literal, entry.value.contains("#") {
+                notes.append("\(name) has a # in its unquoted value; it was kept as part of the value "
+                    + "(some loaders cut the value there)")
+            }
+            variables.append(entry)
+        }
+        guard !variables.isEmpty else { throw Failure(line: nil, reason: "no variable with a value to import") }
+        guard variables.count <= limit else {
+            throw Failure(line: nil, reason: "\(variables.count) variables is more than one import takes (\(limit)); "
+                + "split the file")
+        }
+        return Plan(variables: variables, notes: notes)
+    }
+
+    /// The title `keynod import` gives a file by default: its folder and its name, e.g. "my-app .env".
+    static func defaultTitle(for path: String) -> String {
+        let name = (path as NSString).lastPathComponent
+        let folder = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+        return folder.isEmpty || folder == "/" ? name : "\(folder) \(name)"
+    }
+}
