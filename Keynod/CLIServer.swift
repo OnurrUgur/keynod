@@ -139,6 +139,8 @@ final class CLIServer {
         case "delete": return delete(req, caller: caller)
         case "read": return read(req, caller: caller)
         case "ask": return question(req, caller: caller, connection: connection)
+        case "allow": return allowMap(req, caller: caller)
+        case "deny": return denyMap(caller: caller)
         default: return .failure("unknown operation \"\(req.op)\"")
         }
     }
@@ -414,6 +416,19 @@ final class CLIServer {
             }
         }
 
+        // A run without --env or --file takes its variables from a project mapping (keynod.toml),
+        // which releases nothing until the user allowed that file's exact contents (`keynod allow`).
+        if purpose == "run", caller.mapping != nil || ApprovalText.runSeparator(caller.argv) == 2 {
+            guard let mapping = caller.mapping, ApprovalText.runSeparator(caller.argv) == 2 else {
+                return .failure("refused: a project mapping is used only by `keynod run` without --env or --file")
+            }
+            guard MapTrust.shared.isAllowed(path: mapping, digest: caller.mappingDigest ?? "") else {
+                return .failure(Self.mappingNotAllowed(mapping))
+            }
+        } else if caller.mapping != nil {
+            return .failure("refused: a project mapping is used only by `keynod run` without --env or --file")
+        }
+
         if purpose == "get" && caller.fromClaude {
             return .failure("refused: called from a Claude session \u{2014} use `keynod run` or `keynod inject`")
         }
@@ -455,7 +470,10 @@ final class CLIServer {
             // command line, environment, program or destination, directory and anchor (see graceAnchor).
             let key = ApprovalText.graceKey(purpose: purpose, cwd: caller.cwd, fields: concealed.map { $0.field.id.uuidString },
                                             argv: caller.argv, environment: caller.environment,
-                                            extra: [caller.exec, caller.execFound, caller.programIdentity, caller.target].compactMap { $0 }, anchor: caller.graceAnchor)
+                                            extra: [caller.exec, caller.execFound, caller.programIdentity, caller.target,
+                                                    caller.mapping.map { "map:" + $0 },
+                                                    caller.mappingDigest.map { "map-digest:" + $0 }].compactMap { $0 },
+                                            anchor: caller.graceAnchor)
             do {
                 approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key)
             } catch {
@@ -481,6 +499,76 @@ final class CLIServer {
         }
         if purpose == "get" { approval?.invalidate() }
         return CLIResponse(ok: true, values: values)
+    }
+
+    // MARK: Project mappings (keynod.toml)
+
+    private static let allowVerb = "let it request"
+
+    private static func mappingNotAllowed(_ path: String) -> String {
+        "refused: \(ApprovalText.tilde(path, home: NSHomeDirectory())) isn't allowed, or it changed since it was allowed. "
+            + "Read it, then run `keynod allow` in your own terminal (not through an AI agent) to let it request secrets."
+    }
+
+    /// `keynod allow`: trusts one mapping file, by real path and the digest of its bytes, after an
+    /// approval naming the file and every reference in it. Always asks. Refused inside Claude Code:
+    /// an agent could edit the mapping and then ask to allow its own change.
+    private func allowMap(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
+        guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
+        guard !caller.fromClaude else {
+            return .failure("refused: called from a Claude session \u{2014} read the mapping and run "
+                + "`keynod allow` in your own terminal")
+        }
+        guard let path = caller.mapping, path.hasPrefix("/"), ApprovalText.pathDisplaysFaithfully(path),
+              let digest = caller.mappingDigest, ProjectMap.isDigest(digest) else {
+            return .failure("refused: no project mapping file named")
+        }
+        var seen = Set<String>()
+        let refs = (req.refs ?? []).filter { seen.insert($0).inserted }
+        guard !refs.isEmpty else { return .failure("the mapping names no secrets") }
+        guard refs.allSatisfy(ApprovalText.pathDisplaysFaithfully) else {
+            return .failure("refused: a reference holds invisible or control characters")
+        }
+        // Every reference shows in full, as every field must when `keynod run` releases them.
+        guard ApprovalText.fieldsFit(refs) else {
+            return .failure("refused: the approval dialog can't name all \(refs.count) references in full, and "
+                + "`keynod run` couldn't release them in one approval either; map fewer secrets")
+        }
+        let asker = Asker(caller: caller, purpose: "allow", target: path)
+        guard ApprovalText.commandFits(command: asker.command, who: asker.who, cwd: asker.cwd, verb: Self.allowVerb,
+                                       fields: refs) else {
+            return .failure("refused: the mapping file's path is too long to show in full in the approval dialog")
+        }
+        let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
+        let ask = Self.ask(kind: "allow", reason: Self.reason(asker, verb: Self.allowVerb, fields: refs),
+                           asker: asker, summary: "let \(shown) request " + refs.joined(separator: ", "))
+        let approval: CLIApproval
+        do {
+            approval = try approvals.authorize(ask, graceKey: nil)
+        } catch {
+            return .failure(Self.describe(error, label: nil))
+        }
+        defer { approval.invalidate() }
+        do {
+            try MapTrust.shared.allow(path: path, digest: digest)
+        } catch {
+            return .failure("could not keep the allowance: \(error)")
+        }
+        return CLIResponse(ok: true, message: "allowed \(shown): `keynod run -- <command>` here may now request these "
+            + "secrets (every run still asks; a change to the file needs a new `keynod allow`)")
+    }
+
+    /// `keynod deny`: takes an allowance away. No approval: it only removes trust.
+    private func denyMap(caller: CallerInfo) -> CLIResponse {
+        guard let path = caller.mapping, path.hasPrefix("/") else { return .failure("refused: no project mapping file named") }
+        let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
+        do {
+            let removed = try MapTrust.shared.deny(path: path)
+            return CLIResponse(ok: true, message: removed ? "denied \(shown): `keynod run` won't use it until it is allowed again"
+                                                          : "\(shown) wasn't allowed")
+        } catch {
+            return .failure("could not update the allowed mappings: \(error)")
+        }
     }
 
     private static func value(of field: SecretField, approval: CLIApproval?) throws -> Data {
@@ -717,6 +805,8 @@ struct CallerInfo {
     let execFound: String?
     let programIdentity: String?
     let target: String?
+    let mapping: String?
+    let mappingDigest: String?
     /// The verified process was still the same one after its details were read.
     let alive: Bool
     var fromClaude: Bool { chain.contains { $0.isClaude } }
@@ -755,6 +845,8 @@ struct CallerInfo {
         execFound = claimed.execFound
         programIdentity = claimed.programIdentity
         target = claimed.target
+        mapping = claimed.mapping
+        mappingDigest = claimed.mappingDigest
         alive = PeerIdentity.isAlive(peer)
     }
 }

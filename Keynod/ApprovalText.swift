@@ -215,6 +215,10 @@ enum ApprovalText {
     /// shown as it runs (see `displayArgument`); for `inject` the destination
     /// as it will be written; for `import` the file the values were read from.
     static func command(purpose: String, argv: [String], home: String, exec: String? = nil, target: String? = nil) -> CommandText {
+        // `allow` names the mapping file it trusts (its real path).
+        if purpose == "allow", let target {
+            return CommandText(lead: flatten("\(tool) allow " + tilde(target, home: home)), program: nil, arguments: "")
+        }
         var text = "\(tool) \(purpose)"
         if purpose == "run", let dd = runSeparator(argv), dd + 1 < argv.count {
             return CommandText(lead: flatten(text + " --"), program: displayArgument(exec ?? argv[dd + 1]),
