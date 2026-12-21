@@ -151,7 +151,7 @@ make phone     # builds and installs KeynodPhone on your connected iPhone
 
 ## Key Catcher
 
-When enabled (default), Keynod watches the pasteboard change count (without recording any clipboard history) and shows a non-activating floating card whenever you copy an API key, token, JWT, or PEM private key — including Anthropic, OpenAI, OpenRouter, **fal.ai**, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, npm, PyPI, Figma, Sentry, PostHog, Doppler, and Telegram bot tokens.
+When enabled (default), Keynod watches the pasteboard change count (without recording any clipboard history) and shows a non-activating floating card whenever you copy an API key, token, JWT, or PEM private key — including Anthropic, OpenAI, OpenRouter, **fal.ai**, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, npm, PyPI, Figma, Sentry, PostHog, Doppler, and Telegram bot tokens. The shapes it knows are listed in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json); adding a provider is one entry and a test ([how](CONTRIBUTING.md#add-a-provider-to-key-catcher)).
 
 ## Security
 

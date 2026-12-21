@@ -32,6 +32,7 @@ Keynod keeps secret values in the macOS Keychain behind Touch ID, and releases t
 - **Metadata (`vault.json`)**: titles, descriptions, `#tags`, field labels and plain fields, in `~/Library/Application Support/Keynod/` (folder `0700`, file `0600`). Concealed values are stripped when the file is written. The file is `{"secrets":[…],"seal":"<HMAC-SHA256>"}`; the seal key (32 random bytes) sits in the Data Protection Keychain next to the channel key, or in the `0600` file `vault.key` when the keychain answers -34018. While the list is not trusted, the app saves it without a seal, so it stays untrusted until you confirm it.
 - **Concealed values**: Data Protection Keychain (`kSecUseDataProtectionKeychain`), `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, `.userPresence`.
 - **Hardened runtime**: Team-signed builds enable it, so `DYLD_INSERT_LIBRARIES` can't load code into Keynod and use its keychain access group.
+- **Key Catcher rules**: the key shapes Key Catcher recognises (and redacts from questions sent to the iPhone) are `KeyCatcherRules.json`, a resource inside the signed app, read from there only, never from the data folder or the environment. A missing or broken file stops the app at launch instead of leaving redaction with nothing to recognise. Editing the file breaks the app's code signature, but macOS doesn't check the app's resources at every launch, so a process running as you that can write to the app could change it. That only weakens Key Catcher's best-effort recognition and redaction; it releases nothing.
 
 ## CLI
 
