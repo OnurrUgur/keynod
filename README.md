@@ -4,7 +4,7 @@
 
 An open-source, serverless **biometric secret vault & AI coding agent approval gate** for macOS and iPhone.
 
-[Website & Interactive Overview (xsphyrex.com/keynod) →](https://xsphyrex.com/keynod/) · [Threat Model (`SECURITY.md`)](SECURITY.md) · [Latest Release (`v0.1.0`)](https://github.com/OnurrUgur/keynod/releases)
+[Website & Interactive Overview (xsphyrex.com/keynod) →](https://xsphyrex.com/keynod/) · [Threat Model (`SECURITY.md`)](SECURITY.md) · [Latest Release (`v0.2.0`)](https://github.com/OnurrUgur/keynod/releases/latest)
 
 <p align="center">
   <a href="https://xsphyrex.com/keynod/">
@@ -34,7 +34,9 @@ If you know the 1Password CLI: `op run` and `op inject` do the same job of handi
 
 ## Install
 
-You need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; a free Apple ID's personal team may work for the Mac app but hasn't been tested, and the iPhone app's iCloud link needs the paid program. Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
+**Download (Mac only):** get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest). It is signed with Developer ID and notarized by Apple, and built by the [release workflow](.github/workflows/release.yml) from the tagged commit; `gh attestation verify Keynod-<version>.dmg --repo OnurrUgur/keynod` checks that. Drag Keynod to Applications, open it, then link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. The download covers the Vault, Touch ID, the `keynod` command, Key Catcher and the Claude Code plugin's skill; iPhone approvals need both apps built from source under one Apple team (below, and [`docs/RELEASING.md`](docs/RELEASING.md#why-the-release-is-mac-only)).
+
+**Build from source:** you need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; a free Apple ID's personal team may work for the Mac app but hasn't been tested, and the iPhone app's iCloud link needs the paid program. Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
 
 ```bash
 git clone https://github.com/OnurrUgur/keynod.git && cd keynod
