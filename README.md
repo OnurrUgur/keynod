@@ -26,6 +26,7 @@ Your agent writes the second line and never sees the key. In output it captures,
 ## Features
 
 - **Touch ID vault**: API keys, logins and `.p8` or private-key files in the Mac's Data Protection Keychain. Each use asks for Touch ID and names the program, its arguments, the folder and the caller.
+- **Recent Approvals**: the app lists what the `keynod` command asked you to approve, when, for which secrets, from which folder and caller, and how it ended. Kept only on this Mac, with no values, command lines or output.
 - **Keys go to commands, not to the chat**: [`keynod run`](docs/commands/run.md) puts them in environment variables or `0600` temporary files, [`keynod inject`](docs/commands/inject.md) writes a file you can git-ignore, and captured output is masked.
 - **Face ID on your iPhone**: approve from the phone over your private iCloud, signed end to end. There is no Keynod server. [Set it up](#iphone-face-id-approvals).
 - **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name and run commands with them. No tool returns a value, and every run asks.

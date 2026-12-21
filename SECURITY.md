@@ -69,6 +69,13 @@ Keynod keeps secret values in the macOS Keychain behind Touch ID, and releases t
 - **Output**: `keynod run` masks it first. The server then replaces keys Key Catcher recognises and keeps the first and last 32 KB of each stream. Nothing is logged.
 - **The `mapping` request** (also used by `keynod mapping`) takes a mapping's real path and digest and answers whether it is allowed. It needs no approval: it releases and changes nothing.
 
+## Recent Approvals
+
+- After each approval dialog a `keynod` command opened (Touch ID or iPhone), the app adds one entry to `approvals.json` in the data folder (`0600`; the last 200, newest first): the time, the request (`run`, `inject`, `get`, `secret add`, `import`, `secret delete`, `allow`), how it ended (approved, denied, withdrawn, expired, not approved) and on which device, the secrets, fields or references the dialog named, the working directory, and the caller as the dialog named it (the nearest parent's executable file name, so a copied binary shows under its new name; long names shortened in the middle). The caller is left out (shown as Unknown) when it can't be told reliably: a detached caller, a parent chain that doesn't reach launchd, or a nearest parent whose executable path can't be read. An Agent badge marks what the app handled as an agent's request (Claude Code or `keynod mcp` among the parents, or a chain it couldn't follow).
+- It never holds a value, the command's arguments, its environment, an `inject` destination, an `import` file or any output. Names are flattened to one line (no control, invisible or bidi characters) and shortened.
+- It is written after the decision, on a queue of its own, and changes none: the approval rules are the same with or without it, and an entry that can't be written is skipped. Each write creates a new `0600` file next to the old one and renames it into place. A repeat inside the 5-minute window asks nothing and adds nothing, and a request refused before any dialog (such as `get` inside Claude Code) isn't listed.
+- It is a convenience, not an audit log. Any process running as you can read, change or delete the file; it adds when and where secrets were approved to what such a process can already read in `vault.json`. An approval doesn't show that the command then succeeded or what it did. "Clear History…" in the app deletes the file. A development build keeps its own.
+
 ## iPhone approvals
 
 - Messages use your own private CloudKit database. There is no Keynod server.
