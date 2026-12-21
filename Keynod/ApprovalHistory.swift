@@ -30,7 +30,8 @@ struct ApprovalRecord: Codable, Equatable, Identifiable {
     var device: Device?
     /// Who asked, as the approval named it; nil when that can't be told reliably (shown as Unknown).
     var caller: String?
-    /// Claude Code or `keynod mcp` was among the caller's parent processes.
+    /// Handled as an agent's request: Claude Code or `keynod mcp` among the caller's parent
+    /// processes, or a parent chain that couldn't be followed to launchd (`CallerInfo.fromAgent`).
     var agent: Bool
     /// The caller's working directory, home shortened to "~".
     var folder: String?
@@ -89,9 +90,10 @@ struct ApprovalNote {
     }
 
     /// The caller only when it can be told reliably: not for a detached process (launchd adopted
-    /// it), a parent walk that didn't reach launchd, or a caller whose parent couldn't be read.
-    static func caller(who: String, parents: Int, detached: Bool, chainCut: Bool) -> String? {
-        guard parents > 0, !detached, !chainCut else { return nil }
+    /// it), a parent walk that didn't reach launchd, or a nearest parent whose executable path the
+    /// kernel didn't give (its name would then come from its own argv[0]).
+    static func caller(who: String, parents: Int, parentPathKnown: Bool, detached: Bool, chainCut: Bool) -> String? {
+        guard parents > 0, parentPathKnown, !detached, !chainCut else { return nil }
         return who
     }
 
@@ -114,18 +116,20 @@ final class ApprovalHistory {
 
     init(url: URL) { self.url = url }
 
-    /// Newest first.
+    /// Newest first. Waits for entries still being written.
     var entries: [ApprovalRecord] { queue.sync { load() } }
 
+    /// Returns at once: the entry is added and written on the history's own queue, so a slow disk
+    /// never holds up the approval that is being answered.
     func record(_ record: ApprovalRecord) {
-        queue.sync {
-            var list = load()
+        queue.async {
+            var list = self.load()
             list.insert(record, at: 0)
             if list.count > Self.limit { list.removeLast(list.count - Self.limit) }
-            cache = list
-            save(list)
+            self.cache = list
+            self.save(list)
+            self.announce()
         }
-        announce()
     }
 
     func clear() {
@@ -151,13 +155,23 @@ final class ApprovalHistory {
         return list
     }
 
-    /// Best effort: a list that can't be written never stands in the way of an approval.
+    /// Best effort: a list that can't be written never stands in the way of an approval. The new
+    /// file is created 0600 next to the old one, then renamed over it, so it is never readable by others.
     private func save(_ list: [ApprovalRecord]) {
         guard let data = try? Self.encoder.encode(list) else { return }
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
+        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else {
+            NSLog("%@", "Keynod: could not save Recent Approvals: \(String(cString: strerror(errno)))")
+            return
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         do {
-            try data.write(to: url, options: .atomic)
-            chmod(url.path, 0o600)
+            try handle.write(contentsOf: data)
+            try handle.close()
+            guard rename(temp.path, url.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         } catch {
+            unlink(temp.path)
             NSLog("%@", "Keynod: could not save Recent Approvals: \(error)")
         }
     }

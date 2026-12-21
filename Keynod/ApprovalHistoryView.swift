@@ -83,7 +83,8 @@ private struct ApprovalRow: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(Theme.accent.opacity(0.12), in: Capsule())
-                            .help("Claude Code or keynod mcp was among the caller's parent processes")
+                            .help("Handled as an agent's request: Claude Code or keynod mcp among the caller's parents, "
+                                  + "or a chain of parents that couldn't be followed")
                     }
                 }
                 if !record.items.isEmpty {
@@ -92,10 +93,25 @@ private struct ApprovalRow: View {
                         .foregroundStyle(Theme.text)
                         .textSelection(.enabled)
                 }
-                Text(details)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.textSecondary)
-                    .textSelection(.enabled)
+                // The outcome stands apart in its own colour, so a crafted caller or folder name
+                // can't pass for it.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(decision)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(decisionColor)
+                    Label(record.caller ?? "Unknown caller", systemImage: "terminal")
+                        .help("Who asked, as the approval named it")
+                    if let folder = record.folder {
+                        Label(folder, systemImage: "folder")
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                            .help(folder)
+                    }
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.textSecondary)
+                .labelStyle(DetailLabelStyle())
+                .textSelection(.enabled)
             }
             Spacer(minLength: 8)
             Text(record.date, format: .dateTime.day().month(.abbreviated).hour().minute())
@@ -131,10 +147,6 @@ private struct ApprovalRow: View {
         }
     }
 
-    private var details: String {
-        [decision, record.caller ?? "Unknown caller", record.folder].compactMap { $0 }.joined(separator: " \u{00B7} ")
-    }
-
     private var symbol: String {
         switch record.decision {
         case .approved: "checkmark.circle.fill"
@@ -145,12 +157,28 @@ private struct ApprovalRow: View {
         }
     }
 
+    private var decisionColor: Color {
+        switch record.decision {
+        case .approved, .denied, .failed: tint
+        case .withdrawn, .expired: Theme.text
+        }
+    }
+
     private var tint: Color {
         switch record.decision {
         case .approved: .green
         case .denied: .red
         case .withdrawn, .expired: Theme.textSecondary
         case .failed: Theme.yellow
+        }
+    }
+}
+
+private struct DetailLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+            configuration.title
         }
     }
 }

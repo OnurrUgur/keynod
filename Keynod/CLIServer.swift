@@ -657,8 +657,9 @@ final class CLIServer {
     private static func note(_ kind: ApprovalRecord.Kind, caller: CallerInfo, asker: Asker, items: [String]) -> ApprovalNote {
         ApprovalNote(kind: kind,
                      caller: ApprovalNote.caller(who: asker.who, parents: caller.chain.count,
+                                                 parentPathKnown: caller.chain.first?.path != nil,
                                                  detached: caller.detached, chainCut: caller.chainCut),
-                     agent: caller.fromClaude || caller.chain.contains { $0.isMCPServer },
+                     agent: caller.fromAgent,
                      folder: asker.cwd, items: items)
     }
 
