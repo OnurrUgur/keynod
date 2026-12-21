@@ -1,0 +1,51 @@
+# Changelog
+
+What changed in each Keynod release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `keynod mcp`: an MCP server built into the command. Its tools list secrets by name (`list_secrets`), run a command with them through `keynod run` (`run_with_secrets`, one approval per run) and say whether a project's `keynod.toml` is allowed (`mapping_status`). None returns a value. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- `make dev`: a development build for contributors with only a free Apple ID (its Personal Team). It keeps a vault, data folder and `keynod-dev` command of its own, says "DEV" in the menu bar and its approvals, and leaves the real Keynod's Claude Code hooks alone. ([#20](https://github.com/OnurrUgur/keynod/pull/20))
+- `keynod mapping [path]`: which `keynod.toml` applies, what it maps and whether it is allowed; asks for nothing. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- A short page for each command in [`docs/commands`](docs/commands/README.md), an install guide and this changelog. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
+
+### Changed
+
+- `keynod run` also hides a released value's base64, base64url, percent-encoded, hex and JSON-escaped forms in output that isn't a terminal. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- Commands started under `keynod mcp` are treated like Claude Code's, whichever client started the server: every run asks, and `get` and `allow` are refused. `get` and `allow` are also refused to a detached caller (its parent is launchd), such as a LaunchAgent or cron job. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- A `run`, `inject` or `get` whose command stops while its approval is up is withdrawn: the dialog closes and nothing is released. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- The README leads with what Keynod does and a feature list; the full command reference moved to `docs/commands`. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
+
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- A signed, notarized `Keynod-0.2.0.dmg` (Mac only), built from the tagged commit on `main` and signed on the maintainer's Mac with `scripts/release.sh`; the signing certificate is not stored in GitHub. Check it with its `.sha256` file and `spctl`. ([#14](https://github.com/OnurrUgur/keynod/pull/14), [#22](https://github.com/OnurrUgur/keynod/pull/22))
+- `keynod import <file>`: move a `.env` file into the Vault as one new secret, one concealed field per variable, with one approval. Never prints a value; `--dry-run` lists the names. ([#6](https://github.com/OnurrUgur/keynod/pull/6))
+- `keynod.toml`: a per-project mapping of variables to `"<secret>/<field>"` (no values, safe to commit). `keynod run -- cmd` uses it once you've trusted that exact file with `keynod allow` (refused inside Claude Code); `keynod deny` takes the trust back. ([#7](https://github.com/OnurrUgur/keynod/pull/7))
+- A Claude Code plugin: `claude plugin marketplace add OnurrUgur/keynod`, then `claude plugin install keynod@keynod`. It adds the Remote Mode hooks and a skill that tells Claude to use `keynod list`, `run` and `inject`, never `get`. With `keynod hooks install` already in place, it stays quiet so nothing asks twice. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
+- `AGENTS.md` for contributors' coding agents. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
+
+### Changed
+
+- Key Catcher's key shapes moved to `Keynod/KeyCatcherRules.json`: the same 27 shapes in the same order. Adding a provider is one entry plus a test. ([#9](https://github.com/OnurrUgur/keynod/pull/9))
+
+## [0.1.0] - 2026-11-23
+
+First public release.
+
+### Added
+
+- A vault in the Mac's Data Protection Keychain: concealed values stay behind Touch ID (user presence), never in `vault.json`, logs or iCloud. `vault.json` is sealed with HMAC-SHA256.
+- `keynod run` and `keynod inject`: hand secrets to a command through environment variables or `0600` temporary files, with `<concealed>` masking in output that isn't a terminal, or write a secret to a `0600` file with a git-ignore warning.
+- An approval for each use that names the real program, its full arguments (or the destination), the caller and the fields; requests that wouldn't fit in full, or hold hidden characters, are refused. Inside Claude Code every `run` and `inject` asks again.
+- `keynod list`, `keynod secret add` / `delete`, `keynod get --reveal` (refused inside Claude Code), `keynod decide`, `keynod code`.
+- A local socket checked both ways by code signature, with a ChaChaPoly / HKDF-SHA256 channel keyed from the app's keychain access group.
+- iPhone Face ID approvals over your private iCloud (Secure Enclave keys, no Keynod server), and Claude Code hooks (`keynod hooks install`) for permission prompts, questions, plan approvals and finished turns while Remote Mode is on.
+- Key Catcher: spots 27 kinds of copied API keys, tokens and PEM private keys locally (no clipboard history) and offers to save them.
+
+[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/OnurrUgur/keynod/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/OnurrUgur/keynod/releases/tag/v0.1.0

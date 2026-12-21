@@ -41,6 +41,7 @@ Without any Apple ID there is no safe way to store secrets, so there is no such 
 
 - One change per pull request, with a short description of what and why.
 - Add or update tests for behaviour you change. `make test` must pass; CI runs it, builds both apps and scans for secrets.
+- If users would notice the change, add a line under "Unreleased" in `CHANGELOG.md`, and update the command's page in `docs/commands/` and the README when they describe it.
 - Keep the security model intact. Anything touching `CLIServer.swift`, `CLI.swift`, `PeerIdentity.swift`, `SecureChannel.swift`, `ChannelKey.swift`, `ApprovalText.swift`, the `Shared/Link*` files or the iPhone keys needs a note on how it affects the threat model in `SECURITY.md`.
 - No new dependencies, network calls, analytics or telemetry.
 - Never put a real key, token or password in code, tests, issues or screenshots. Test fixtures are built from pieces so scanners don't flag them; follow that pattern.
