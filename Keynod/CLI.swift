@@ -26,13 +26,16 @@ enum CLI {
                                                  never prints a value; the file itself is left as it is)
       keynod run [--env NAME=ref]... [--file NAME=ref]... -- cmd args...
                                                  run cmd with secrets in its environment / temp files
-                                                 (non-TTY output replaces secret values with <concealed>);
+                                                 (output that isn't a terminal shows secret values, and
+                                                 their base64, URL, hex and JSON forms, as <concealed>);
                                                  with no --env or --file, the variables come from the
                                                  nearest keynod.toml, once it is allowed (keynod allow)
       keynod allow [path]                        trust a keynod.toml (this folder's or its parents'
                                                  nearest, or path) with exactly its current contents
                                                  (asks for approval; refused inside Claude Code)
       keynod deny [path]                         take that trust away again
+      keynod mapping [path]                      which keynod.toml applies here, what it maps, and
+                                                 whether it is allowed
       keynod inject ref --to path [--force]      write a secret value to a 0600 file
       keynod get ref --reveal                    print a value (refused inside Claude Code sessions)
       keynod decide "Question?" --option A --option B [--text] [--timeout 30m]
@@ -41,6 +44,9 @@ enum CLI {
       keynod hooks install | uninstall | status  manage Claude Code hooks (~/.claude/settings.json)
                                                  that forward permission prompts and questions to iPhone
       keynod hook permission | stop | question   invoked by Claude Code with JSON on stdin
+      keynod mcp                                 MCP server for Claude Code and other agents (stdin/stdout):
+                                                 lists secrets by name and runs commands through
+                                                 `keynod run`; never returns a value (docs/mcp.md)
 
     ref is "<secret>/<field>", e.g. "App Store Connect/Private Key". The secret
     is matched by id or by title (case-insensitive, unique substring is enough).
@@ -73,6 +79,8 @@ enum CLI {
         case "hooks": hooks(args)
         case "allow": allowMap(args)
         case "deny": denyMap(args)
+        case "mapping": mappingStatus(args)
+        case "mcp": mcp(args)
         default: fail("unknown command \"\(command)\" (try `keynod help`)")
         }
     }
@@ -387,7 +395,7 @@ enum CLI {
         func cleanup() { if let tempDir { try? FileManager.default.removeItem(atPath: tempDir) } }
 
         for (spec, value) in zip(specs, values) {
-            if value.concealed { needles.append(contentsOf: maskNeedles(value.data)) }
+            if value.concealed { needles.append(contentsOf: OutputMask.needles(for: value.data)) }
             if spec.isFile {
                 if tempDir == nil {
                     var template = Array((NSTemporaryDirectory() + "keynod-XXXXXX").utf8CString)
@@ -491,7 +499,7 @@ enum CLI {
             var pending = Data()
             var chunk = [UInt8](repeating: 0, count: 16 * 1024)
             func emit(_ data: Data) {
-                let masked = mask(data, needles: needles)
+                let masked = OutputMask.mask(data, needles: needles)
                 masked.withUnsafeBytes { raw in
                     var offset = 0
                     while offset < raw.count {
@@ -516,38 +524,6 @@ enum CLI {
         }
     }
 
-    private static func maskNeedles(_ data: Data) -> [Data] {
-        var result: [Data] = []
-        let whole = trimmed(data)
-        if !whole.isEmpty { result.append(whole) }
-        for line in data.split(separator: 0x0A) {
-            let t = trimmed(Data(line))
-            if t.count >= 4, t != whole { result.append(t) }
-        }
-        return result
-    }
-
-    private static func trimmed(_ data: Data) -> Data {
-        var d = data
-        while let last = d.last, last == 0x0A || last == 0x0D || last == 0x20 { d.removeLast() }
-        while let first = d.first, first == 0x0A || first == 0x0D || first == 0x20 { d.removeFirst() }
-        return d
-    }
-
-    static func mask(_ data: Data, needles: [Data]) -> Data {
-        guard !needles.isEmpty else { return data }
-        var out = data
-        let marker = Data("<concealed>".utf8)
-        for needle in needles.sorted(by: { $0.count > $1.count }) where !needle.isEmpty {
-            var searchStart = out.startIndex
-            while let r = out.range(of: needle, in: searchStart..<out.endIndex) {
-                out.replaceSubrange(r, with: marker)
-                searchStart = r.lowerBound + marker.count
-            }
-        }
-        return out
-    }
-
     // MARK: Project mapping (keynod.toml)
 
     private struct LoadedMap {
@@ -559,10 +535,10 @@ enum CLI {
     }
 
     /// The mapping file `given` names (a file, or a folder holding keynod.toml), or the
-    /// nearest one from the current folder up (see `ProjectMap.find`).
-    private static func findMap(_ given: String?) -> String? {
+    /// nearest one from `folder` (default: the current folder) up (see `ProjectMap.find`).
+    private static func findMap(_ given: String?, from folder: String? = nil) -> String? {
         guard let given else {
-            return ProjectMap.find(from: cwd(), home: NSHomeDirectory()) { FileManager.default.fileExists(atPath: $0) }
+            return ProjectMap.find(from: folder ?? cwd(), home: NSHomeDirectory()) { FileManager.default.fileExists(atPath: $0) }
         }
         let full = absolutePath(given)
         var isFolder: ObjCBool = false
@@ -573,25 +549,39 @@ enum CLI {
     /// Reads and parses a mapping file. The digest covers exactly the bytes parsed, so the
     /// allowance the app checks is for what this command uses.
     private static func loadMap(at path: String, for command: String) -> LoadedMap {
-        guard let real = realPath(path) else { fail("\(command): could not find \(path)") }
+        do { return try readMap(at: path, for: command) } catch { fail("\(error)") }
+    }
+
+    /// `loadMap` for `keynod mcp`, which answers a failure instead of exiting.
+    private static func readMap(at path: String, for command: String) throws -> LoadedMap {
+        guard let real = realPath(path) else { throw CLIError("\(command): could not find \(path)") }
         let shown = ApprovalText.tilde(real, home: NSHomeDirectory())
         let fd = open(real, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { fail("\(command): could not open \(shown): \(String(cString: strerror(errno)))") }
+        guard fd >= 0 else { throw CLIError("\(command): could not open \(shown): \(String(cString: strerror(errno)))") }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { fail("\(command): \(shown) is not a regular file") }
-        guard Int(info.st_size) <= ProjectMap.maxSize else { fail("\(command): \(shown) is larger than 64 KB") }
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            throw CLIError("\(command): \(shown) is not a regular file")
+        }
+        guard Int(info.st_size) <= ProjectMap.maxSize else { throw CLIError("\(command): \(shown) is larger than 64 KB") }
         let data = handle.readDataToEndOfFile()
-        guard data.count <= ProjectMap.maxSize else { fail("\(command): \(shown) is larger than 64 KB") }
-        guard let text = String(data: data, encoding: .utf8) else { fail("\(command): \(shown) is not UTF-8 text") }
+        guard data.count <= ProjectMap.maxSize else { throw CLIError("\(command): \(shown) is larger than 64 KB") }
+        guard let text = String(data: data, encoding: .utf8) else { throw CLIError("\(command): \(shown) is not UTF-8 text") }
         do {
             return LoadedMap(path: real, digest: ProjectMap.digest(data), entries: try ProjectMap.parse(text))
         } catch {
-            fail("\(command): \(shown): \(error)")
+            throw CLIError("\(command): \(shown): \(error)")
         }
     }
 
-    private static let mapUsage = "keynod allow|deny [path to keynod.toml or its folder]"
+    /// Whether the user allowed exactly these contents of the mapping file (asks the app; no approval).
+    private static func isAllowed(_ map: LoadedMap) throws -> Bool {
+        var request = CLIRequest(op: "mapping", cwd: cwd())
+        request.caller = .current(mapping: map.path, mappingDigest: map.digest)
+        return try send(request).allowed == true
+    }
+
+    private static let mapUsage = "keynod allow|deny|mapping [path to keynod.toml or its folder]"
 
     private static func mapArgument(_ args: [String]) -> String? {
         if args.contains(where: { $0 == "--help" || $0 == "-h" }) { print(usage); exit(0) }
@@ -636,6 +626,24 @@ enum CLI {
         request.caller = .current(mapping: path)
         let reply = call(request)
         print(reply.message ?? "denied")
+        exit(0)
+    }
+
+    /// `keynod mapping [path]`: which mapping file applies, what it maps, and whether it is allowed.
+    private static func mappingStatus(_ args: [String]) -> Never {
+        let given = mapArgument(args)
+        guard let path = findMap(given) else {
+            fail("mapping: " + (given.map { "no such file or folder: \($0)" }
+                ?? "no \(ProjectMap.fileName) in this folder or its parents"))
+        }
+        let map = loadMap(at: path, for: "mapping")
+        let allowed: Bool
+        do { allowed = try isAllowed(map) } catch { fail("\(error)") }
+        let shown = ApprovalText.tilde(map.path, home: NSHomeDirectory())
+        print("\(shown): " + (allowed ? "allowed" : "not allowed (or changed since it was allowed); `keynod allow` trusts it"))
+        for entry in map.entries {
+            print("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
+        }
         exit(0)
     }
 
@@ -983,26 +991,32 @@ enum CLI {
     // MARK: Transport
 
     private static func call(_ request: CLIRequest) -> CLIResponse {
-        let fd = connectLaunchingIfNeeded()
+        do { return try send(request) } catch { fail("\(error)") }
+    }
+
+    /// One request to the running app (started first if needed), answered or thrown with the
+    /// message `call` prints. `keynod mcp` uses it as is: a failure there must not end the server.
+    private static func send(_ request: CLIRequest) throws -> CLIResponse {
+        let fd = try connectLaunchingIfNeeded()
         defer { close(fd) }
         let reply: CLIResponse
         do {
             reply = try CLIProtocol.exchange(fd, request)
         } catch let failure as ChannelKey.Failure {
-            fail("could not talk to Keynod: \(failure). If an older copy of Keynod is still running, quit it and try again.")
+            throw CLIError("could not talk to Keynod: \(failure). If an older copy of Keynod is still running, quit it and try again.")
         } catch {
             // Whatever the app said in plain text (if anything) is not shown: it isn't authenticated.
-            fail("Keynod refused this command or answered in a way it can't verify (not this Keynod build, "
+            throw CLIError("Keynod refused this command or answered in a way it can't verify (not this Keynod build, "
                 + "or an incompatible version). If an older copy of Keynod is still running, quit it and try again.")
         }
-        if !reply.ok { fail(reply.error ?? "failed") }
+        guard reply.ok else { throw CLIError(reply.error ?? "failed") }
         return reply
     }
 
     /// A connection to the running app, verified before anything is sent. A
     /// socket held by another program counts as "not running": the app is
     /// started (it takes the socket over) and nothing is ever sent to the stand-in.
-    private static func connectLaunchingIfNeeded() -> Int32 {
+    private static func connectLaunchingIfNeeded() throws -> Int32 {
         let path = CLIProtocol.socketPath
         var foreign: PeerIdentity.Failure?
         func attempt() -> Int32? {
@@ -1013,15 +1027,15 @@ enum CLI {
             }
             return nil
         }
-        func notRunning(_ fallback: String) -> Never {
-            guard let foreign else { fail(fallback) }
-            fail("Keynod isn't running: \(path) is held by another program (\(foreign)). "
+        func notRunning(_ fallback: String) -> CLIError {
+            guard let foreign else { return CLIError(fallback) }
+            return CLIError("Keynod isn't running: \(path) is held by another program (\(foreign)). "
                 + "Nothing was sent. If you just rebuilt Keynod, quit the old copy and try again.")
         }
         if let fd = attempt() { return fd }
-        guard Store.dataDirOverride == nil else { notRunning("Keynod isn't running") }
+        guard Store.dataDirOverride == nil else { throw notRunning("Keynod isn't running") }
         // argv[0] is just "keynod" when run through PATH: use the real executable.
-        guard let executable = executablePath() else { fail("could not find the Keynod app") }
+        guard let executable = executablePath() else { throw CLIError("could not find the Keynod app") }
         let appURL = URL(fileURLWithPath: executable)
             .deletingLastPathComponent() // MacOS
             .deletingLastPathComponent() // Contents
@@ -1029,12 +1043,263 @@ enum CLI {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-gj", appURL.path]
-        do { try p.run(); p.waitUntilExit() } catch { fail("could not launch Keynod") }
+        do { try p.run(); p.waitUntilExit() } catch { throw CLIError("could not launch Keynod") }
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline {
             usleep(150_000)
             if let fd = attempt() { return fd }
         }
-        notRunning("Keynod isn't running (could not start it)")
+        throw notRunning("Keynod isn't running (could not start it)")
+    }
+}
+
+// MARK: - MCP server
+
+extension CLI {
+    private static let mcpHelp = """
+    usage: keynod mcp
+
+    A Model Context Protocol server on stdin and stdout, for Claude Code and other agents.
+    Its tools list secrets by name and run commands through `keynod run` (every run asks you
+    to approve it); none of them returns a value. Add it to Claude Code with:
+
+      claude mcp add --scope user \(DevMode.commandName) -- ~/.local/bin/\(DevMode.commandName) mcp
+
+    See docs/mcp.md.
+    """
+
+    /// Kept for the life of the server: the sources that stop it on a signal.
+    private static var mcpSignalSources: [DispatchSourceSignal] = []
+    /// A message longer than this (without a line break) is answered with a parse error and dropped.
+    private static let mcpMaxMessage = 4 * 1024 * 1024
+
+    /// `keynod mcp`: see `MCPServer`. Reads the client's messages from stdin, one per line, and
+    /// answers on stdout. Ends when stdin closes or on SIGTERM, SIGINT or SIGHUP, stopping any
+    /// command it started.
+    fileprivate static func mcp(_ args: [String]) -> Never {
+        if args.contains(where: { $0 == "--help" || $0 == "-h" }) { print(mcpHelp); exit(0) }
+        guard args.isEmpty else { fail("mcp: unexpected \"\(args[0])\" (keynod mcp takes no arguments)") }
+        if isatty(0) != 0 {
+            fail("mcp is a server for an agent: it reads Model Context Protocol messages on stdin. "
+                + "Add it to Claude Code with `claude mcp add --scope user \(DevMode.commandName) -- "
+                + "~/.local/bin/\(DevMode.commandName) mcp`")
+        }
+        let output = NSLock()
+        let session = MCPSession(server: MCPServer(backend: MCPAppBackend(), version: appVersion())) { message in
+            var line = message
+            line.append(0x0A)
+            output.lock()
+            defer { output.unlock() }
+            _ = writeAll(1, line)
+        }
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+            source.setEventHandler {
+                session.finish()
+                exit(0)
+            }
+            source.resume()
+            mcpSignalSources.append(source)
+        }
+
+        var pending = Data()
+        var dropping = false
+        var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let n = read(0, &chunk, chunk.count)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { break }
+            pending.append(contentsOf: chunk[0..<n])
+            while let newline = pending.firstIndex(of: 0x0A) {
+                let line = Data(pending[pending.startIndex..<newline])
+                pending = Data(pending[pending.index(after: newline)...])
+                if dropping { dropping = false } else { session.receive(line) }
+            }
+            if pending.count > mcpMaxMessage {
+                if !dropping { session.receive(Data("too long".utf8)) }
+                dropping = true
+                pending = Data()
+            }
+        }
+        if !pending.isEmpty, !dropping { session.receive(pending) }
+        session.finish()
+        exit(0)
+    }
+
+    private static func appVersion() -> String {
+        let bundle = AppIdentity.appBundleURL().flatMap { Bundle(url: $0) } ?? Bundle.main
+        return bundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
+    }
+
+    /// Writes all of `data` to `fd`; false when the other end is gone.
+    private static func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            var offset = 0
+            while offset < raw.count {
+                let n = write(fd, raw.baseAddress! + offset, raw.count - offset)
+                if n < 0 && errno == EINTR { continue }
+                if n <= 0 { return false }
+                offset += n
+            }
+            return true
+        }
+    }
+
+    /// The folder `given` names (relative to this process's folder; `~/` works), or this
+    /// process's folder, as its real path.
+    private static func folder(_ given: String?) throws -> String {
+        let full = given.map(absolutePath) ?? cwd()
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: full, isDirectory: &isFolder), isFolder.boolValue,
+              let real = realPath(full) else {
+            throw CLIError("no such folder: \(given ?? full)")
+        }
+        return real
+    }
+
+    /// `keynod mcp`'s way to Keynod: the same sealed requests the command sends, as the same
+    /// verified client, and `keynod run` for commands, so every check and approval applies as it is.
+    private final class MCPAppBackend: MCPBackend {
+        func secrets() throws -> [MCPSecret] {
+            // Only names are kept: `MCPSecret` has no place for a plain field's value either.
+            (try CLI.send(CLIRequest(op: "list")).secrets ?? []).map { secret in
+                MCPSecret(id: secret.id, title: secret.title, details: secret.details, tags: secret.tags,
+                          fields: secret.fields.map {
+                              MCPSecret.Field(label: $0.label, concealed: $0.concealed, filename: $0.filename)
+                          })
+            }
+        }
+
+        func mapping(in directory: String?) throws -> MCPMapping? {
+            let dir = try CLI.folder(directory)
+            guard let path = CLI.findMap(nil, from: dir) else { return nil }
+            let map = try CLI.readMap(at: path, for: "mapping_status")
+            return MCPMapping(path: map.path,
+                              entries: map.entries.map { MCPMapping.Entry(name: $0.name, ref: $0.ref, isFile: $0.isFile) },
+                              allowed: try CLI.isAllowed(map))
+        }
+
+        func run(_ request: MCPRunRequest, cancel: MCPCancel) throws -> MCPRunResult {
+            let dir = try CLI.folder(request.directory)
+            guard let keynod = AppIdentity.realExecutablePath() else { throw CLIError("could not find the keynod command") }
+            // Never Keynod itself, under any name: no `get`, `allow`, `secret add`, `import` through this server.
+            if let found = ApprovalText.executable(request.command[0], path: ProcessInfo.processInfo.environment["PATH"],
+                                                   cwd: dir, isExecutable: CLI.isExecutableFile),
+               CLI.realPath(found) == keynod {
+                throw MCPToolError("refused: this server doesn't run keynod itself. It has no way to read, add, delete "
+                    + "or import a secret or to allow a mapping; the user does those in their own terminal.")
+            }
+            // `keynod run` in a process of its own: the app reads its arguments and folder from the kernel,
+            // so the approval shows exactly this command, and its output (a pipe) is masked.
+            let name = URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent
+            return try CLI.capture(program: keynod, argv: [name] + request.arguments, directory: dir,
+                                   timeout: request.timeout, cancel: cancel)
+        }
+    }
+
+    /// Runs `program` in `directory` in a process group of its own, stdin from /dev/null, and
+    /// keeps what it prints. On timeout or cancel the whole group gets SIGTERM, then SIGKILL.
+    private static func capture(program: String, argv: [String], directory: String, timeout: TimeInterval,
+                                cancel: MCPCancel) throws -> MCPRunResult {
+        var outPipe: [Int32] = [-1, -1]
+        var errPipe: [Int32] = [-1, -1]
+        guard pipe(&outPipe) == 0 else { throw CLIError("could not create a pipe") }
+        guard pipe(&errPipe) == 0 else {
+            close(outPipe[0]); close(outPipe[1])
+            throw CLIError("could not create a pipe")
+        }
+        (outPipe + errPipe).forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
+
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1)
+        posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2)
+        posix_spawn_file_actions_addchdir_np(&actions, directory)
+
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        var defaults = sigset_t()
+        sigemptyset(&defaults)
+        for s in [SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGPIPE] { sigaddset(&defaults, s) }
+        posix_spawnattr_setsigdefault(&attr, &defaults)
+        posix_spawnattr_setpgroup(&attr, 0)
+        // Only stdin, stdout and stderr reach it: not the client's pipes or anything else this process holds.
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+
+        let args: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
+        let env: [UnsafeMutablePointer<CChar>?] = ProcessInfo.processInfo.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { args.forEach { free($0) }; env.forEach { free($0) } }
+
+        var pid: pid_t = 0
+        let rc = posix_spawn(&pid, program, &actions, &attr, args, env)
+        close(outPipe[1])
+        close(errPipe[1])
+        guard rc == 0 else {
+            close(outPipe[0])
+            close(errPipe[0])
+            throw CLIError("could not start keynod run: \(String(cString: strerror(rc)))")
+        }
+
+        let out = MCPOutputCapture()
+        let err = MCPOutputCapture()
+        let readers = DispatchGroup()
+        for (fd, sink) in [(outPipe[0], out), (errPipe[0], err)] {
+            readers.enter()
+            Thread.detachNewThread {
+                defer { close(fd); readers.leave() }
+                var chunk = [UInt8](repeating: 0, count: 16 * 1024)
+                while true {
+                    let n = read(fd, &chunk, chunk.count)
+                    if n < 0 && errno == EINTR { continue }
+                    if n <= 0 { break }
+                    sink.append(Data(chunk[0..<n]))
+                }
+            }
+        }
+
+        // Set once the group is gone, so a late cancel can't signal a recycled process group id.
+        let gone = MCPCancel()
+        cancel.onCancel { if !gone.isCancelled { kill(-pid, SIGTERM) } }
+        let deadline = Date().addingTimeInterval(timeout)
+        var stopping: Date?
+        var timedOut = false
+        var status: Int32 = 0
+        var reaped = false
+        while true {
+            let r = waitpid(pid, &status, WNOHANG)
+            if r == pid { reaped = true; break }
+            if r < 0 && errno != EINTR { break }
+            let now = Date()
+            if stopping == nil, now >= deadline {
+                timedOut = true
+                stopping = now
+                kill(-pid, SIGTERM)
+            }
+            if stopping == nil, cancel.isCancelled { stopping = now }
+            if let since = stopping, now.timeIntervalSince(since) > 5 { kill(-pid, SIGKILL) }
+            usleep(50_000)
+        }
+        // Anything it left running in its group (say, a background child still holding the output) stops too.
+        if stopping != nil { kill(-pid, SIGKILL) }
+        if readers.wait(timeout: .now() + 5) == .timedOut {
+            kill(-pid, SIGKILL)
+            _ = readers.wait(timeout: .now() + 5)
+        }
+        gone.cancel()
+
+        let exitCode: Int32
+        if !reaped {
+            exitCode = -1
+        } else if status & 0x7f == 0 {
+            exitCode = (status >> 8) & 0xff
+        } else {
+            exitCode = 128 + (status & 0x7f)
+        }
+        return MCPRunResult(exitCode: exitCode, stdout: out.text, stderr: err.text, timedOut: timedOut,
+                            cancelled: cancel.isCancelled && !timedOut)
     }
 }

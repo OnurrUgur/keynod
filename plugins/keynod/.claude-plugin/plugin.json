@@ -1,0 +1,26 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "keynod",
+  "version": "0.1.0",
+  "description": "Lets Claude use API keys from your Keynod vault without seeing them, and sends Claude Code's prompts, questions and plan approvals to your iPhone while Remote Mode is on.",
+  "author": {
+    "name": "Keynod Contributors",
+    "url": "https://github.com/OnurrUgur/keynod"
+  },
+  "homepage": "https://xsphyrex.com/keynod/",
+  "repository": "https://github.com/OnurrUgur/keynod",
+  "license": "MIT",
+  "keywords": [
+    "secrets",
+    "api-keys",
+    "keychain",
+    "touch-id",
+    "face-id",
+    "approvals",
+    "hooks",
+    "macos"
+  ],
+  "network": {
+    "hosts": []
+  }
+}

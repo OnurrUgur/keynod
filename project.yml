@@ -27,8 +27,8 @@ targets:
       path: Keynod/Info.plist
       properties:
         CFBundleDisplayName: Keynod
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.developer-tools
         KeynodCloudContainer: $(KEYNOD_ICLOUD_CONTAINER)
@@ -57,8 +57,8 @@ targets:
       path: KeynodPhone/Info.plist
       properties:
         CFBundleDisplayName: Keynod
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         CFBundleDevelopmentRegion: en
         KeynodCloudContainer: $(KEYNOD_ICLOUD_CONTAINER)
         NSFaceIDUsageDescription: Approve secret access and AI agent requests from your Mac with Face ID.
@@ -98,11 +98,15 @@ targets:
       - Keynod/ClaudeHooks.swift
       - Keynod/QuestionImages.swift
       - Keynod/KeyCatcher.swift
+      - Keynod/KeyCatcherRules.json
+      - Keynod/AppIdentity.swift
       - Keynod/ApprovalText.swift
       - Keynod/PeerIdentity.swift
       - Keynod/SecureChannel.swift
       - Keynod/VaultSeal.swift
       - Keynod/DotEnv.swift
+      - Keynod/OutputMask.swift
+      - Keynod/MCPServer.swift
       - Keynod/DevMode.swift
     settings:
       base:

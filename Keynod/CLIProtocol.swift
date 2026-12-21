@@ -7,7 +7,7 @@ import Foundation
 /// The app checks who is calling itself: the peer's code signature and audit token, then the sealed
 /// request's `caller` block, whose pid must be the peer's; arguments, directory and parents come from the kernel.
 struct CLIRequest: Codable {
-    /// "list", "read", "create", "delete", "ask", "allow" or "deny".
+    /// "list", "read", "create", "delete", "ask", "allow", "deny" or "mapping".
     var op: String
     /// The command's working directory. Not used by the app, which reads it from the kernel.
     var cwd: String?
@@ -58,10 +58,10 @@ struct CLICaller: Codable {
     var programIdentity: String?
     /// For "inject": the file it will write, as `ApprovalText.destination` resolves it.
     var target: String?
-    /// For "run" without --env or --file, "allow" and "deny": the real path of the project
+    /// For "run" without --env or --file, "allow", "deny" and "mapping": the real path of the project
     /// mapping file (`keynod.toml`) the command read.
     var mapping: String?
-    /// For "run" and "allow": `ProjectMap.digest` of the mapping file's bytes as the command read them.
+    /// For "run", "allow" and "mapping": `ProjectMap.digest` of the mapping file's bytes as the command read them.
     var mappingDigest: String?
 
     static func current(exec: String? = nil, execFound: String? = nil, programIdentity: String? = nil,
@@ -129,6 +129,8 @@ struct CLIResponse: Codable {
     var outcome: String?
     /// For "ask": the option the phone picked; the words or code are in `text`.
     var choice: String?
+    /// For "mapping": the mapping file is allowed with exactly the contents the command read.
+    var allowed: Bool?
 
     static func failure(_ error: String) -> CLIResponse { CLIResponse(ok: false, error: error) }
 }
