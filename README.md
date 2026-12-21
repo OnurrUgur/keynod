@@ -127,6 +127,15 @@ keynod hooks status
 keynod hooks uninstall   # removes only Keynod's entries; keeps a timestamped backup
 ```
 
+Or install them as a Claude Code plugin, which also adds a skill that tells Claude to use `keynod list`, `run` and `inject` and never `get`:
+
+```bash
+claude plugin marketplace add OnurrUgur/keynod
+claude plugin install keynod@keynod
+```
+
+The plugin calls the `keynod` you installed (`~/.local/bin/keynod`, else the first one on your `PATH`); it bundles no binary and makes no network calls. If `keynod hooks install` already added the hooks, the plugin's copies stay quiet so nothing asks twice; `keynod hooks uninstall` leaves just the plugin. Details: [`plugins/keynod`](plugins/keynod/README.md).
+
 When **Remote Mode** is on:
 - **`PermissionRequest`**: Tool approval prompts (e.g. `Bash`, `Write`) go to your iPhone with Face ID Allow / Deny, but only when the whole tool call fits the card (summary up to 300 characters, details up to 1,500). A longer one, such as most `Write` and `Edit` calls, stays on the Mac as Claude Code's own prompt, because Allow would cover text the phone never showed.
 - **`PreToolUse` (`AskUserQuestion`, `ExitPlanMode`)**: Multi-choice questions and plan approvals render as interactive cards on your iPhone.
