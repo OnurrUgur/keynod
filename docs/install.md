@@ -1,0 +1,67 @@
+# Installing Keynod
+
+Two ways: a signed DMG (Mac features only), or a build from source (everything, including the iPhone app).
+
+## From a release (Mac only)
+
+From the next version on, each [release](https://github.com/OnurrUgur/keynod/releases) has `Keynod-<version>.dmg`, signed with Developer ID and notarized by Apple. Check the download, open it, drag Keynod to Applications and open it:
+
+```bash
+shasum -a 256 -c Keynod-<version>.dmg.sha256
+```
+
+Then put the `keynod` command on your `PATH` and check that it reaches the app:
+
+```bash
+mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod
+keynod list    # "no secrets" means it works
+```
+
+The DMG gives the Vault, Touch ID, the `keynod` command, Key Catcher, `import` and `keynod.toml`. iPhone approvals (and the Claude Code hooks that go to the iPhone) need the Mac and iPhone apps signed by the same Apple team, so for those build both from source. Why: [RELEASING.md](RELEASING.md#why-the-release-is-mac-only).
+
+## From source
+
+You need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; a free Apple ID's personal team may work for the Mac app but hasn't been tested, and the iPhone app's iCloud link needs the paid program. Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
+
+```bash
+git clone https://github.com/OnurrUgur/keynod.git && cd keynod
+cp Local.xcconfig.example Local.xcconfig
+```
+
+Edit `Local.xcconfig` (it is git-ignored, so your Team ID never ends up in the repo):
+
+```
+KEYNOD_TEAM_ID = ABCDE12345                       // your Team ID
+KEYNOD_BUNDLE_PREFIX = com.yourname.keynod        // any reverse-DNS prefix you own
+KEYNOD_ENTITLEMENTS = Keynod/KeynodMac.entitlements  // Mac only, no iCloud
+```
+
+Then build and install:
+
+```bash
+make install   # builds, copies to /Applications/Keynod.app, starts it, links ~/.local/bin/keynod
+keynod list    # "no secrets" means the command reaches the app
+```
+
+Make sure `~/.local/bin` is on your `PATH` (`echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`).
+
+Why a Team ID: the Vault lives in the Data Protection Keychain, and macOS only lets apps signed with a keychain access group use it. A build without one starts and shows an alert, but every save and read fails with `-34018`, so `make build` and `make install` stop early when `KEYNOD_TEAM_ID` or `KEYNOD_ENTITLEMENTS` is empty. `make test` needs no Team ID.
+
+### With the iPhone app
+
+```bash
+# In Local.xcconfig: KEYNOD_TEAM_ID, KEYNOD_BUNDLE_PREFIX, KEYNOD_ICLOUD_CONTAINER (registered to your team),
+# and KEYNOD_ENTITLEMENTS = Keynod/Keynod.entitlements
+make install
+make phone     # builds and installs KeynodPhone on your connected iPhone
+```
+
+Then pair them: [iPhone Face ID approvals](../README.md#iphone-face-id-approvals).
+
+## Moving from a build of your own to a release
+
+A Keynod you built keeps its secrets in your own team's keychain group, which a release can't read. In your build, choose **Export Vault…** and quit it; rename `~/Library/Application Support/Keynod` to `Keynod-old`; install the release and choose **Import Vault…**.
+
+## Uninstalling
+
+Run `keynod hooks uninstall` if you installed the hooks (and `claude plugin uninstall keynod@keynod` if you installed the plugin), then quit Keynod and delete `/Applications/Keynod.app`, `~/.local/bin/keynod` and `~/Library/Application Support/Keynod`.

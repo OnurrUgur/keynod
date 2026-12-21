@@ -8,7 +8,7 @@ Keynod is a macOS menu-bar app (Swift, SwiftUI/AppKit) that keeps API keys in th
 - `KeynodPhone/`: the iPhone app. `Shared/`: code both apps compile (the iCloud link, its crypto, the approval race).
 - `KeynodTests/`: XCTest unit tests. They compile the Foundation-only files they test directly (listed under `KeynodTests` in `project.yml`); there's no host app.
 - `plugins/keynod/`, `.claude-plugin/marketplace.json`: the Claude Code plugin (hooks and a skill that call the installed `keynod`).
-- `site/`: the static landing page (no build step). `docs/`: icons.
+- `site/`: the static landing page (no build step). `docs/`: the install guide, one page per command (`docs/commands/`), `RELEASING.md`, icons.
 
 ## Build and test
 
@@ -28,7 +28,7 @@ A new Swift file under `Keynod/` joins the app automatically; if tests need it, 
 - Never print, log or describe a secret's value. Types that hold one print as their kind only (see `KeyCatcher.Finding`).
 - A change to `CLIServer.swift`, `CLI.swift`, `PeerIdentity.swift`, `SecureChannel.swift`, `ChannelKey.swift`, `ApprovalText.swift`, the `Shared/Link*` files or the iPhone keys must say in its pull request how it affects the threat model, and update `SECURITY.md` when it changes what is released, what an approval shows, the socket or channel, or the iPhone link.
 - Never commit `Local.xcconfig` (it holds the contributor's Team ID) or anything under `build/`.
-- Keep `README.md`, `SECURITY.md` and `CONTRIBUTING.md` true to the code in the same pull request.
+- Keep `README.md`, `SECURITY.md`, `CONTRIBUTING.md` and the command's page in `docs/commands/` true to the code in the same pull request, and add a line under "Unreleased" in `CHANGELOG.md` for anything a user would notice.
 - One change per pull request, with a test for changed behaviour, following `.github/pull_request_template.md`. Security problems go to GitHub Security Advisories, not public issues.
 
 ## Using secrets while you work here
