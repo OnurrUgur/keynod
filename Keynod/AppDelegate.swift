@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         UserDefaults.standard.register(defaults: [
             Prefs.Key.keyCatcherEnabled: true,
         ])
+        // Key Catcher's rules come from the app bundle; a missing or broken file stops
+        // Keynod here rather than when a question is redacted for the iPhone.
+        _ = KeyCatcher.rules
         Vault.selfTestIfRequested()
         Backup.selfTestIfRequested()
         PhoneLink.cleanUpIfRequested()

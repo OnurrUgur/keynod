@@ -36,6 +36,7 @@ final class KeyCatcherTests: XCTestCase {
             (key("sbp", "_", "0123456789abcdef0123456789abcdef01234567"), "Supabase Token"),
             (key("re", "_", "1234567890abcdefghijklmnop"), "Resend API Key"),
             (key("lin", "_api_", "1234567890abcdefghijklmnop"), "Linear API Key"),
+            (key("dop", "_v1_", String(repeating: "0123456789abcdef", count: 4)), "DigitalOcean Token"),
             (key("npm", "_", "1234567890abcdefghijklmnopqrstuvwxyz"), "npm Access Token"),
             (key("pypi", "-", "1234567890abcdefghijklmnopqrstuvwxyz"), "PyPI API Token"),
             (key("figd", "_", "1234567890abcdefghijklmnop"), "Figma Access Token"),
@@ -75,6 +76,59 @@ final class KeyCatcherTests: XCTestCase {
         XCTAssertNil(KeyCatcher.detect("sk-this-is-just-a-very-long-dashed-slug"))
         XCTAssertNil(KeyCatcher.detect("hello world 12345"))
         XCTAssertNil(KeyCatcher.detect("https://fal.ai/models/flux"))
+    }
+
+    // MARK: The rules file
+
+    private func bundledRules() throws -> [KeyCatcher.Rule] {
+        let url = try XCTUnwrap(KeyCatcher.rulesURL, "KeyCatcherRules.json must be a resource of the bundle")
+        return try KeyCatcher.loadRules(from: Data(contentsOf: url))
+    }
+
+    func testBundledRulesLoad() throws {
+        let rules = try bundledRules()
+        XCTAssertFalse(rules.isEmpty)
+        XCTAssertEqual(rules.map(\.kind), KeyCatcher.rules.map(\.kind))
+    }
+
+    /// Adding a provider is one entry in KeyCatcherRules.json plus a fixture above that it matches whole.
+    func testEveryRuleMatchesAFixtureWhole() throws {
+        let samples = aiSamples + cloudSamples
+        for (index, rule) in try bundledRules().enumerated() {
+            let covered = samples.contains { token, kind in
+                let whole = NSRange(location: 0, length: (token as NSString).length)
+                return kind == rule.kind && rule.regex.firstMatch(in: token, range: whole)?.range == whole
+            }
+            XCTAssertTrue(covered, "rule \(index + 1) (\(rule.kind)) needs a fixture in KeyCatcherTests that it matches whole")
+        }
+    }
+
+    func testRulesFileIsReadStrictly() throws {
+        let pattern = "(?<![A-Za-z0-9_])abc_[0-9]{8,}"
+        func file(_ rule: String) -> String { #"{"rules": [\#(rule)]}"# }
+        let refused: [(String, String)] = [
+            ("[]", "isn't a JSON object"),
+            (#"{"rules": []}"#, "non-empty \"rules\""),
+            (#"{"rules": [{"kind": "X Key", "label": "Key", "pattern": "\#(pattern)"}], "more": 1}"#, "non-empty \"rules\""),
+            (file(#""X Key""#), "rule 1 isn't an object"),
+            (file(#"{"kind": "X Key", "label": "Key", "pattern": "\#(pattern)", "needDigit": true}"#), "unknown key \"needDigit\""),
+            (file(#"{"kind": " ", "label": "Key", "pattern": "\#(pattern)"}"#), "non-empty \"kind\""),
+            (file(#"{"kind": "X Key", "pattern": "\#(pattern)"}"#), "non-empty \"label\""),
+            (file(#"{"kind": "X Key", "label": "Key"}"#), "non-empty \"pattern\""),
+            (file(#"{"kind": "X Key", "label": "Key", "pattern": "abc_("}"#), "doesn't compile"),
+            (file(#"{"kind": "X Key", "label": "Key", "pattern": "x*"}"#), "matches empty text"),
+            (file(#"{"kind": "X Key", "label": "Key", "pattern": "\#(pattern)", "needsDigit": "yes"}"#), "true or false"),
+            (file(#"{"kind": "X Key", "label": "Key", "pattern": "\#(pattern)", "needsDigit": 1}"#), "true or false"),
+        ]
+        for (json, expected) in refused {
+            XCTAssertThrowsError(try KeyCatcher.loadRules(from: Data(json.utf8)), json) { error in
+                XCTAssertTrue("\(error)".contains(expected), "\(json): \(error)")
+            }
+        }
+        let one = try KeyCatcher.loadRules(from: Data(file(#"{"kind": "X Key", "label": "Key", "pattern": "\#(pattern)", "needsDigit": true}"#).utf8))
+        XCTAssertEqual(one.map(\.kind), ["X Key"])
+        XCTAssertEqual(one.first?.label, "Key")
+        XCTAssertEqual(one.first?.needsDigit, true)
     }
 
     // MARK: Redaction

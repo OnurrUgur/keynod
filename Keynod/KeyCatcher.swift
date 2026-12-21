@@ -3,6 +3,8 @@ import Foundation
 /// Spots API keys, tokens, and private keys in copied text so they can be
 /// saved straight into the Vault or cleared from the clipboard.
 /// Rules inspect shape only; nothing leaves the Mac and values are never logged.
+/// Provider shapes live in `KeyCatcherRules.json` (see CONTRIBUTING, "Add a provider");
+/// PEM private keys are matched here, from header to footer.
 enum KeyCatcher {
     /// A secret found in copied text. Prints as its kind only so values can never leak to logs.
     struct Finding: Equatable, CustomStringConvertible, CustomDebugStringConvertible {
@@ -16,54 +18,87 @@ enum KeyCatcher {
         var debugDescription: String { kind }
     }
 
-    private struct Rule {
+    /// One shape from `KeyCatcherRules.json`, the bundled list of providers.
+    struct Rule {
         let kind: String
         let label: String
         let regex: NSRegularExpression
         /// Dashed words ("sk-this-is-just-a-long-slug") look like keys; real ones carry digits.
-        var needsDigit = false
-
-        init(_ kind: String, _ label: String, _ pattern: String, needsDigit: Bool = false) {
-            self.kind = kind
-            self.label = label
-            regex = try! NSRegularExpression(pattern: pattern)
-            self.needsDigit = needsDigit
-        }
+        let needsDigit: Bool
     }
 
-    /// Most specific first (e.g. `sk-ant-` and `sk-or-v1-` before generic OpenAI `sk-`).
-    private static let rules: [Rule] = [
-        // AI providers
-        Rule("Anthropic API Key", "Key", "(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,}"),
-        Rule("OpenRouter API Key", "Key", "(?<![A-Za-z0-9_-])sk-or-v1-[A-Za-z0-9]{40,}"),
-        Rule("OpenAI API Key", "Key", "(?<![A-Za-z0-9_-])sk-(?!ant-|or-)[A-Za-z0-9_-]{20,}", needsDigit: true),
-        Rule("fal.ai API Key", "Key", "(?<![A-Za-z0-9_-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}:[0-9a-fA-F]{32}(?![A-Za-z0-9_-])"),
-        Rule("Groq API Key", "Key", "(?<![A-Za-z0-9_])gsk_[A-Za-z0-9]{20,}"),
-        Rule("Perplexity API Key", "Key", "(?<![A-Za-z0-9_-])pplx-[A-Za-z0-9]{30,}"),
-        Rule("Replicate API Token", "Token", "(?<![A-Za-z0-9_])r8_[A-Za-z0-9]{20,}"),
-        Rule("Hugging Face Token", "Token", "(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{24,}"),
-        Rule("ElevenLabs API Key", "Key", "(?<![A-Za-z0-9_])sk_[0-9a-f]{40,}"),
+    struct RulesError: Error, CustomStringConvertible {
+        let description: String
+        init(_ description: String) { self.description = description }
+    }
 
-        // Cloud, Dev & SaaS
-        Rule("GitHub Token", "Token", "(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{22,}"),
-        Rule("GitHub Token", "Token", "(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36,}"),
-        Rule("AWS Access Key", "Access Key ID", "(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])"),
-        Rule("Stripe Live Key", "Key", "(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{16,}"),
-        Rule("Slack Token", "Token", "(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}"),
-        Rule("Google API Key", "Key", "(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}"),
-        Rule("Supabase Token", "Token", "(?<![A-Za-z0-9_])sbp_[0-9a-f]{32,}"),
-        Rule("Resend API Key", "Key", "(?<![A-Za-z0-9_])re_[A-Za-z0-9_]{20,}"),
-        Rule("Linear API Key", "Key", "(?<![A-Za-z0-9_])lin_api_[A-Za-z0-9]{20,}"),
-        Rule("DigitalOcean Token", "Token", "(?<![A-Za-z0-9_])dop_v1_[0-9a-f]{64}"),
-        Rule("npm Access Token", "Token", "(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{30,}"),
-        Rule("PyPI API Token", "Token", "(?<![A-Za-z0-9_-])pypi-[A-Za-z0-9_-]{30,}"),
-        Rule("Figma Access Token", "Token", "(?<![A-Za-z0-9_])figd_[A-Za-z0-9_-]{20,}"),
-        Rule("Sentry Auth Token", "Token", "(?<![A-Za-z0-9_])sntry[su]_[A-Za-z0-9_=+-]{20,}"),
-        Rule("PostHog API Key", "Key", "(?<![A-Za-z0-9_])phx_[A-Za-z0-9]{20,}"),
-        Rule("Doppler Token", "Token", "(?<![A-Za-z0-9_.])dp\\.st\\.[A-Za-z0-9._-]{20,}"),
-        Rule("Telegram Bot Token", "Token", "(?<![0-9A-Za-z_-])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])"),
-        Rule("JSON Web Token", "Token", "(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}"),
-    ]
+    /// `KeyCatcherRules.json`, read only from the bundle this code is in: the signed
+    /// app (the test bundle in unit tests), never from the data folder or the environment.
+    static var rulesURL: URL? {
+        Bundle(for: BundleToken.self).url(forResource: "KeyCatcherRules", withExtension: "json")
+    }
+
+    private final class BundleToken {}
+
+    /// The rules in file order: most specific first (e.g. `sk-ant-` and `sk-or-v1-`
+    /// before generic OpenAI `sk-`), since the first rule that matches names the key.
+    /// A missing or broken file stops the app, like a bad built-in pattern would:
+    /// redaction must never quietly fall back to recognising nothing.
+    static let rules: [Rule] = {
+        do {
+            guard let url = rulesURL else { throw RulesError("KeyCatcherRules.json is not in the app bundle") }
+            return try loadRules(from: Data(contentsOf: url))
+        } catch {
+            fatalError("Keynod: Key Catcher rules can't be loaded (\(error)); reinstall Keynod")
+        }
+    }()
+
+    private static let ruleKeys: Set<String> = ["kind", "label", "pattern", "needsDigit"]
+
+    /// Parses the rules file strictly: `{"rules": [{"kind", "label", "pattern", "needsDigit"?}, ...]}`.
+    /// An unknown key (a typo such as `needDigit`), an empty name, a pattern that doesn't
+    /// compile or that matches empty text is an error naming the rule, so a bad entry
+    /// fails the tests instead of silently changing what is recognised.
+    static func loadRules(from data: Data) throws -> [Rule] {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw RulesError("the file isn't a JSON object")
+        }
+        guard Set(root.keys) == ["rules"], let list = root["rules"] as? [Any], !list.isEmpty else {
+            throw RulesError("the file must hold only a non-empty \"rules\" list")
+        }
+        return try list.enumerated().map { (index, item) throws -> Rule in
+            let at = "rule \(index + 1)"
+            guard let entry = item as? [String: Any] else { throw RulesError("\(at) isn't an object") }
+            if let unknown = Set(entry.keys).subtracting(ruleKeys).sorted().first {
+                throw RulesError("\(at) has an unknown key \"\(unknown)\"")
+            }
+            func text(_ key: String) throws -> String {
+                guard let value = entry[key] as? String,
+                      !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw RulesError("\(at) needs a non-empty \"\(key)\"")
+                }
+                return value
+            }
+            let kind = try text("kind")
+            let label = try text("label")
+            let pattern = try text("pattern")
+            var needsDigit = false
+            if let flag = entry["needsDigit"] {
+                guard let number = flag as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
+                    throw RulesError("\(at) (\(kind)): \"needsDigit\" must be true or false")
+                }
+                needsDigit = number.boolValue
+            }
+            let regex: NSRegularExpression
+            do { regex = try NSRegularExpression(pattern: pattern) } catch {
+                throw RulesError("\(at) (\(kind)): the pattern doesn't compile")
+            }
+            if regex.firstMatch(in: "", range: NSRange(location: 0, length: 0)) != nil {
+                throw RulesError("\(at) (\(kind)): the pattern matches empty text")
+            }
+            return Rule(kind: kind, label: label, regex: regex, needsDigit: needsDigit)
+        }
+    }
 
     private static let pemBegin = try! NSRegularExpression(pattern: "-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
     private static let pemEnd = try! NSRegularExpression(pattern: "-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
