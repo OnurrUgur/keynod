@@ -19,6 +19,8 @@ enum DotEnv {
         let line: Int
         /// In single quotes or backticks: taken exactly as written.
         let literal: Bool
+        /// In any quotes: a `#` inside is part of the value for every loader.
+        var quoted = false
         /// Unquoted and starting with `#` right after `=` (`KEY=#abc`): read as a comment, so
         /// the value is empty, though `#abc` may have been meant as the value.
         var startsWithHash = false
@@ -101,9 +103,11 @@ enum DotEnv {
 
             var value = String.UnicodeScalarView()
             var literal = false
+            var quoted = false
             if i < s.count, s[i] == "\"" || s[i] == "'" || s[i] == "`" {
                 let quote = s[i]
                 literal = quote != "\""
+                quoted = true
                 i += 1
                 var closed = false
                 while i < s.count {
@@ -152,7 +156,7 @@ enum DotEnv {
                 while let last = value.last, isBlank(last) { value.removeLast() }
             }
             entries.append(Entry(name: name, value: String(value), line: start, literal: literal,
-                                 startsWithHash: hashRightAfterEquals))
+                                 quoted: quoted, startsWithHash: hashRightAfterEquals))
         }
         return entries
     }
@@ -195,7 +199,7 @@ enum DotEnv {
             if !entry.literal, entry.value.contains("${") {
                 notes.append("\(name) refers to another variable (${...}); it is stored as written, not expanded")
             }
-            if !entry.literal, entry.value.contains("#") {
+            if !entry.quoted, entry.value.contains("#") {
                 notes.append("\(name) has a # in its unquoted value; it was kept as part of the value "
                     + "(some loaders cut the value there)")
             }
