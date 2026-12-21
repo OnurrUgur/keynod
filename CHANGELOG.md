@@ -4,6 +4,8 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Added
 
 - `keynod mcp`: an MCP server built into the command. Its tools list secrets by name (`list_secrets`), run a command with them through `keynod run` (`run_with_secrets`, one approval per run) and say whether a project's `keynod.toml` is allowed (`mapping_status`). None returns a value. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
@@ -47,6 +49,7 @@ First public release.
 - iPhone Face ID approvals over your private iCloud (Secure Enclave keys, no Keynod server), and Claude Code hooks (`keynod hooks install`) for permission prompts, questions, plan approvals and finished turns while Remote Mode is on.
 - Key Catcher: spots 27 kinds of copied API keys, tokens and PEM private keys locally (no clipboard history) and offers to save them.
 
-[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/OnurrUgur/keynod/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OnurrUgur/keynod/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OnurrUgur/keynod/releases/tag/v0.1.0
