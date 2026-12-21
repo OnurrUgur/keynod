@@ -34,6 +34,21 @@ jobs:
           xcodebuild -project Keynod.xcodeproj -scheme KeynodPhone -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build
+      - name: Build the development build (make dev's settings)
+        run: |
+          xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Debug \
+            -destination 'platform=macOS' -derivedDataPath build-dev \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG KEYNOD_DEV_MODE' PRODUCT_NAME='Keynod Dev' \
+            PRODUCT_BUNDLE_IDENTIFIER='dev.keynod.app.dev' CODE_SIGNING_ALLOWED=NO build
+      - name: A Release build refuses development mode
+        run: |
+          if xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release \
+               -destination 'platform=macOS' -derivedDataPath build \
+               SWIFT_ACTIVE_COMPILATION_CONDITIONS=KEYNOD_DEV_MODE CODE_SIGNING_ALLOWED=NO build > dev-release.log 2>&1; then
+            echo "A Release build compiled with KEYNOD_DEV_MODE"
+            exit 1
+          fi
+          grep -q "KEYNOD_DEV_MODE is for Debug builds only" dev-release.log
 
   secrets:
     runs-on: macos-15

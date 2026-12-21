@@ -52,6 +52,13 @@ enum CLI {
         var args = Array(CommandLine.arguments.dropFirst())
         guard !args.isEmpty else { print(usage); exit(0) }
         let command = args.removeFirst()
+        if DevMode.isOn {
+            if let problem = DevMode.problem(bundleID: AppIdentity.bundleID) { fail(problem) }
+            // Hooks print what Claude Code reads; everywhere else, say which Keynod this is.
+            if command != "hook" {
+                fputs("\(DevMode.commandName): development build, with a vault of its own (not your Keynod's)\n", stderr)
+            }
+        }
         switch command {
         case "help", "-h", "--help": print(usage); exit(0)
         case "list": list(args)
@@ -785,6 +792,8 @@ enum CLI {
         guard args.count <= 1, ["install", "uninstall", "status"].contains(sub) else {
             fail("hooks: expected install, uninstall or status (try `keynod hooks --help`)")
         }
+        // The hooks in ~/.claude/settings.json run ~/.local/bin/keynod: they belong to the real Keynod.
+        if DevMode.isOn, sub != "status" { fail("hooks: a development build doesn't install or remove Claude Code hooks") }
         do {
             if sub == "status" {
                 switch ClaudeHooks.state() {

@@ -14,12 +14,13 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     init(onOpen: @escaping (UUID?) -> Void, onOpenSection: @escaping (MainSection) -> Void) {
         super.init()
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "key.fill", accessibilityDescription: "Keynod")
+            let image = NSImage(systemSymbolName: Self.keySymbol, accessibilityDescription: Self.name)
             image?.isTemplate = true
             button.image = image
             button.target = self
             button.action = #selector(toggle)
         }
+        show(waiting: 0)
 
         questionObserver = PendingQuestions.shared.$pending
             .map(\.count)
@@ -32,8 +33,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] awake in
-                let name = awake ? "moon.fill" : "key.fill"
-                let image = NSImage(systemSymbolName: name, accessibilityDescription: "Keynod")
+                let name = awake ? "moon.fill" : Self.keySymbol
+                let image = NSImage(systemSymbolName: name, accessibilityDescription: Self.name)
                 image?.isTemplate = true
                 self?.item.button?.image = image
             }
@@ -71,12 +72,17 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         return UserDefaults.standard.object(forKey: "NSStatusItem VisibleCC \(name)") as? Bool ?? true
     }
 
+    /// A development build shows a hammer and "DEV" in the menu bar (see `DevMode`).
+    private static let keySymbol = DevMode.isOn ? "hammer.fill" : "key.fill"
+    private static let name = DevMode.isOn ? "Keynod development build" : "Keynod"
+
     private func show(waiting count: Int) {
         guard let button = item.button else { return }
-        button.title = count > 0 ? " \(count)" : ""
-        button.imagePosition = count > 0 ? .imageLeading : .imageOnly
-        item.length = count > 0 ? NSStatusItem.variableLength : NSStatusItem.squareLength
-        button.setAccessibilityLabel(count > 0 ? "Keynod, \(count) pending" : "Keynod")
+        let title = (DevMode.isOn ? " DEV" : "") + (count > 0 ? " \(count)" : "")
+        button.title = title
+        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        button.setAccessibilityLabel(count > 0 ? "\(Self.name), \(count) pending" : Self.name)
     }
 
     func popoverDidClose(_ notification: Notification) {
