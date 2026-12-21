@@ -1,0 +1,31 @@
+{
+  "rules": [
+    {"kind": "Anthropic API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{20,}"},
+    {"kind": "OpenRouter API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_-])sk-or-v1-[A-Za-z0-9]{40,}"},
+    {"kind": "OpenAI API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_-])sk-(?!ant-|or-)[A-Za-z0-9_-]{20,}", "needsDigit": true},
+    {"kind": "fal.ai API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}:[0-9a-fA-F]{32}(?![A-Za-z0-9_-])"},
+    {"kind": "Groq API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])gsk_[A-Za-z0-9]{20,}"},
+    {"kind": "Perplexity API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_-])pplx-[A-Za-z0-9]{30,}"},
+    {"kind": "Replicate API Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])r8_[A-Za-z0-9]{20,}"},
+    {"kind": "Hugging Face Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{24,}"},
+    {"kind": "ElevenLabs API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])sk_[0-9a-f]{40,}"},
+    {"kind": "GitHub Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{22,}"},
+    {"kind": "GitHub Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36,}"},
+    {"kind": "AWS Access Key", "label": "Access Key ID", "pattern": "(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])"},
+    {"kind": "Stripe Live Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{16,}"},
+    {"kind": "Slack Token", "label": "Token", "pattern": "(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}"},
+    {"kind": "Google API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}"},
+    {"kind": "Supabase Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])sbp_[0-9a-f]{32,}"},
+    {"kind": "Resend API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])re_[A-Za-z0-9_]{20,}"},
+    {"kind": "Linear API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])lin_api_[A-Za-z0-9]{20,}"},
+    {"kind": "DigitalOcean Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])dop_v1_[0-9a-f]{64}"},
+    {"kind": "npm Access Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{30,}"},
+    {"kind": "PyPI API Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_-])pypi-[A-Za-z0-9_-]{30,}"},
+    {"kind": "Figma Access Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])figd_[A-Za-z0-9_-]{20,}"},
+    {"kind": "Sentry Auth Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])sntry[su]_[A-Za-z0-9_=+-]{20,}"},
+    {"kind": "PostHog API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])phx_[A-Za-z0-9]{20,}"},
+    {"kind": "Doppler Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_.])dp\\.st\\.[A-Za-z0-9._-]{20,}"},
+    {"kind": "Telegram Bot Token", "label": "Token", "pattern": "(?<![0-9A-Za-z_-])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])"},
+    {"kind": "JSON Web Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}"}
+  ]
+}

@@ -45,6 +45,23 @@ Without any Apple ID there is no safe way to store secrets, so there is no such 
 - No new dependencies, network calls, analytics or telemetry.
 - Never put a real key, token or password in code, tests, issues or screenshots. Test fixtures are built from pieces so scanners don't flag them; follow that pattern.
 
+## Add a provider to Key Catcher
+
+Key Catcher's key shapes live in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json), one entry per shape:
+
+```json
+{"kind": "Example API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])exk_[A-Za-z0-9]{32,}"}
+```
+
+- `kind` names the key on the Key Catcher card and in redaction markers (`‹redacted Example API Key›`), and is the default title of the secret it saves. `label` names that secret's concealed field.
+- `pattern` is an ICU regular expression (as `NSRegularExpression` reads it), escaped for JSON (`\\.` for a literal dot). Use the provider's documented prefix and length, and start with a lookbehind such as `(?<![A-Za-z0-9_])` so it doesn't fire inside a longer word.
+- `"needsDigit": true` skips a match without a digit, for prefixes that also start ordinary dashed words (like `sk-`).
+- Order matters: the first rule that matches names the key, so a more specific prefix goes above a general one (`sk-ant-` before `sk-`).
+- Add a fixture to `aiSamples` or `cloudSamples` in `KeynodTests/KeyCatcherTests.swift`, built from pieces (`key("exk", "_", "...")`) so no line looks like a live key. `make test` fails until every rule matches one of its fixtures whole, and checks that ordinary text stays as it is.
+- Only distinctive, documented shapes belong here: a rule that matches ordinary text would redact it from questions sent to the iPhone.
+
+The file ships inside the signed app and is read only from there. Private keys (`-----BEGIN … PRIVATE KEY-----`) are matched in `KeyCatcher.swift`.
+
 ## Security issues
 
 Do not open a public issue. Report privately through GitHub Security Advisories ("Report a vulnerability" on the Security tab). See `SECURITY.md`.

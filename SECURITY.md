@@ -35,6 +35,7 @@ Keynod keeps secret values in the macOS Keychain behind Touch ID, and releases t
 - **Metadata (`vault.json`)**: titles, descriptions, `#tags`, field labels and plain fields, in `~/Library/Application Support/Keynod/` (folder `0700`, file `0600`). Concealed values are stripped when the file is written. The file is `{"secrets":[…],"seal":"<HMAC-SHA256>"}`; the seal key (32 random bytes) sits in the Data Protection Keychain next to the channel key, or in the `0600` file `vault.key` when the keychain answers -34018. While the list is not trusted, the app saves it without a seal, so it stays untrusted until you confirm it.
 - **Concealed values**: Data Protection Keychain (`kSecUseDataProtectionKeychain`), `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, `.userPresence`.
 - **Hardened runtime**: Team-signed builds enable it, so `DYLD_INSERT_LIBRARIES` can't load code into Keynod and use its keychain access group.
+- **Key Catcher rules**: the key shapes Key Catcher recognises (and redacts from questions sent to the iPhone) are `KeyCatcherRules.json`, a resource inside the signed app, read from there only, never from the data folder or the environment. A missing or broken file stops the app at launch instead of leaving redaction with nothing to recognise. Editing the file breaks the app's code signature, but macOS doesn't check the app's resources at every launch, so a process running as you that can write to the app could change it. That only weakens Key Catcher's best-effort recognition and redaction; it releases nothing.
 
 ## CLI
 
@@ -84,6 +85,10 @@ There is no mode without a Team ID at all, because every option there is weaker 
 ## Backup
 
 `Export Vault…` writes a `0600` `.keynodvault` file sealed with AES-256-GCM, keyed by PBKDF2-HMAC-SHA256 (600,000 iterations, random 16-byte salt). Import skips a secret that already exists, and one whose field ids are already in use (it would replace another secret's value), and says how many it skipped.
+
+## Releases
+
+The DMG on the Releases page is built from a fresh clone of a `v*` tag that is on `main`, signed with the maintainer's Developer ID and notarized by Apple, on the maintainer's Mac (`scripts/release.sh`, `docs/RELEASING.md`). The certificate and the notarization key are not stored in GitHub or CI; each signing run needs the maintainer's Touch ID. Check a download with its `.sha256` file and `spctl --assess --type open --context context:primary-signature -v Keynod-<version>.dmg`. Only repository admins can create release tags, and published releases are immutable.
 
 ## Known limitations
 

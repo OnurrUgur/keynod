@@ -1,0 +1,21 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "keynod",
+  "description": "Keynod: a biometric secret vault and AI coding agent approval gate for macOS and iPhone.",
+  "owner": {
+    "name": "OnurrUgur",
+    "url": "https://github.com/OnurrUgur"
+  },
+  "plugins": [
+    {
+      "name": "keynod",
+      "source": "./plugins/keynod",
+      "description": "Lets Claude use API keys from your Keynod vault without seeing them, and sends Claude Code's prompts, questions and plan approvals to your iPhone while Remote Mode is on.",
+      "category": "security",
+      "homepage": "https://xsphyrex.com/keynod/",
+      "repository": "https://github.com/OnurrUgur/keynod",
+      "license": "MIT",
+      "keywords": ["secrets", "api-keys", "keychain", "touch-id", "face-id", "approvals", "hooks", "macos"]
+    }
+  ]
+}
