@@ -1,6 +1,6 @@
 ---
 name: keynod
-description: Use secrets from the user's Keynod vault without seeing them. Use when a command needs an API key, token, password, .p8 or private key file, or a .env value; when the user says a key is "in Keynod"; and before printing, pasting, or writing any secret.
+description: Use secrets from the user's Keynod vault without seeing them. Use when a command needs an API key, token, password, .p8 or private key file, or a .env value; when a project has a keynod.toml; when the user says a key is "in Keynod"; and before printing, pasting, or writing any secret.
 ---
 
 # Using secrets through Keynod
@@ -29,6 +29,10 @@ Keynod keeps the user's API keys in their Mac's Keychain. You never need a secre
    ```bash
    keynod inject "Stripe/Live Key" --to .env.local
    ```
+
+4. If the project has a `keynod.toml` (which variable gets which `"<secret>/<field>"`; no values), `keynod run -- <command>` with no `--env` or `--file` uses it, once the user has allowed that exact file. `keynod allow` is refused inside Claude Code: when `run` says the mapping isn't allowed, ask the user to read the file and run `keynod allow` in their own terminal. You may write or edit a `keynod.toml` for them; any change needs a new `keynod allow`.
+
+5. If keys sit in a `.env` file, don't open it. Suggest the user moves them with `keynod import .env` (one approval; values are never printed), then uses them through `keynod run`. A key that was committed or read by an agent should also be rotated with its provider.
 
 ## Rules
 
