@@ -1063,7 +1063,7 @@ extension CLI {
     Its tools list secrets by name and run commands through `keynod run` (every run asks you
     to approve it); none of them returns a value. Add it to Claude Code with:
 
-      claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp
+      claude mcp add --scope user \(DevMode.commandName) -- ~/.local/bin/\(DevMode.commandName) mcp
 
     See docs/mcp.md.
     """
@@ -1081,7 +1081,8 @@ extension CLI {
         guard args.isEmpty else { fail("mcp: unexpected \"\(args[0])\" (keynod mcp takes no arguments)") }
         if isatty(0) != 0 {
             fail("mcp is a server for an agent: it reads Model Context Protocol messages on stdin. "
-                + "Add it to Claude Code with `claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp`")
+                + "Add it to Claude Code with `claude mcp add --scope user \(DevMode.commandName) -- "
+                + "~/.local/bin/\(DevMode.commandName) mcp`")
         }
         let output = NSLock()
         let session = MCPSession(server: MCPServer(backend: MCPAppBackend(), version: appVersion())) { message in
