@@ -5,6 +5,12 @@
 // and that needs an Apple Developer Team ID. Without one the app still starts (and shows an
 // alert), but every save and read fails with -34018. `make build` and `make install` refuse
 // to run while it is empty. Builds without a Team ID are only for CI and unit tests.
+//
+// No paid account? A free Apple ID's Personal Team works for `make dev`, a development
+// build with a vault of its own (see CONTRIBUTING.md). Its Team ID is the OU of your
+// "Apple Development" certificate:
+//   security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject
+// With a Personal Team, also pick a bundle prefix no other team uses (e.g. io.github.<you>.keynod).
 KEYNOD_TEAM_ID =
 
 // Use a bundle prefix and iCloud container registered to your own team.

@@ -5,7 +5,7 @@ PHONE ?= $(shell xcrun devicectl list devices --hide-default-columns --hide-head
 	--filter "(State BEGINSWITH 'connected' OR State BEGINSWITH 'available') AND hardwareProperties.platform == 'iOS'" \
 	2>/dev/null | grep -E '^[0-9A-F-]{36}$$' | head -1)
 
-.PHONY: project team build run install link test phone clean
+.PHONY: project team build run install link test phone dev clean
 
 # The value of KEYNOD_TEAM_ID in Local.xcconfig, without spaces or a trailing // comment.
 TEAM_ID = $(shell sed -n 's|//.*||; s/^[[:space:]]*KEYNOD_TEAM_ID[[:space:]]*=//p' Local.xcconfig 2>/dev/null | tr -d '[:space:]')
@@ -49,6 +49,27 @@ install: build
 link:
 	mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod
 
+# A development build, for contributors without a paid Apple Developer account (see CONTRIBUTING.md):
+# a Debug build signed with KEYNOD_TEAM_ID, which can be a free Personal Team. It has its own bundle id,
+# keychain items, data folder and `keynod-dev` command, and says so everywhere (see DevMode.swift).
+# Builds, links ~/.local/bin/keynod-dev and opens it.
+DEV_APP := build-dev/Build/Products/Debug/Keynod Dev.app
+DEV_SETTINGS := SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG KEYNOD_DEV_MODE' PRODUCT_NAME='Keynod Dev' \
+	PRODUCT_BUNDLE_IDENTIFIER='$$(KEYNOD_BUNDLE_PREFIX).app.dev' CODE_SIGN_ENTITLEMENTS=Keynod/KeynodMac.entitlements
+
+dev: project
+	@test -n "$(TEAM_ID)" || { \
+		echo "KEYNOD_TEAM_ID is empty in Local.xcconfig."; \
+		echo "A development build needs a Team ID too, but a free one works: add your Apple ID in"; \
+		echo "Xcode > Settings > Accounts and use its Personal Team. See CONTRIBUTING.md."; \
+		exit 1; }
+	xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Debug -derivedDataPath build-dev \
+		-allowProvisioningUpdates -quiet $(DEV_SETTINGS) build
+	-pkill -x "Keynod Dev"
+	sleep 1
+	mkdir -p ~/.local/bin && ln -sf "$(CURDIR)/$(DEV_APP)/Contents/MacOS/Keynod Dev" ~/.local/bin/keynod-dev
+	open "$(DEV_APP)"
+
 # Protocol, crypto, approval race, lookup, Key Catcher, and Claude hook tests.
 test: project
 	xcodebuild -project Keynod.xcodeproj -scheme KeynodTests -destination 'platform=macOS' \
@@ -62,4 +83,4 @@ phone: team
 	xcrun devicectl device install app --device $(PHONE) $(PHONE_APP)
 
 clean:
-	rm -rf build Keynod.xcodeproj
+	rm -rf build build-dev Keynod.xcodeproj

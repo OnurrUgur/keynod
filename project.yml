@@ -107,6 +107,7 @@ targets:
       - Keynod/DotEnv.swift
       - Keynod/OutputMask.swift
       - Keynod/MCPServer.swift
+      - Keynod/DevMode.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KEYNOD_BUNDLE_PREFIX).tests

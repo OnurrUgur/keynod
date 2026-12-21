@@ -12,6 +12,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var awakeObserver: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A development build must never share the real Keynod's keychain items or data folder.
+        if let problem = DevMode.problem(bundleID: AppIdentity.bundleID) {
+            let alert = NSAlert()
+            alert.messageText = "This Keynod development build can't start"
+            alert.informativeText = problem
+            alert.runModal()
+            exit(1)
+        }
         // One Keynod at a time, before anything reads the vault.
         guard Self.claimSingleInstance() else {
             NSLog("%@", "Keynod: another copy is already running; quitting")
@@ -50,6 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         if Store.shared.secrets.isEmpty { openMain(select: nil) }
         var notices: [Notice] = []
+        if DevMode.isOn {
+            notices.append(Notice(title: "This is a Keynod development build", text: """
+            It keeps a vault of its own, in its own keychain items and in ~/Library/Application Support/\(DevMode.folderName), \
+            and its command is \(DevMode.commandName). It can't see your real Keynod's secrets, and they can't end up here.
+
+            Use it with test values only. It is a Debug build without the iPhone companion. Signed with a free \
+            Personal Team, it stops launching after 7 days, when its provisioning profile runs out: run `make dev` \
+            again. See "Development builds" in SECURITY.md.
+            """))
+        }
         if !Store.shared.trusted {
             notices.append(Notice(title: "Check your secrets before the keynod command can use them", text: """
             Keynod's list of secrets (vault.json) was changed outside the app, or has no seal. A changed list \
