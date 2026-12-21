@@ -4,7 +4,7 @@
 
 An open-source, serverless **biometric secret vault & AI coding agent approval gate** for macOS and iPhone.
 
-[Website & Interactive Overview (xsphyrex.com/keynod) →](https://xsphyrex.com/keynod/) · [Threat Model (`SECURITY.md`)](SECURITY.md) · [Latest Release (`v0.1.0`)](https://github.com/OnurrUgur/keynod/releases)
+[Website & Interactive Overview (xsphyrex.com/keynod) →](https://xsphyrex.com/keynod/) · [Threat Model (`SECURITY.md`)](SECURITY.md) · [Latest Release (`v0.2.0`)](https://github.com/OnurrUgur/keynod/releases/latest)
 
 <p align="center">
   <a href="https://xsphyrex.com/keynod/">
@@ -34,7 +34,9 @@ If you know the 1Password CLI: `op run` and `op inject` do the same job of handi
 
 ## Install
 
-You need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; a free Apple ID's personal team may work for the Mac app but hasn't been tested, and the iPhone app's iCloud link needs the paid program. Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
+**Download (Mac only):** get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest). It is built from the tagged commit, signed with Developer ID and notarized by Apple on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](docs/RELEASING.md)). Drag Keynod to Applications, open it, then link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. The download covers the Vault, Touch ID, the `keynod` command, Key Catcher and the Claude Code plugin's skill; iPhone approvals need both apps built from source under one Apple team (below, and [`docs/RELEASING.md`](docs/RELEASING.md#why-the-release-is-mac-only)).
+
+**Build from source:** you need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; a free Apple ID's personal team may work for the Mac app but hasn't been tested, and the iPhone app's iCloud link needs the paid program. Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
 
 ```bash
 git clone https://github.com/OnurrUgur/keynod.git && cd keynod
@@ -145,6 +147,15 @@ keynod hooks status
 keynod hooks uninstall   # removes only Keynod's entries; keeps a timestamped backup
 ```
 
+Or install them as a Claude Code plugin, which also adds a skill that tells Claude to use `keynod list`, `run` and `inject` and never `get`:
+
+```bash
+claude plugin marketplace add OnurrUgur/keynod
+claude plugin install keynod@keynod
+```
+
+The plugin calls the `keynod` you installed (`~/.local/bin/keynod`, else the first one on your `PATH`); it bundles no binary and makes no network calls. If `keynod hooks install` already added the hooks, the plugin's copies stay quiet so nothing asks twice; `keynod hooks uninstall` leaves just the plugin. Details: [`plugins/keynod`](plugins/keynod/README.md).
+
 When **Remote Mode** is on:
 - **`PermissionRequest`**: Tool approval prompts (e.g. `Bash`, `Write`) go to your iPhone with Face ID Allow / Deny, but only when the whole tool call fits the card (summary up to 300 characters, details up to 1,500). A longer one, such as most `Write` and `Edit` calls, stays on the Mac as Claude Code's own prompt, because Allow would cover text the phone never showed.
 - **`PreToolUse` (`AskUserQuestion`, `ExitPlanMode`)**: Multi-choice questions and plan approvals render as interactive cards on your iPhone.
@@ -193,7 +204,7 @@ make phone     # builds and installs KeynodPhone on your connected iPhone
 
 ## Key Catcher
 
-When enabled (default), Keynod watches the pasteboard change count (without recording any clipboard history) and shows a non-activating floating card whenever you copy an API key, token, JWT, or PEM private key — including Anthropic, OpenAI, OpenRouter, **fal.ai**, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, npm, PyPI, Figma, Sentry, PostHog, Doppler, and Telegram bot tokens.
+When enabled (default), Keynod watches the pasteboard change count (without recording any clipboard history) and shows a non-activating floating card whenever you copy an API key, token, JWT, or PEM private key — including Anthropic, OpenAI, OpenRouter, **fal.ai**, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, npm, PyPI, Figma, Sentry, PostHog, Doppler, and Telegram bot tokens. The shapes it knows are listed in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json); adding a provider is one entry and a test ([how](CONTRIBUTING.md#add-a-provider-to-key-catcher)).
 
 ## Security
 
