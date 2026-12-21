@@ -16,7 +16,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Added
 
-- A signed, notarized `Keynod-0.2.0.dmg` (Mac only), built by GitHub Actions from the tagged commit on `main`, with a build provenance attestation you can check with `gh attestation verify`. ([#14](https://github.com/OnurrUgur/keynod/pull/14))
+- A signed, notarized `Keynod-0.2.0.dmg` (Mac only), built from the tagged commit on `main` and signed on the maintainer's Mac with `scripts/release.sh`; the signing certificate is not stored in GitHub. Check it with its `.sha256` file and `spctl`. ([#14](https://github.com/OnurrUgur/keynod/pull/14), [#22](https://github.com/OnurrUgur/keynod/pull/22))
 - `keynod import <file>`: move a `.env` file into the Vault as one new secret, one concealed field per variable, with one approval. Never prints a value; `--dry-run` lists the names. ([#6](https://github.com/OnurrUgur/keynod/pull/6))
 - `keynod.toml`: a per-project mapping of variables to `"<secret>/<field>"` (no values, safe to commit). `keynod run -- cmd` uses it once you've trusted that exact file with `keynod allow` (refused inside Claude Code); `keynod deny` takes the trust back. ([#7](https://github.com/OnurrUgur/keynod/pull/7))
 - A Claude Code plugin: `claude plugin marketplace add OnurrUgur/keynod`, then `claude plugin install keynod@keynod`. It adds the Remote Mode hooks and a skill that tells Claude to use `keynod list`, `run` and `inject`, never `get`. With `keynod hooks install` already in place, it stays quiet so nothing asks twice. ([#11](https://github.com/OnurrUgur/keynod/pull/11))

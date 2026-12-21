@@ -39,7 +39,7 @@ Masking and the Claude Code guard catch accidents; they don't stop a command you
 
 ## Install
 
-- **Download** (Mac only): get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest), signed with Developer ID and notarized by Apple. Drag Keynod to Applications, open it, and link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. `gh attestation verify Keynod-<version>.dmg --repo OnurrUgur/keynod` checks it was built by this repository's release workflow. iPhone approvals need both apps built from source.
+- **Download** (Mac only): get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest), signed with Developer ID and notarized by Apple. Drag Keynod to Applications, open it, and link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. It is built from the tagged commit and signed on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](docs/RELEASING.md)). iPhone approvals need both apps built from source.
 - **From source** (everything, including the iPhone app): Xcode 16+, XcodeGen and an Apple Developer Team ID.
 
   ```bash

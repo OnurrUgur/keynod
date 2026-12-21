@@ -7,9 +7,12 @@ Two ways: a signed DMG (Mac features only), or a build from source (everything, 
 Since v0.2.0, each [release](https://github.com/OnurrUgur/keynod/releases/latest) has `Keynod-<version>.dmg`, signed with Developer ID and notarized by Apple. Check the download, open it, drag Keynod to Applications and open it:
 
 ```bash
-shasum -a 256 -c Keynod-<version>.dmg.sha256                          # the file is intact
-gh attestation verify Keynod-<version>.dmg --repo OnurrUgur/keynod     # built by this repository's release workflow
+shasum -a 256 -c Keynod-<version>.dmg.sha256      # the file is intact
+spctl --assess --type open --context context:primary-signature -v Keynod-<version>.dmg
+# accepted, source=Notarized Developer ID; signed by "Developer ID Application: Onur Ugur (247B5ATBBL)"
 ```
+
+The DMG is built from the tagged commit on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](RELEASING.md)).
 
 Then put the `keynod` command on your `PATH` and check that it reaches the app:
 
