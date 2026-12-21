@@ -129,6 +129,18 @@ final class ProjectMapTests: XCTestCase {
         XCTAssertNil(MapGrants.open(Data("[]".utf8), key: key))
     }
 
+    func testTheListKeyIsDerivedNotTheSealKeyItself() throws {
+        let sealKey = SymmetricKey(size: .bits256)
+        let listKey = MapGrants.key(from: sealKey)
+        XCTAssertEqual(listKey.withUnsafeBytes { Data($0) }, MapGrants.key(from: sealKey).withUnsafeBytes { Data($0) },
+                       "the same seal key gives the same list key")
+        XCTAssertNotEqual(listKey.withUnsafeBytes { Data($0) }, sealKey.withUnsafeBytes { Data($0) })
+
+        // A list sealed directly with the vault seal key doesn't open with the derived key.
+        let file = try XCTUnwrap(MapGrants.seal([MapGrants.Grant(path: path, digest: digest)], key: sealKey))
+        XCTAssertNil(MapGrants.open(file, key: listKey))
+    }
+
     func testAnAllowanceIsForOnePathAndExactContents() {
         let other = String(repeating: "b", count: 64)
         var grants = MapGrants.allowing([], path: path, digest: digest)

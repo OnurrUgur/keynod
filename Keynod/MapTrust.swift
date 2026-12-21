@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 
 /// The project mapping files (`keynod.toml`) the user allowed with `keynod allow`.
-/// Kept by the app in `allowed-maps.json` in the data folder and sealed with the
-/// vault seal key (see `MapGrants`): a list that doesn't check allows nothing, so
+/// Kept by the app in `allowed-maps.json` in the data folder and sealed with a key
+/// derived from the vault seal key (see `MapGrants`): a list that doesn't check allows nothing, so
 /// a process that edits the file can't allow a mapping without the approval.
 /// Used from the CLI server's threads.
 final class MapTrust {
@@ -36,6 +36,9 @@ final class MapTrust {
     func deny(path: String) throws -> Bool {
         lock.lock(); defer { lock.unlock() }
         loadIfNeeded()
+        // Without the list, "wasn't allowed" could be wrong: an allowance would come back
+        // once the key can be read again.
+        guard loaded else { throw CLIError("no seal key (\(keyProblem ?? "unknown reason")); try again") }
         let updated = MapGrants.removing(grants, path: path)
         guard updated.count != grants.count else { return false }
         try write(updated)
@@ -43,16 +46,20 @@ final class MapTrust {
         return true
     }
 
+    /// Reads the list once its key is available. A key that can't be read (for example while
+    /// the keychain isn't ready yet after login) is tried again on the next request, so a
+    /// passing problem doesn't turn project mappings off until the app restarts.
     private func loadIfNeeded() {
         guard !loaded else { return }
-        loaded = true
         do {
-            key = try VaultSealKey.key.loadOrCreate().key
+            key = MapGrants.key(from: try VaultSealKey.key.loadOrCreate().key)
         } catch {
             keyProblem = "\(error)"
-            NSLog("%@", "Keynod: no seal key for allowed project mappings: \(error)")
+            NSLog("%@", "Keynod: no seal key for allowed project mappings (will try again): \(error)")
             return
         }
+        loaded = true
+        keyProblem = nil
         guard let data = try? Data(contentsOf: fileURL) else { return }
         if let opened = MapGrants.open(data, key: key) {
             grants = opened

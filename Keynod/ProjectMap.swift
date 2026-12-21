@@ -171,8 +171,9 @@ enum ProjectMap {
 
 /// The mapping files the user allowed (`keynod allow`): each by its real path
 /// and the SHA-256 of its exact bytes, so any change needs a new allowance.
-/// The app keeps the list in `allowed-maps.json`, sealed with an HMAC under the
-/// vault seal key, so a list written by anything but the app allows nothing.
+/// The app keeps the list in `allowed-maps.json`, sealed with an HMAC under a key
+/// derived from the vault seal key (`key(from:)`), so a list written by anything
+/// but the app allows nothing.
 enum MapGrants {
     struct Grant: Codable, Equatable {
         var path: String
@@ -186,6 +187,12 @@ enum MapGrants {
     }
 
     private static let label = Data("keynod.maps.v1|".utf8)
+
+    /// The key that seals the list: derived from the vault seal key with HKDF-SHA256 and its
+    /// own info string, so the vault seal key itself never authenticates anything but the vault.
+    static func key(from sealKey: SymmetricKey) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: sealKey, info: Data("keynod.maps.v1".utf8), outputByteCount: 32)
+    }
 
     static func seal(_ grants: [Grant], key: SymmetricKey) -> Data? {
         let encoder = JSONEncoder()
