@@ -5,12 +5,13 @@ import Foundation
 /// say, how long an approval is remembered for, and which processes count as
 /// Claude Code. Filesystem lookups are passed in, so all of it is unit-tested.
 enum ApprovalText {
-    static let tool = "keynod"
+    static let tool = DevMode.commandName
 
     /// The Touch ID reason is cut by the system at about 260 characters. The
-    /// iPhone hint is left room for, so the dialog never cuts the reason itself.
+    /// iPhone hint (and a development build's label) is left room for, so the
+    /// dialog never cuts the reason itself.
     static let phoneHint = " \u{2014} or approve on your iPhone"
-    static let reasonLimit = 260 - phoneHint.count
+    static let reasonLimit = 260 - phoneHint.count - (DevMode.isOn ? DevMode.approvalLabel.count : 0)
     /// Maximum rendered command length on the iPhone approval card.
     static let phoneCommandLimit = 160
 

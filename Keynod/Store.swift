@@ -35,7 +35,9 @@ final class Store: ObservableObject {
     static var dataDir: URL {
         if let override = dataDirOverride { return URL(fileURLWithPath: override) }
         let home = getpwuid(getuid()).flatMap { $0.pointee.pw_dir.map { String(cString: $0) } } ?? NSHomeDirectory()
-        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Keynod", isDirectory: true)
+        // A development build keeps its own folder (see `DevMode`).
+        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/\(DevMode.folderName)",
+                                                                 isDirectory: true)
     }
 
     private init() {

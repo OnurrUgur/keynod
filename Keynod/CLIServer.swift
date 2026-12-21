@@ -799,6 +799,8 @@ final class CLIApprovals {
     }
 
     private static func dialogText(_ reason: String, phone: Bool) -> String {
+        // `ApprovalText.reasonLimit` leaves room for the label, so it never cuts the reason.
+        let reason = DevMode.isOn ? DevMode.approvalLabel + reason : reason
         guard phone else { return reason }
         let hint = " \u{2014} or approve on your iPhone"
         return reason.count + hint.count <= 260 ? reason + hint : String(reason.prefix(260 - hint.count - 1)) + "\u{2026}" + hint

@@ -206,7 +206,8 @@ final class MCPServer {
         return [
             "protocolVersion": Self.protocolVersions.contains(asked) ? asked : Self.protocolVersions[0],
             "capabilities": ["tools": ["listChanged": false]],
-            "serverInfo": ["name": "keynod", "title": "Keynod", "version": version],
+            "serverInfo": ["name": DevMode.commandName,
+                           "title": DevMode.isOn ? "Keynod development build" : "Keynod", "version": version],
             "instructions": Self.instructions,
         ]
     }

@@ -58,6 +58,13 @@ enum CLI {
         var args = Array(CommandLine.arguments.dropFirst())
         guard !args.isEmpty else { print(usage); exit(0) }
         let command = args.removeFirst()
+        if DevMode.isOn {
+            if let problem = DevMode.problem(bundleID: AppIdentity.bundleID) { fail(problem) }
+            // Hooks print what Claude Code reads; everywhere else, say which Keynod this is.
+            if command != "hook" {
+                fputs("\(DevMode.commandName): development build, with a vault of its own (not your Keynod's)\n", stderr)
+            }
+        }
         switch command {
         case "help", "-h", "--help": print(usage); exit(0)
         case "list": list(args)
@@ -793,6 +800,8 @@ enum CLI {
         guard args.count <= 1, ["install", "uninstall", "status"].contains(sub) else {
             fail("hooks: expected install, uninstall or status (try `keynod hooks --help`)")
         }
+        // The hooks in ~/.claude/settings.json run ~/.local/bin/keynod: they belong to the real Keynod.
+        if DevMode.isOn, sub != "status" { fail("hooks: a development build doesn't install or remove Claude Code hooks") }
         do {
             if sub == "status" {
                 switch ClaudeHooks.state() {
@@ -1054,7 +1063,7 @@ extension CLI {
     Its tools list secrets by name and run commands through `keynod run` (every run asks you
     to approve it); none of them returns a value. Add it to Claude Code with:
 
-      claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp
+      claude mcp add --scope user \(DevMode.commandName) -- ~/.local/bin/\(DevMode.commandName) mcp
 
     See docs/mcp.md.
     """
@@ -1072,7 +1081,8 @@ extension CLI {
         guard args.isEmpty else { fail("mcp: unexpected \"\(args[0])\" (keynod mcp takes no arguments)") }
         if isatty(0) != 0 {
             fail("mcp is a server for an agent: it reads Model Context Protocol messages on stdin. "
-                + "Add it to Claude Code with `claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp`")
+                + "Add it to Claude Code with `claude mcp add --scope user \(DevMode.commandName) -- "
+                + "~/.local/bin/\(DevMode.commandName) mcp`")
         }
         let output = NSLock()
         let session = MCPSession(server: MCPServer(backend: MCPAppBackend(), version: appVersion())) { message in

@@ -391,8 +391,18 @@ enum ClaudeHooks {
         }
     }
 
+    /// The hooks run ~/.local/bin/keynod, the real Keynod: a development build (`make dev`)
+    /// neither adds nor removes them, from its command or from its Settings.
+    static func refuseInDevelopmentBuild(_ isOn: Bool = DevMode.isOn) throws {
+        if isOn {
+            throw Failure("a development build doesn't install or remove Claude Code hooks: "
+                + "they run ~/.local/bin/keynod, which is your real Keynod")
+        }
+    }
+
     @discardableResult
     static func install(settings: URL = settingsURL, keynod: String = keynodPath) throws -> Report {
+        try refuseInDevelopmentBuild()
         guard FileManager.default.isExecutableFile(atPath: keynod) else {
             throw Failure("\(keynod) doesn't exist; run `make link` first so Claude can call `keynod`")
         }
@@ -422,6 +432,7 @@ enum ClaudeHooks {
 
     @discardableResult
     static func uninstall(settings: URL = settingsURL) throws -> Report {
+        try refuseInDevelopmentBuild()
         let loaded = try load(settings)
         guard loaded.existed else { return Report(lines: ["no Claude settings file, nothing to remove"], changed: false, backup: nil) }
         var root = loaded.root
