@@ -9,6 +9,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 - `keynod mcp`: an MCP server built into the command. Its tools list secrets by name (`list_secrets`), run a command with them through `keynod run` (`run_with_secrets`, one approval per run) and say whether a project's `keynod.toml` is allowed (`mapping_status`). None returns a value. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
 - `make dev`: a development build for contributors with only a free Apple ID (its Personal Team). It keeps a vault, data folder and `keynod-dev` command of its own, says "DEV" in the menu bar and its approvals, and leaves the real Keynod's Claude Code hooks alone. ([#20](https://github.com/OnurrUgur/keynod/pull/20))
 - `keynod mapping [path]`: which `keynod.toml` applies, what it maps and whether it is allowed; asks for nothing. ([#18](https://github.com/OnurrUgur/keynod/pull/18))
+- Recent Approvals: the app lists what the `keynod` command asked you to approve (when, the request, the secrets it named, the folder and caller, and how it ended), kept only on this Mac with no values, command lines or output. Open it with the clock button or Keynod › Recent Approvals; Clear History… removes it. ([#23](https://github.com/OnurrUgur/keynod/pull/23))
 - A short page for each command in [`docs/commands`](docs/commands/README.md), an install guide and this changelog. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
 
 ### Changed
