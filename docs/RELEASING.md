@@ -1,118 +1,73 @@
 # Releasing Keynod
 
-`.github/workflows/release.yml` turns a version tag into a draft GitHub Release with a signed, notarized DMG:
+A release is built and signed on the maintainer's Mac by [`scripts/release.sh`](../scripts/release.sh), not in GitHub Actions. The Developer ID certificate and the notarization key are never stored in GitHub or CI: they sit in a secret manager that asks for Touch ID each time, and exist on disk only while the script runs.
 
-1. Builds `Keynod.app` (Release) signed with your **Developer ID Application** certificate, hardened runtime and a secure timestamp, with a **Developer ID provisioning profile** embedded (the Data Protection Keychain needs `keychain-access-groups`, which needs the profile).
-2. Checks the signature: Developer ID for your team, hardened runtime, `application-identifier` and `keychain-access-groups` = `<TEAM>.<prefix>.app`, not debuggable, no iCloud entitlements.
-3. Notarizes the app with `notarytool` and an App Store Connect API key, and staples the ticket.
-4. Puts the app in `Keynod-<version>.dmg` (with an Applications link), signs, notarizes and staples the DMG, and writes `Keynod-<version>.dmg.sha256`.
-5. Records a signed build provenance attestation for the DMG (`gh attestation verify` checks it), then attaches both files to a **draft** release for the tag, with install notes and GitHub's generated change list. You review and publish it.
+**Why not sign in CI?** Signing in GitHub Actions puts an exportable certificate in GitHub secrets. Whoever controls the maintainer's GitHub session or token (including any tool or AI agent on that machine using `gh`) could tag a commit, approve the run and copy the certificate, then sign anything as the maintainer. Keeping the certificate behind Touch ID means every signature needs the maintainer in person, the same rule Keynod applies to your secrets.
 
-It runs on `v*` tags on a commit that is on `main` (`v0.2.0`, `v0.2.0-beta.1`), and waits for your approval before it touches a secret. You can also run it by hand on `main` from **Actions → Release → Run workflow**: that run builds, signs and notarizes, keeps the DMG as a workflow artifact for one day, and makes no release. Use it to check the setup below.
+## What the script does
+
+`scripts/release.sh <tag> [--upload]`:
+
+1. Refuses unless the tag is on GitHub and on `main`, and `project.yml`'s `CFBundleShortVersionString` matches it.
+2. Clones exactly that tag from GitHub into a private temporary folder, so local changes and ignored files can't get into the build, and generates the Xcode project there (before any secret is loaded).
+3. Loads the Developer ID certificate into a temporary keychain with a random password, and the Developer ID profile into Xcode's profile folder, for this run only.
+4. Archives and exports `Keynod.app` (Release, Developer ID, hardened runtime, secure timestamp), then checks the signature: Developer ID for the team, `application-identifier` and `keychain-access-groups` = `<TEAM>.<prefix>.app`, not debuggable, no iCloud entitlements.
+5. Notarizes and staples the app, builds `Keynod-<version>.dmg` (with an Applications link), signs, notarizes and staples it, and checks both with `spctl`.
+6. Writes the DMG and its SHA-256 to `build/release/`. With `--upload`, attaches both to a **draft** GitHub release for the tag (notes from [`release-notes.md`](release-notes.md) plus GitHub's change list). It never publishes.
+7. On exit, success or not, removes the temporary keychain, the profile it added, and the clone, and restores the keychain search list.
 
 ## Why the release is Mac only
 
 The release is built with `Keynod/KeynodMac.entitlements`: the Vault, Touch ID, the `keynod` command, Key Catcher and `keynod import` / `keynod.toml` all work. iPhone approvals, and the Claude Code hooks that go to the iPhone, don't.
 
-CloudKit containers belong to one Apple Developer team, and the Mac app and the iPhone app pair through the same container. People build the iPhone app themselves under their own team, so its container is theirs; a Mac app signed with your team can't reach it. A release with the iCloud entitlements would pair only with an iPhone app that you sign and ship (TestFlight or the App Store).
+CloudKit containers belong to one Apple Developer team, and the Mac app and the iPhone app pair through the same container. People build the iPhone app themselves under their own team, so its container is theirs; a Mac app signed with the maintainer's team can't reach it. A release with the iCloud entitlements would pair only with an iPhone app the maintainer signs and ships (TestFlight or the App Store).
 
-So: download the DMG for the Mac features; build both apps from source (README → Install, then iPhone Face ID Approvals) for iPhone approvals. If an official iPhone app ships one day, switch the workflow to `Keynod/Keynod.entitlements`, set `KEYNOD_ICLOUD_CONTAINER`, enable iCloud with that container on the App ID, and make a new Developer ID profile.
+So: download the DMG for the Mac features; build both apps from source (README → Install, then iPhone Face ID Approvals) for iPhone approvals. If an official iPhone app ships one day, switch the script to `Keynod/Keynod.entitlements`, set `KEYNOD_ICLOUD_CONTAINER`, enable iCloud with that container on the App ID, and make a new Developer ID profile.
 
-A Keynod someone built with their own team keeps its secrets in that team's keychain group, which the release can't read. Moving over: **Export Vault…** in the old build, quit it, rename `~/Library/Application Support/Keynod` to `Keynod-old`, install the release, **Import Vault…**. The draft release notes say this.
+A Keynod someone built with their own team keeps its secrets in that team's keychain group, which the release can't read. Moving over: **Export Vault…** in the old build, quit it, rename `~/Library/Application Support/Keynod` to `Keynod-old`, install the release, **Import Vault…**. The release notes say this.
 
 ## One-time setup
 
-You need the Account Holder role in a paid Apple Developer Program membership (only it can create Developer ID certificates), and the GitHub CLI (`gh auth login`) or the repository's **Settings** pages.
+You need the Account Holder role in a paid Apple Developer Program membership (only it can create Developer ID certificates), Xcode, XcodeGen, `jq` and the GitHub CLI.
 
-Use your own values below: `ABCDE12345` is your Team ID, `com.example.keynod` your bundle prefix. The app's bundle id is `<prefix>.app`; use the prefix of the Keynod you build today so the App ID already exists.
-
-### 0. Your GitHub account
-
-Whoever controls your GitHub account can start a signed release, so treat the account as the signing key: two-factor authentication with a passkey or security key, no long-lived personal access tokens with write access, and review **Settings → Applications** and **SSH keys** for anything you don't use.
-
-### 1. The `release` environment (required)
-
-**Settings → Environments → New environment** → `release`.
-
-- **Required reviewers** → yourself, and leave **Prevent self-review** off (you're the one approving your own release). Every release run then waits for your click before it can read a secret. This is the protection that matters: a tag push runs the workflow file from the tagged commit, so checks inside the file can't stop someone who can push a tag and edit the file; only the approval can.
-- **Allow administrators to bypass configured protection rules** → off.
-- **Deployment branches and tags → Selected branches and tags**: a tag rule `v*` and a branch rule `main` (for runs by hand).
-
-Put everything below in this environment, not in repository-wide secrets: then only approved release runs from `v*` tags or `main` can read them.
-
-### 1b. Protect release tags and releases (required)
-
-- **Settings → Rules → Rulesets → New tag ruleset** → name `release tags`, enforcement **Active**, target pattern `v*`, rules **Restrict creations**, **Restrict updates**, **Restrict deletions**; bypass list: **Repository admin** only. Then only you can create, move or delete a release tag.
-- **Settings → General → Releases → Enable release immutability** → on. A published release's files and tag can't be changed afterwards.
-
-### 2. Variables
-
-```bash
-gh variable set KEYNOD_TEAM_ID --env release --repo OnurrUgur/keynod --body ABCDE12345
-gh variable set KEYNOD_BUNDLE_PREFIX --env release --repo OnurrUgur/keynod --body com.example.keynod
-```
-
-### 3. Developer ID Application certificate: `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`
-
-1. Xcode → **Settings → Accounts** → your team → **Manage Certificates…** → **+** → **Developer ID Application**. (Already have one? Use it.)
-2. Keychain Access → **login → My Certificates** → right-click **Developer ID Application: … (ABCDE12345)** (with its private key under it) → **Export…** → `.p12`, with a long random password.
-3. Store both, then delete the file:
-
-```bash
-base64 -i DeveloperID.p12 | gh secret set DEVELOPER_ID_P12_BASE64 --env release --repo OnurrUgur/keynod
-gh secret set DEVELOPER_ID_P12_PASSWORD --env release --repo OnurrUgur/keynod   # paste the password when asked
-rm DeveloperID.p12
-```
-
-### 4. Developer ID provisioning profile: `DEVELOPER_ID_PROFILE_BASE64`
-
-1. developer.apple.com → **Certificates, IDs & Profiles → Profiles** → **+** → under **Distribution**, **Developer ID** → **Mac** → App ID `com.example.keynod.app` → the certificate from step 3 → name it `Keynod Developer ID` → **Generate** → **Download**.
-2. Store it:
-
-```bash
-base64 -i Keynod_Developer_ID.provisionprofile | gh secret set DEVELOPER_ID_PROFILE_BASE64 --env release --repo OnurrUgur/keynod
-```
-
-The profile expires with the certificate. When you renew the certificate, make a new profile and update both secrets.
-
-### 5. App Store Connect API key: `ASC_API_KEY_P8_BASE64`, `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID`
-
-1. App Store Connect → **Users and Access → Integrations → App Store Connect API** → **Team Keys** → **+** → name `Keynod notarization`, access **Developer** → **Generate**. Developer is the lowest role that can notarize, but a team key still reaches the whole team (all its apps, at that role), so make this key for the release workflow only, never reuse it elsewhere, and revoke it in the same screen if you ever suspect it leaked.
-2. **Download API Key** (`AuthKey_<KEYID>.p8`; Apple lets you download it once). Note the **Key ID** in the list and the **Issuer ID** above it.
-3. Store them, then delete the file:
-
-```bash
-base64 -i AuthKey_XXXXXXXXXX.p8 | gh secret set ASC_API_KEY_P8_BASE64 --env release --repo OnurrUgur/keynod
-gh secret set ASC_API_KEY_ID --env release --repo OnurrUgur/keynod --body XXXXXXXXXX
-gh secret set ASC_API_ISSUER_ID --env release --repo OnurrUgur/keynod --body 00000000-0000-0000-0000-000000000000
-rm AuthKey_XXXXXXXXXX.p8
-```
-
-### 6. Check it
-
-**Actions → Release → Run workflow** on `main`. The first step names any variable or secret that's missing; later steps say which one is wrong (a certificate for another team, a development profile instead of Developer ID, a rejected API key). A green run leaves `Keynod-<version>` under the run's **Artifacts**: open that DMG on a Mac and Keynod should start without a Gatekeeper warning.
+1. **App ID:** `<prefix>.app` (for example `dev.keynod.app`) on developer.apple.com → Identifiers.
+2. **Developer ID Application certificate:** developer.apple.com → Certificates → **+** → Developer ID Application, from a CSR whose private key you generate yourself. Pack key and certificate into a `.p12` with a long random password.
+3. **Developer ID profile:** Profiles → **+** → Distribution → Developer ID → Mac → the App ID → the certificate.
+4. **App Store Connect API key for notarization:** App Store Connect → Users and Access → Integrations → Team Keys → **+**, access **Developer** (the lowest role that can notarize), used for nothing else.
+5. Store the `.p12`, its password, the profile and the `.p8` in a secret manager that asks for Touch ID per use (Keynod itself, or another), then delete every other copy. Don't put them in GitHub secrets, CI, or plain files.
 
 ## Making a release
 
-1. Set `CFBundleShortVersionString` for both targets in `project.yml` to the new version and merge it. The workflow refuses a tag that doesn't match.
-2. Tag `main` and push the tag:
+1. Merge a pull request that sets `CFBundleShortVersionString` (and bumps `CFBundleVersion`) for both targets in `project.yml`.
+2. Read what changed since the last release (`git log --oneline v<previous>..main`, and the diff for anything touching `Keynod/`). The signature says the maintainer vouches for this code.
+3. Tag `main` and push the tag:
 
    ```bash
    git switch main && git pull
-   git tag v0.2.0 && git push origin v0.2.0
+   git tag -a v0.2.0 -m "Keynod 0.2.0" && git push origin v0.2.0
    ```
 
-3. When the run finishes, open **Releases**: a draft `Keynod 0.2.0` holds the DMG, its SHA-256, install notes and the merged pull requests. Edit the notes and publish.
+4. Run the script through your secret manager, so each secret is handed over only after Touch ID. With Keynod:
 
-Re-running the workflow for a tag replaces the files on its draft. Once a release is published, its files are never replaced: make a new tag.
+   ```bash
+   keynod run \
+     --file DEVELOPER_ID_P12="Keynod release/P12" \
+     --env DEVELOPER_ID_P12_PASSWORD="Keynod release/P12 Password" \
+     --file DEVELOPER_ID_PROFILE="Keynod release/Profile" \
+     --file ASC_KEY_PATH="Keynod notarization/Private Key" \
+     -- env ASC_API_KEY_ID=XXXXXXXXXX ASC_API_ISSUER_ID=00000000-0000-0000-0000-000000000000 \
+            KEYNOD_TEAM_ID=ABCDE12345 KEYNOD_BUNDLE_PREFIX=com.example.keynod \
+            scripts/release.sh v0.2.0 --upload
+   ```
 
-## How the secrets are kept
+   Read the approval before you touch the sensor: it names `scripts/release.sh` and the tag.
 
-- The workflow runs on tags and by hand only, never on pull requests, so a pull request can't read the secrets.
-- They live in the `release` environment, limited to `v*` tags and `main`, and a run can read them only after you approve it.
-- Only repository admins can create, move or delete `v*` tags, the tagged commit must be on `main`, and published releases are immutable.
-- Nothing is downloaded or generated (`brew install xcodegen`) after the certificate is imported.
-- Each DMG carries a GitHub build provenance attestation, so users can check where it was built, not only that it's intact.
-- The job that signs has a read-only `GITHUB_TOKEN`. Only the publish job can write to the repository, and it never sees the secrets.
-- The certificate goes into a temporary keychain with a random password; it, the profile and the API key are deleted at the end of the job (the runner is thrown away too).
-- Every action is pinned by commit SHA, as in `ci.yml`.
+5. Open **Releases** on GitHub: a draft `Keynod 0.2.0` holds the DMG, its SHA-256, the install notes and the merged pull requests. Read it and publish. Published releases are immutable.
+
+## What protects a release
+
+- The certificate and the notarization key never leave the maintainer's Mac and secret manager; each run needs Touch ID.
+- The build comes from a fresh clone of a public tag that is on `main`, not from the working copy.
+- Only repository admins can create, move or delete `v*` tags (tag ruleset), and published releases are immutable.
+- Each DMG has a SHA-256 next to it, and `spctl` shows it is notarized and signed with the maintainer's Developer ID.
+- If the certificate or the API key is ever in doubt: revoke it at Apple first (Certificates, or Users and Access → Integrations), then make new ones. Revoking the certificate also stops already-downloaded copies from launching on Macs that check online.
