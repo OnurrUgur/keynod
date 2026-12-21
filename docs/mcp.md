@@ -1,0 +1,81 @@
+# Keynod MCP server
+
+`keynod mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server built into the `keynod` command. It lets Claude Code (or another MCP client) find your secrets by name and run commands with them, without a value ever reaching the agent.
+
+It adds no new way to get a value. Every command it runs goes through `keynod run`, with the same approval, the same checks in the app, and the same output masking.
+
+## Set it up
+
+You need Keynod installed with `keynod` on your PATH (`make install` links it at `~/.local/bin/keynod`).
+
+For all your projects:
+
+```bash
+claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp
+```
+
+For one project, shared with everyone who clones it, add a `.mcp.json` at its root:
+
+```json
+{
+  "mcpServers": {
+    "keynod": { "command": "keynod", "args": ["mcp"] }
+  }
+}
+```
+
+Restart Claude Code, then check that `/mcp` lists `keynod` as connected. The server doesn't start Keynod until a tool needs it; then it starts the app the way `keynod` always does.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `list_secrets` | Titles, ids, tags, descriptions and field names, with a `"<secret>/<field>"` reference for each field. Optional `query` (every word must match; `#tag` matches a tag). |
+| `run_with_secrets` | Runs `command` (an array: program, then arguments; no shell) with `env` and `files` filled from Keynod. Optional `cwd` and `timeout_seconds` (default 300, at most 3600). |
+| `mapping_status` | Which `keynod.toml` applies to a folder, what it maps, and whether you allowed it. |
+
+### What none of them do
+
+- **Return a value.** `list_secrets` returns no value at all, not even a plain (non-concealed) field. A key that Key Catcher recognises in a description is replaced before it is listed or searched.
+- **Read, add, change, delete or import a secret, or allow a mapping.** There is no tool for it, and `run_with_secrets` refuses to start `keynod` itself, under any name. `keynod get` and `keynod allow` are refused anyway whenever Claude Code is the caller.
+
+## What a run looks like
+
+Claude calls `run_with_secrets` with, for example:
+
+```json
+{
+  "command": ["npm", "test"],
+  "env": { "OPENAI_API_KEY": "OpenAI/Key" }
+}
+```
+
+The server starts this in its own process:
+
+```
+keynod run --env OPENAI_API_KEY=OpenAI/Key -- npm test
+```
+
+1. Keynod asks you to approve it, with Touch ID on your Mac or Face ID on your iPhone (Remote Mode). The dialog shows the real program, its arguments, the folder, the fields, and who is asking: `claude ← keynod mcp`. Because Claude Code is in the chain, every run asks; there is no 5-minute repeat window.
+2. The command runs with the values in its environment (or, for `files`, in `0600` temporary files whose paths are in the variables).
+3. Its output goes back to Claude with each value, and its base64, base64url, URL-encoded, hex and JSON-string forms, replaced with `<concealed>`. Keys that Key Catcher recognises are replaced too. Long output is cut in the middle (the first and last 32 KB are kept).
+
+With neither `env` nor `files`, the variables come from the project's `keynod.toml`, which you must have allowed in your own terminal with `keynod allow`. Claude can check with `mapping_status`, and you can with `keynod mapping`.
+
+`timeout_seconds` covers the whole run, including the time you take to approve. When it runs out, or Claude cancels the call, the command and everything it started get SIGTERM, then SIGKILL 5 seconds later.
+
+The command runs in `cwd` if given (absolute, or relative to the folder Claude Code started the server in), with stdin closed and the server's environment.
+
+## Limits
+
+These are the same as for `keynod run` (see [SECURITY.md](../SECURITY.md)):
+
+- An approved command can still do what it likes with a value: write it to a file Claude then reads, send it somewhere, or print it in a form the masking doesn't know (wrapped across lines, encrypted, reversed). Read the command in the approval dialog.
+- Masking applies to values of 6 bytes or more for the encoded forms; shorter values are hidden only as they are.
+
+## Troubleshooting
+
+- **`/mcp` shows keynod as failed:** run `~/.local/bin/keynod mcp --help`. If that works, check the path in `claude mcp get keynod`.
+- **"Keynod isn't running":** open Keynod once; the server starts it on demand like any `keynod` command.
+- **A run is refused because a mapping isn't allowed:** read the `keynod.toml`, then run `keynod allow` yourself.
+- **Remove it:** `claude mcp remove --scope user keynod`.
