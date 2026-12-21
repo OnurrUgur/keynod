@@ -34,8 +34,16 @@ enum KeyCatcher {
 
     /// `KeyCatcherRules.json`, read only from the bundle this code is in: the signed
     /// app (the test bundle in unit tests), never from the data folder or the environment.
+    /// Run as the `keynod` command (a symlink outside the app, e.g. `keynod mcp`), this
+    /// code's bundle is not the app, so the file comes from the `Keynod.app` that holds
+    /// the real executable (symlinks resolved): still the signed app, never a path the
+    /// caller chooses.
     static var rulesURL: URL? {
-        Bundle(for: BundleToken.self).url(forResource: "KeyCatcherRules", withExtension: "json")
+        if let url = Bundle(for: BundleToken.self).url(forResource: "KeyCatcherRules", withExtension: "json") {
+            return url
+        }
+        return AppIdentity.appBundleURL().flatMap { Bundle(url: $0) }?
+            .url(forResource: "KeyCatcherRules", withExtension: "json")
     }
 
     private final class BundleToken {}

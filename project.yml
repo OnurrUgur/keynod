@@ -99,6 +99,7 @@ targets:
       - Keynod/QuestionImages.swift
       - Keynod/KeyCatcher.swift
       - Keynod/KeyCatcherRules.json
+      - Keynod/AppIdentity.swift
       - Keynod/ApprovalText.swift
       - Keynod/PeerIdentity.swift
       - Keynod/SecureChannel.swift

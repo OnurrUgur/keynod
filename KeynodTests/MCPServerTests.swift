@@ -193,6 +193,9 @@ final class MCPServerTests: XCTestCase {
         _ = call("run_with_secrets", ["command": ["true"], "timeout_seconds": 1])
         XCTAssertEqual(backend.runs.map(\.timeout), [MCPServer.maxTimeout, 1, 1])
         XCTAssertTrue(call("run_with_secrets", ["command": ["true"], "timeout_seconds": "soon"]).isError)
+        // JSON true is not one second.
+        XCTAssertTrue(call("run_with_secrets", ["command": ["true"], "timeout_seconds": true]).isError)
+        XCTAssertEqual(backend.runs.count, 3)
     }
 
     func testRunRefusesBadArgumentsWithoutRunningAnything() {
@@ -205,6 +208,9 @@ final class MCPServerTests: XCTestCase {
             ["command": ["printenv"], "env": ["KEY": "OpenAI"]],
             ["command": ["printenv"], "env": ["KEY": "/Key"]],
             ["command": ["printenv"], "env": ["KEY": "Open\u{200B}AI/Key"]],
+            // The reference is passed on as written, so it must check as written: no spaces around it.
+            ["command": ["printenv"], "env": ["KEY": "OpenAI/Key\t"]],
+            ["command": ["printenv"], "env": ["KEY": " OpenAI/Key"]],
             ["command": ["printenv"], "env": ["KEY": 5]],
             ["command": ["printenv"], "env": ["KEY": "OpenAI/Key"], "files": ["KEY": "OpenAI/Key"]],
             ["command": ["printenv"], "cwd": ""],
@@ -315,6 +321,37 @@ final class MCPServerTests: XCTestCase {
         XCTAssertTrue(answer?["id"] is NSNull)
         // One line each: no line break inside a message.
         XCTAssertFalse(written[0].contains(0x0A))
+    }
+
+    func testSessionRefusesAToolCallWithoutAUsableID() {
+        var written: [Data] = []
+        let session = MCPSession(server: server) { written.append($0) }
+        session.receive(Data(#"{"jsonrpc":"2.0","id":null,"method":"tools/call","params":{"name":"run_with_secrets","arguments":{"command":["true"]}}}"#.utf8))
+        session.receive(Data(#"{"jsonrpc":"2.0","id":{"a":1},"method":"tools/call","params":{"name":"list_secrets","arguments":{}}}"#.utf8))
+        XCTAssertEqual(written.count, 2)
+        for data in written {
+            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            XCTAssertEqual((answer?["error"] as? [String: Any])?["code"] as? Int, -32600)
+        }
+        XCTAssertTrue(backend.runs.isEmpty)
+    }
+
+    func testSessionFinishWaitsLongerThanTheKillGrace() {
+        // A run gets SIGTERM, then SIGKILL 5 seconds later; the server must not exit in between.
+        let started = expectation(description: "run started")
+        backend.whileRunning = { cancel in
+            started.fulfill()
+            let done = DispatchSemaphore(value: 0)
+            cancel.onCancel { done.signal() }
+            _ = done.wait(timeout: .now() + 10)
+            Thread.sleep(forTimeInterval: 6)
+        }
+        let session = MCPSession(server: server) { _ in }
+        session.receive(Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_with_secrets","arguments":{"command":["sleep","100"]}}}"#.utf8))
+        wait(for: [started], timeout: 5)
+        let begun = Date()
+        session.finish()
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(begun), 5.5)
     }
 
     func testSessionFinishStopsRunningCalls() {

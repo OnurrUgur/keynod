@@ -474,4 +474,14 @@ final class ApprovalTextTests: XCTestCase {
                                              path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper",
                                              argv: []))
     }
+
+    func testOnlyThisProgramStartedAsMCPIsItsMCPServer() {
+        let me = "/Applications/Keynod.app/Contents/MacOS/Keynod"
+        XCTAssertTrue(ApprovalText.isOwnMCPServer(path: me, argv: ["keynod", "mcp"], ownExecutable: me))
+        XCTAssertFalse(ApprovalText.isOwnMCPServer(path: me, argv: ["keynod", "run"], ownExecutable: me))
+        XCTAssertFalse(ApprovalText.isOwnMCPServer(path: me, argv: ["keynod"], ownExecutable: me))
+        XCTAssertFalse(ApprovalText.isOwnMCPServer(path: "/tmp/Keynod", argv: ["keynod", "mcp"], ownExecutable: me))
+        XCTAssertFalse(ApprovalText.isOwnMCPServer(path: nil, argv: ["keynod", "mcp"], ownExecutable: me))
+        XCTAssertFalse(ApprovalText.isOwnMCPServer(path: me, argv: ["keynod", "mcp"], ownExecutable: nil))
+    }
 }

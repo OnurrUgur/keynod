@@ -331,7 +331,7 @@ final class MCPServer {
         }
         var timeout = defaultTimeout
         if let raw = arguments["timeout_seconds"] {
-            guard let number = raw as? NSNumber, number.doubleValue.isFinite else {
+            guard let number = raw as? NSNumber, !Self.isBoolean(number), number.doubleValue.isFinite else {
                 throw MCPToolError("timeout_seconds must be a number of seconds")
             }
             timeout = min(max(number.doubleValue, 1), maxTimeout)
@@ -342,6 +342,11 @@ final class MCPServer {
         line.append("--")
         line += command
         return MCPRunRequest(command: command, arguments: line, directory: directory, timeout: timeout)
+    }
+
+    /// JSON `true`/`false` arrive as NSNumber too; they are not a number of seconds.
+    static func isBoolean(_ number: NSNumber) -> Bool {
+        CFGetTypeID(number as CFTypeRef) == CFBooleanGetTypeID()
     }
 
     /// `env` or `files`: variable names (as `keynod run` takes them) to `<secret>/<field>` references.
@@ -355,7 +360,7 @@ final class MCPServer {
                 throw MCPToolError("\(key): \"\(name)\" is not a variable name (letters, digits and _, not starting with a digit)")
             }
             let trimmed = ref.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, trimmed.contains("/"), !trimmed.hasPrefix("/"), !trimmed.hasSuffix("/"),
+            guard trimmed == ref, !trimmed.isEmpty, trimmed.contains("/"), !trimmed.hasPrefix("/"), !trimmed.hasSuffix("/"),
                   trimmed.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F && !ApprovalText.isHidden($0) }) else {
                 throw MCPToolError("\(key): \(name) needs a reference like \"<secret>/<field>\" (see list_secrets)")
             }
@@ -518,6 +523,11 @@ final class MCPSession {
                 }
                 return
             }
+            // A tool call must be answerable and cancellable: its id is a string or a number.
+            if method == "tools/call", request["id"] != nil, Self.key(request["id"]) == nil {
+                send(MCPServer.error(id: NSNull(), code: -32600, "invalid request: id must be a string or a number"))
+                return
+            }
             if method == "tools/call", let id = request["id"], let key = Self.key(id) {
                 let cancel = MCPCancel()
                 lock.lock()
@@ -539,8 +549,10 @@ final class MCPSession {
         if let response = server.respond(to: message) { send(response) }
     }
 
-    /// The client went away: stops every running call and waits a little for them to end.
-    func finish(waiting seconds: TimeInterval = 5) {
+    /// The client went away: stops every running call and waits for them to end. The default is
+    /// longer than a run's 5-second SIGTERM grace, so a command that ignores SIGTERM has had its
+    /// SIGKILL before the server exits.
+    func finish(waiting seconds: TimeInterval = 8) {
         lock.lock()
         let all = Array(running.values)
         lock.unlock()

@@ -296,8 +296,16 @@ enum ApprovalText {
     /// same executable, by its real path, started with `mcp`) as "keynod mcp", anything else by
     /// its file name. Both come from the kernel, not from the caller.
     static func parentName(name: String, path: String?, argv: [String], ownExecutable: String?) -> String {
-        if let path, let ownExecutable, path == ownExecutable, argv.count >= 2, argv[1] == "mcp" { return "\(tool) mcp" }
+        if isOwnMCPServer(path: path, argv: argv, ownExecutable: ownExecutable) { return "\(tool) mcp" }
         return name
+    }
+
+    /// True for this program's own MCP server: the same executable (real path, from the kernel)
+    /// started as `keynod mcp`. Whatever runs under it is an agent's, so the app treats it like
+    /// Claude Code (no repeat window; `get` and `allow` refused) whichever client started it.
+    static func isOwnMCPServer(path: String?, argv: [String], ownExecutable: String?) -> Bool {
+        guard let path, let ownExecutable, path == ownExecutable, argv.count >= 2 else { return false }
+        return argv[1] == "mcp"
     }
 
     /// Who is asking, by the client's parent processes (nearest first).
