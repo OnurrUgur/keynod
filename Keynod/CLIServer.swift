@@ -220,9 +220,10 @@ final class CLIServer {
         let asker = Asker(caller: caller, purpose: importing ? "import" : "secret add", target: source)
         let ask = Self.ask(kind: "create", reason: Self.reason(asker, verb: "create", fields: ["\(title) \(what)"]),
                            asker: asker, summary: "new secret \"\(title)\" \(what)")
+        let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: ["\(title) \(what)"])
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil)
+            approval = try approvals.authorize(ask, graceKey: nil, note: note)
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
@@ -279,9 +280,10 @@ final class CLIServer {
         let asker = Asker(caller: caller, purpose: "secret delete")
         let ask = Self.ask(kind: "delete", reason: Self.reason(asker, verb: "permanently delete", fields: [what]),
                            asker: asker, summary: "delete \(what)")
+        let note = Self.note(.delete, caller: caller, asker: asker, items: targets.map(\.title))
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil)
+            approval = try approvals.authorize(ask, graceKey: nil, note: note)
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
@@ -389,7 +391,9 @@ final class CLIServer {
 
     private func read(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         let purpose = req.purpose ?? ""
-        guard ["run", "inject", "get"].contains(purpose) else { return .failure("unknown purpose \"\(purpose)\"") }
+        guard ["run", "inject", "get"].contains(purpose), let kind = ApprovalRecord.Kind(rawValue: purpose) else {
+            return .failure("unknown purpose \"\(purpose)\"")
+        }
         let refs = req.refs ?? []
         guard !refs.isEmpty else { return .failure("no references given") }
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
@@ -476,9 +480,10 @@ final class CLIServer {
                                                     caller.mapping.map { "map:" + $0 },
                                                     caller.mappingDigest.map { "map-digest:" + $0 }].compactMap { $0 },
                                             anchor: caller.graceAnchor)
+            let note = Self.note(kind, caller: caller, asker: asker, items: names)
             do {
                 // A command stopped while its dialog is up (timeout, cancel, Ctrl-C) withdraws the request.
-                approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key,
+                approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key, note: note,
                                                    abandoned: { CLIProtocol.peerClosed(connection) })
             } catch {
                 return .failure(Self.describe(error, label: nil))
@@ -548,7 +553,7 @@ final class CLIServer {
                            asker: asker, summary: "let \(shown) request " + refs.joined(separator: ", "))
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil)
+            approval = try approvals.authorize(ask, graceKey: nil, note: Self.note(.allow, caller: caller, asker: asker, items: refs))
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
@@ -647,6 +652,16 @@ final class CLIServer {
         ApprovalText.reason(command: asker.command, who: asker.who, cwd: asker.cwd, verb: verb, fields: fields)
     }
 
+    /// What Recent Approvals will list for this request: names, the folder and the caller as the
+    /// dialog names it (Unknown when it can't be told reliably), never arguments or values.
+    private static func note(_ kind: ApprovalRecord.Kind, caller: CallerInfo, asker: Asker, items: [String]) -> ApprovalNote {
+        ApprovalNote(kind: kind,
+                     caller: ApprovalNote.caller(who: asker.who, parents: caller.chain.count,
+                                                 detached: caller.detached, chainCut: caller.chainCut),
+                     agent: caller.fromClaude || caller.chain.contains { $0.isMCPServer },
+                     folder: asker.cwd, items: items)
+    }
+
     private static func ask(kind: String, reason: String, asker: Asker, summary: String,
                             fields: [(id: UUID, secret: String, label: String)] = []) -> ApprovalAsk {
         // `fullCommand` and `fullSummary` stay uncut: the iPhone's copy is redacted before it is shortened.
@@ -705,8 +720,10 @@ final class CLIApprovals {
     }
 
     /// `abandoned` is checked once a second while the request waits: when it turns true (the
-    /// client is gone), the dialog closes and nothing is approved.
-    func authorize(_ ask: ApprovalAsk, graceKey: String?, abandoned: (() -> Bool)? = nil) throws -> CLIApproval {
+    /// client is gone), the dialog closes and nothing is approved. Every dialog's outcome is added to
+    /// Recent Approvals as `note` describes it; a repeat inside the grace window asks nothing and adds nothing.
+    func authorize(_ ask: ApprovalAsk, graceKey: String?, note: ApprovalNote,
+                   abandoned: (() -> Bool)? = nil) throws -> CLIApproval {
         promptLock.lock(); defer { promptLock.unlock() }
         if let graceKey, let approval = grant(for: graceKey) { return approval }
         // It may have waited for another dialog: don't open one for a client that is already gone.
@@ -772,11 +789,19 @@ final class CLIApprovals {
                 grants[graceKey] = (approval, Date().addingTimeInterval(Self.grace))
                 lock.unlock()
             }
+            ApprovalHistory.shared.record(note.record(.approved, on: side == .phone ? .iPhone : .mac))
             return approval
-        case .failed(let error, _):
+        case .failed(let error, let side):
             ctx.invalidate()
+            let decision = Self.decision(for: error)
+            ApprovalHistory.shared.record(note.record(decision, on: decision == .denied ? (side == .phone ? .iPhone : .mac) : nil))
             throw error
         }
+    }
+
+    /// How a dialog that approved nothing is listed in Recent Approvals.
+    static func decision(for error: Error) -> ApprovalRecord.Decision {
+        ApprovalRecord.Decision(failure: error, withdrawn: error is WithdrawnError)
     }
 
     struct WithdrawnError: Error, CustomStringConvertible {

@@ -4,13 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum MainSection: String, CaseIterable, Identifiable {
-    case vault, settings
+    case vault, approvals, settings
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .vault: "Vault"
+        case .approvals: "Recent Approvals"
         case .settings: "Settings"
         }
     }
@@ -18,6 +19,7 @@ enum MainSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .vault: "lock.shield"
+        case .approvals: "clock.arrow.circlepath"
         case .settings: "gearshape"
         }
     }
@@ -90,7 +92,7 @@ final class AppModel: ObservableObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === window, !(window?.firstResponder is NSTextView) else { return event }
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if Int(event.keyCode) == kVK_Escape, modifiers.isEmpty, section == .settings {
+            if Int(event.keyCode) == kVK_Escape, modifiers.isEmpty, section != .vault {
                 section = .vault
                 return nil
             }
@@ -119,7 +121,7 @@ private struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if app.section == .settings {
+            if app.section != .vault {
                 BackButton { app.section = .vault }
             }
             Spacer(minLength: 8)
@@ -127,6 +129,9 @@ private struct TopBar: View {
                 RemotePillButton(isOn: remote) { PhoneLink.shared.setRemote(!remote) }
             }
             StayAwakeTopBarButton()
+            TopBarButton(section: .approvals, active: app.section == .approvals) {
+                app.section = app.section == .approvals ? .vault : .approvals
+            }
             TopBarButton(section: .settings, active: app.section == .settings) {
                 app.section = app.section == .settings ? .vault : .settings
             }
@@ -264,6 +269,7 @@ struct MainView: View {
             Group {
                 switch app.section {
                 case .vault: VaultView()
+                case .approvals: ApprovalsSectionView()
                 case .settings: SettingsSectionView()
                 }
             }

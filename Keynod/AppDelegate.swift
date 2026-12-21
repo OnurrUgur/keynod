@@ -247,6 +247,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         openMain(section: .settings)
     }
 
+    @objc private func openApprovals() {
+        openMain(section: .approvals)
+    }
+
     @MainActor @objc private func exportVault() { BackupFlow.export() }
     @MainActor @objc private func importVault() { BackupFlow.importVault() }
 
@@ -295,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         submenu("Keynod", [
             item("Settings\u{2026}", #selector(openSettings), ",", target: self),
+            item("Recent Approvals", #selector(openApprovals), "", target: self),
             item("Trust Current Vault\u{2026}", #selector(trustCurrentVault), "", target: self),
             login,
             .separator(),

@@ -101,6 +101,7 @@ targets:
       - Keynod/KeyCatcherRules.json
       - Keynod/AppIdentity.swift
       - Keynod/ApprovalText.swift
+      - Keynod/ApprovalHistory.swift
       - Keynod/PeerIdentity.swift
       - Keynod/SecureChannel.swift
       - Keynod/VaultSeal.swift
