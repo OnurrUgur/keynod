@@ -125,6 +125,17 @@ final class DotEnvTests: XCTestCase {
         XCTAssertEqual(plan.notes, ["ALPHA is empty and was skipped"])
     }
 
+    func testAValueStartingWithHashIsNamedAsAComment() throws {
+        let plan = try DotEnv.plan(try DotEnv.parse("ALPHA=#word\nBRAVO= # just a comment\nCHARLIE=\"#word\"\n"))
+        XCTAssertEqual(plan.variables.map(\.name), ["CHARLIE"])
+        XCTAssertEqual(plan.variables.map(\.value), ["#word"])
+        XCTAssertEqual(plan.notes, [
+            "ALPHA was skipped: an unquoted value that starts with # is read as a comment; "
+                + "put it in quotes if the # is part of the value",
+            "BRAVO is empty and was skipped",
+        ])
+    }
+
     func testNothingToImportIsAnError() {
         XCTAssertEqual(failure("# nothing\nALPHA=\n"), DotEnv.Failure(line: nil, reason: "no variable with a value to import"))
     }

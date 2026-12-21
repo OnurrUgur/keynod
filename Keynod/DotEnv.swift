@@ -19,6 +19,9 @@ enum DotEnv {
         let line: Int
         /// In single quotes or backticks: taken exactly as written.
         let literal: Bool
+        /// Unquoted and starting with `#` right after `=` (`KEY=#abc`): read as a comment, so
+        /// the value is empty, though `#abc` may have been meant as the value.
+        var startsWithHash = false
     }
 
     struct Failure: Error, Equatable, CustomStringConvertible {
@@ -92,7 +95,9 @@ enum DotEnv {
                     + "(letters, digits and _, not starting with a digit)")
             }
             i += 1
+            let valueStart = i
             while i < s.count, isBlank(s[i]) { i += 1 }
+            let hashRightAfterEquals = i == valueStart && i < s.count && s[i] == "#"
 
             var value = String.UnicodeScalarView()
             var literal = false
@@ -146,7 +151,8 @@ enum DotEnv {
                 skipToLineEnd()
                 while let last = value.last, isBlank(last) { value.removeLast() }
             }
-            entries.append(Entry(name: name, value: String(value), line: start, literal: literal))
+            entries.append(Entry(name: name, value: String(value), line: start, literal: literal,
+                                 startsWithHash: hashRightAfterEquals))
         }
         return entries
     }
@@ -174,7 +180,10 @@ enum DotEnv {
                 notes.append("\(name) is set on lines \(list); the last value is imported")
             }
             if entry.value.isEmpty {
-                notes.append("\(name) is empty and was skipped")
+                notes.append(entry.startsWithHash
+                    ? "\(name) was skipped: an unquoted value that starts with # is read as a comment; "
+                        + "put it in quotes if the # is part of the value"
+                    : "\(name) is empty and was skipped")
                 continue
             }
             // Keynod matches field labels without case, so these two couldn't be told apart.
