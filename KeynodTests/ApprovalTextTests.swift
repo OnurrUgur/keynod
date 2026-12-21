@@ -113,7 +113,28 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertTrue(matches(["keynod", "get", "S/K"], nil))
     }
 
+    func testImportSourceIsTheOneFileArgument() {
+        func source(_ argv: [String]) -> String? {
+            ApprovalText.importSource(argv: argv, cwd: "/Users/dev/src/app", home: home, realpath: realpath)
+        }
+        XCTAssertEqual(source(["keynod", "import", ".env"]), "/Users/dev/src/app/.env")
+        XCTAssertEqual(source(["keynod", "import", "--title", "My App", "~/src/api/.env.local"]), "/Users/dev/src/api/.env.local")
+        XCTAssertEqual(source(["keynod", "import", "--title", "-odd", ".env", "--dry-run"]), "/Users/dev/src/app/.env")
+        XCTAssertEqual(source(["keynod", "import", "/Users/dev/link/.env"]), "/private/tmp/elsewhere/.env")
+        XCTAssertNil(source(["keynod", "import"]))
+        XCTAssertNil(source(["keynod", "import", ".env", "other.env"]), "only one file")
+        XCTAssertNil(source(["keynod", "import", "--force", ".env"]), "an unknown flag")
+        XCTAssertNil(source(["keynod", "import", ".env", "--title"]), "--title without its value")
+        XCTAssertNil(source(["keynod", "secret", "add", ".env"]))
+    }
+
     // MARK: Command text
+
+    func testImportNamesTheFileItReads() {
+        XCTAssertEqual(commandLine(purpose: "import", argv: ["keynod", "import", ".env"], home: home,
+                                   target: "/Users/dev/src/app/.env"), "keynod import ~/src/app/.env")
+        XCTAssertEqual(commandLine(purpose: "secret add", argv: ["keynod", "secret", "add"], home: home), "keynod secret add")
+    }
 
     func testRunShowsTheProgramThatWillRun() {
         let argv = ["/usr/local/bin/keynod", "run", "--env", "KEY=OpenAI/Key", "--", "fastlane", "beta"]

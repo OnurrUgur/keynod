@@ -107,7 +107,7 @@ struct LinkRequest: Codable, Equatable {
     var macName: String
     var created: Date
     var expires: Date
-    /// "run", "inject", "get", "create", "delete", "permission", "reply", "decide" or "code".
+    /// "run", "inject", "get", "create", "delete", "allow", "permission", "reply", "decide" or "code".
     var kind: String
     /// Who asked, e.g. "claude ← zsh".
     var who: String
@@ -117,7 +117,7 @@ struct LinkRequest: Codable, Equatable {
     var cwd: String
     /// What the approval opens, e.g. "App Store Connect: Private Key, Issuer ID".
     var summary: String
-    /// Empty for create, delete, and questions, which release no keys.
+    /// Empty for create, delete, allow, and questions, which release no keys.
     var items: [Item]
     /// One-time key agreement public key (x963). Field keys in the answer are
     /// sealed to it; its private half exists only in the waiting Mac process.

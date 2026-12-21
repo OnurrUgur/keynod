@@ -8,7 +8,7 @@ import Security
 
 /// What one CLI request wants approved. Built by CLIServer.
 struct ApprovalAsk {
-    /// "run", "inject", "get", "create" or "delete".
+    /// "run", "inject", "get", "create", "delete" or "allow".
     var kind: String
     /// The Touch ID dialog text.
     var reason: String
