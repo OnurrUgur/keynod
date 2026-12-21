@@ -70,6 +70,10 @@ Keynod keeps secret values in the macOS Keychain behind Touch ID, and releases t
 
 `Export Vault…` writes a `0600` `.keynodvault` file sealed with AES-256-GCM, keyed by PBKDF2-HMAC-SHA256 (600,000 iterations, random 16-byte salt). Import skips a secret that already exists, and one whose field ids are already in use (it would replace another secret's value), and says how many it skipped.
 
+## Releases
+
+The DMG on the Releases page is built from a fresh clone of a `v*` tag that is on `main`, signed with the maintainer's Developer ID and notarized by Apple, on the maintainer's Mac (`scripts/release.sh`, `docs/RELEASING.md`). The certificate and the notarization key are not stored in GitHub or CI; each signing run needs the maintainer's Touch ID. Check a download with its `.sha256` file and `spctl --assess --type open --context context:primary-signature -v Keynod-<version>.dmg`. Only repository admins can create release tags, and published releases are immutable.
+
 ## Known limitations
 
 - No read timeout on the socket: a stalled connection holds a worker thread until it closes (denial of service only; see above).
