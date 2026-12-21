@@ -432,7 +432,7 @@ final class CLIServer {
 
         if purpose == "get" && (caller.fromAgent || caller.detached) {
             return .failure("refused: called from a Claude session, keynod mcp or a detached process "
-                + "\u{2014} use `keynod run` or `keynod inject`")
+                + "\u{2014} use `keynod run` or `keynod inject`, or run it from your own terminal")
         }
 
         let all = secrets()
@@ -709,6 +709,8 @@ final class CLIApprovals {
     func authorize(_ ask: ApprovalAsk, graceKey: String?, abandoned: (() -> Bool)? = nil) throws -> CLIApproval {
         promptLock.lock(); defer { promptLock.unlock() }
         if let graceKey, let approval = grant(for: graceKey) { return approval }
+        // It may have waited for another dialog: don't open one for a client that is already gone.
+        if let abandoned, abandoned() { throw WithdrawnError() }
 
         let link = PhoneLink.shared
         let race = ApprovalRace<CLIApproval>()
@@ -830,7 +832,8 @@ struct CallerInfo {
     let parentPID: pid_t?
     let parentStart: UInt64?
     let chain: [Entry]
-    /// The parent walk stopped at its limit before reaching launchd, so Claude Code could be further up.
+    /// The parent walk didn't reach launchd (its limit, or a parent that couldn't be read), so
+    /// Claude Code could be further up.
     let chainCut: Bool
     /// From the sealed request (`CLICaller`).
     let environment: String
@@ -883,7 +886,7 @@ struct CallerInfo {
             current = ProcInfo.parent(of: p)
         }
         chain = entries
-        chainCut = (current ?? 0) > 1
+        chainCut = current != 1
         environment = claimed.environment
         exec = claimed.exec
         execFound = claimed.execFound

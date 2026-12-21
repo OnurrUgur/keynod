@@ -39,8 +39,11 @@ enum KeyCatcher {
     /// the real executable (symlinks resolved): still the signed app, never a path the
     /// caller chooses.
     static var rulesURL: URL? {
-        if let url = Bundle(for: BundleToken.self).url(forResource: "KeyCatcherRules", withExtension: "json") {
-            return url
+        let own = Bundle(for: BundleToken.self)
+        // Through the symlink, `own` is the symlink's folder (a bare executable's "bundle"), where
+        // anyone could drop a file: it is used only when it really is the app or the test bundle.
+        if ["app", "xctest"].contains(own.bundleURL.pathExtension) {
+            return own.url(forResource: "KeyCatcherRules", withExtension: "json")
         }
         return AppIdentity.appBundleURL().flatMap { Bundle(url: $0) }?
             .url(forResource: "KeyCatcherRules", withExtension: "json")
