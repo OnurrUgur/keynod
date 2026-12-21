@@ -4,7 +4,7 @@ Two ways: a signed DMG (Mac features only), or a build from source (everything, 
 
 ## From a release (Mac only)
 
-From the next version on, each [release](https://github.com/OnurrUgur/keynod/releases) has `Keynod-<version>.dmg`, signed with Developer ID and notarized by Apple. Check the download, open it, drag Keynod to Applications and open it:
+Since v0.2.0, each [release](https://github.com/OnurrUgur/keynod/releases/latest) has `Keynod-<version>.dmg`, signed with Developer ID and notarized by Apple. Check the download, open it, drag Keynod to Applications and open it:
 
 ```bash
 shasum -a 256 -c Keynod-<version>.dmg.sha256                          # the file is intact

@@ -6,17 +6,25 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Added
 
-- `keynod import <file>`: move a `.env` file into the Vault as one new secret, one concealed field per variable, with one approval. Never prints a value; `--dry-run` lists the names. ([#6](https://github.com/OnurrUgur/keynod/pull/6))
-- `keynod.toml`: a per-project mapping of variables to `"<secret>/<field>"` (no values, safe to commit). `keynod run -- cmd` uses it once you've trusted that exact file with `keynod allow` (refused inside Claude Code); `keynod deny` takes the trust back. ([#7](https://github.com/OnurrUgur/keynod/pull/7))
-- A Claude Code plugin: `claude plugin marketplace add OnurrUgur/keynod`, then `claude plugin install keynod@keynod`. It adds the Remote Mode hooks and a skill that tells Claude to use `keynod list`, `run` and `inject`, never `get`. With `keynod hooks install` already in place, it stays quiet so nothing asks twice. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
-- `AGENTS.md` for contributors' coding agents. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
-- Signed, notarized DMG releases (Mac only) built by GitHub Actions from a version tag on `main`, with a build provenance attestation you can check with `gh attestation verify`. ([#14](https://github.com/OnurrUgur/keynod/pull/14))
 - A short page for each command in [`docs/commands`](docs/commands/README.md), an install guide and this changelog. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
 
 ### Changed
 
-- Key Catcher's key shapes moved to `Keynod/KeyCatcherRules.json`: the same 27 shapes in the same order. Adding a provider is one entry plus a test. ([#9](https://github.com/OnurrUgur/keynod/pull/9))
 - The README leads with what Keynod does and a feature list; the full command reference moved to `docs/commands`. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
+
+## [0.2.0] - 2026-12-21
+
+### Added
+
+- A signed, notarized `Keynod-0.2.0.dmg` (Mac only), built by GitHub Actions from the tagged commit on `main`, with a build provenance attestation you can check with `gh attestation verify`. ([#14](https://github.com/OnurrUgur/keynod/pull/14))
+- `keynod import <file>`: move a `.env` file into the Vault as one new secret, one concealed field per variable, with one approval. Never prints a value; `--dry-run` lists the names. ([#6](https://github.com/OnurrUgur/keynod/pull/6))
+- `keynod.toml`: a per-project mapping of variables to `"<secret>/<field>"` (no values, safe to commit). `keynod run -- cmd` uses it once you've trusted that exact file with `keynod allow` (refused inside Claude Code); `keynod deny` takes the trust back. ([#7](https://github.com/OnurrUgur/keynod/pull/7))
+- A Claude Code plugin: `claude plugin marketplace add OnurrUgur/keynod`, then `claude plugin install keynod@keynod`. It adds the Remote Mode hooks and a skill that tells Claude to use `keynod list`, `run` and `inject`, never `get`. With `keynod hooks install` already in place, it stays quiet so nothing asks twice. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
+- `AGENTS.md` for contributors' coding agents. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
+
+### Changed
+
+- Key Catcher's key shapes moved to `Keynod/KeyCatcherRules.json`: the same 27 shapes in the same order. Adding a provider is one entry plus a test. ([#9](https://github.com/OnurrUgur/keynod/pull/9))
 
 ## [0.1.0] - 2026-11-23
 
@@ -32,5 +40,6 @@ First public release.
 - iPhone Face ID approvals over your private iCloud (Secure Enclave keys, no Keynod server), and Claude Code hooks (`keynod hooks install`) for permission prompts, questions, plan approvals and finished turns while Remote Mode is on.
 - Key Catcher: spots 27 kinds of copied API keys, tokens and PEM private keys locally (no clipboard history) and offers to save them.
 
-[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/OnurrUgur/keynod/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OnurrUgur/keynod/releases/tag/v0.1.0

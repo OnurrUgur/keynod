@@ -6,7 +6,7 @@
 
 Keynod is a free, open-source secret vault for macOS. Your API keys stay in the Mac's Keychain behind Touch ID, and AI coding agents (Claude Code, Codex, Cursor and others) use them through `keynod run` without reading them. You approve each use with Touch ID, or with Face ID on your iPhone. No server, no account, no subscription.
 
-[Website](https://xsphyrex.com/keynod/) · [What's new](CHANGELOG.md) · [Commands](docs/commands/README.md) · [Security model](SECURITY.md) · [Releases](https://github.com/OnurrUgur/keynod/releases)
+[Website](https://xsphyrex.com/keynod/) · [Download](https://github.com/OnurrUgur/keynod/releases/latest) · [What's new](CHANGELOG.md) · [Commands](docs/commands/README.md) · [Security model](SECURITY.md)
 
 <p align="center">
   <a href="https://xsphyrex.com/keynod/">
@@ -39,7 +39,7 @@ Masking and the Claude Code guard catch accidents; they don't stop a command you
 
 ## Install
 
-- **Download** (Mac only): from the next version on, each [release](https://github.com/OnurrUgur/keynod/releases) has a signed, notarized `Keynod-<version>.dmg`. Drag Keynod to Applications, open it, and link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. iPhone approvals need a build from source.
+- **Download** (Mac only): get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest), signed with Developer ID and notarized by Apple. Drag Keynod to Applications, open it, and link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. `gh attestation verify Keynod-<version>.dmg --repo OnurrUgur/keynod` checks it was built by this repository's release workflow. iPhone approvals need both apps built from source.
 - **From source** (everything, including the iPhone app): Xcode 16+, XcodeGen and an Apple Developer Team ID.
 
   ```bash
