@@ -66,6 +66,7 @@ dev: project
 	xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Debug -derivedDataPath build-dev \
 		-allowProvisioningUpdates -quiet $(DEV_SETTINGS) build
 	-pkill -x "Keynod Dev"
+	sleep 1
 	mkdir -p ~/.local/bin && ln -sf "$(CURDIR)/$(DEV_APP)/Contents/MacOS/Keynod Dev" ~/.local/bin/keynod-dev
 	open "$(DEV_APP)"
 

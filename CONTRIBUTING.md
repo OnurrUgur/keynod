@@ -30,8 +30,8 @@ What you get, and what you give up:
 
 - **The same protection for secrets:** Data Protection Keychain, Touch ID on every release, sealed vault, checked socket. Nothing is stored in a weaker way.
 - **A vault of its own:** its own bundle id (`….app.dev`), keychain items, data folder (`~/Library/Application Support/Keynod Dev`) and command (`keynod-dev`). It can't read your real Keynod's secrets, and they can't end up in it. Use test values.
-- **It says what it is:** a hammer and "DEV" in the menu bar, a notice at every launch, `[Keynod development build]` in every Touch ID approval, and a line on every `keynod-dev` command.
-- **It is a Debug build:** it honours `KEYNOD_DATA_DIR`, and a Release build can't be compiled as a development build (CI checks this).
+- **It says what it is:** a hammer and "DEV" in the menu bar, a notice at every launch, `[Keynod development build]` in every approval a `keynod-dev` command asks for, and a line on every `keynod-dev` command. It leaves Claude Code hooks alone (they belong to your real Keynod).
+- **It is a Debug build:** it honours `KEYNOD_DATA_DIR`, and a build without the `DEBUG` condition can't be compiled as a development build (CI checks this).
 - **No iPhone companion:** a Personal Team has no iCloud.
 - **Seven days:** a Personal Team's provisioning profile lasts 7 days; after that macOS won't launch the build until you run `make dev` again.
 

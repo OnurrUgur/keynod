@@ -17,4 +17,9 @@ final class DevModeTests: XCTestCase {
         XCTAssertNotNil(DevMode.problem(isOn: true, bundleID: "dev.keynod.app.development"))
         XCTAssertNotNil(DevMode.problem(isOn: true, bundleID: ".dev"))
     }
+
+    func testADevelopmentBuildLeavesClaudeCodeHooksAlone() {
+        XCTAssertThrowsError(try ClaudeHooks.refuseInDevelopmentBuild(true))
+        XCTAssertNoThrow(try ClaudeHooks.refuseInDevelopmentBuild(false))
+    }
 }

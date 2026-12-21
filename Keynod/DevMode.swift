@@ -10,11 +10,12 @@ import Foundation
 /// - its own bundle identifier (ending in `.dev`), so its own keychain items and access group;
 /// - its own data folder (`~/Library/Application Support/Keynod Dev`), socket and lock;
 /// - its own command, `keynod-dev`;
-/// - it says so: in the menu bar, at every launch, in every approval and on every command.
+/// - it says so: in the menu bar, at every launch, in every approval of a `keynod-dev` command
+///   and on every command.
 ///
 /// It is a Debug build (it honours `KEYNOD_DATA_DIR`, see `Store.dataDirOverride`) without the
-/// iPhone companion (a Personal Team has no iCloud). A Release build can't be one: the flag
-/// below stops the compiler.
+/// iPhone companion (a Personal Team has no iCloud). A build without the `DEBUG` condition
+/// can't be one: the check below stops the compiler. `make dev` builds the Debug configuration.
 enum DevMode {
     #if KEYNOD_DEV_MODE
     static let isOn = true
@@ -26,7 +27,7 @@ enum DevMode {
     static var commandName: String { isOn ? "keynod-dev" : "keynod" }
     /// The data folder's name in Application Support.
     static var folderName: String { isOn ? "Keynod Dev" : "Keynod" }
-    /// Prefixed to the Touch ID text of every approval.
+    /// Prefixed to the Touch ID text of every approval a `keynod-dev` command asks for.
     static let approvalLabel = "[Keynod development build] "
     static let bundleSuffix = ".dev"
 
