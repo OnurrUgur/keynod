@@ -10,7 +10,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 - `keynod.toml`: a per-project mapping of variables to `"<secret>/<field>"` (no values, safe to commit). `keynod run -- cmd` uses it once you've trusted that exact file with `keynod allow` (refused inside Claude Code); `keynod deny` takes the trust back. ([#7](https://github.com/OnurrUgur/keynod/pull/7))
 - A Claude Code plugin: `claude plugin marketplace add OnurrUgur/keynod`, then `claude plugin install keynod@keynod`. It adds the Remote Mode hooks and a skill that tells Claude to use `keynod list`, `run` and `inject`, never `get`. With `keynod hooks install` already in place, it stays quiet so nothing asks twice. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
 - `AGENTS.md` for contributors' coding agents. ([#11](https://github.com/OnurrUgur/keynod/pull/11))
-- Signed, notarized DMG releases (Mac only) built by GitHub Actions from a version tag. ([#14](https://github.com/OnurrUgur/keynod/pull/14))
+- Signed, notarized DMG releases (Mac only) built by GitHub Actions from a version tag on `main`, with a build provenance attestation you can check with `gh attestation verify`. ([#14](https://github.com/OnurrUgur/keynod/pull/14))
 - A short page for each command in [`docs/commands`](docs/commands/README.md), an install guide and this changelog. ([#16](https://github.com/OnurrUgur/keynod/pull/16))
 
 ### Changed

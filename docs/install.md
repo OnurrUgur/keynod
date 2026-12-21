@@ -7,7 +7,8 @@ Two ways: a signed DMG (Mac features only), or a build from source (everything, 
 From the next version on, each [release](https://github.com/OnurrUgur/keynod/releases) has `Keynod-<version>.dmg`, signed with Developer ID and notarized by Apple. Check the download, open it, drag Keynod to Applications and open it:
 
 ```bash
-shasum -a 256 -c Keynod-<version>.dmg.sha256
+shasum -a 256 -c Keynod-<version>.dmg.sha256                          # the file is intact
+gh attestation verify Keynod-<version>.dmg --repo OnurrUgur/keynod     # built by this repository's release workflow
 ```
 
 Then put the `keynod` command on your `PATH` and check that it reaches the app:

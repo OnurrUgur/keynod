@@ -6,9 +6,9 @@
 2. Checks the signature: Developer ID for your team, hardened runtime, `application-identifier` and `keychain-access-groups` = `<TEAM>.<prefix>.app`, not debuggable, no iCloud entitlements.
 3. Notarizes the app with `notarytool` and an App Store Connect API key, and staples the ticket.
 4. Puts the app in `Keynod-<version>.dmg` (with an Applications link), signs, notarizes and staples the DMG, and writes `Keynod-<version>.dmg.sha256`.
-5. Attaches both files to a **draft** release for the tag, with install notes and GitHub's generated change list. You review and publish it.
+5. Records a signed build provenance attestation for the DMG (`gh attestation verify` checks it), then attaches both files to a **draft** release for the tag, with install notes and GitHub's generated change list. You review and publish it.
 
-It runs on `v*` tags (`v0.2.0`, `v0.2.0-beta.1`). You can also run it by hand from **Actions → Release → Run workflow**: that run builds, signs and notarizes, keeps the DMG as a workflow artifact for 14 days, and makes no release. Use it to check the setup below.
+It runs on `v*` tags on a commit that is on `main` (`v0.2.0`, `v0.2.0-beta.1`), and waits for your approval before it touches a secret. You can also run it by hand on `main` from **Actions → Release → Run workflow**: that run builds, signs and notarizes, keeps the DMG as a workflow artifact for one day, and makes no release. Use it to check the setup below.
 
 ## Why the release is Mac only
 
@@ -26,14 +26,24 @@ You need the Account Holder role in a paid Apple Developer Program membership (o
 
 Use your own values below: `ABCDE12345` is your Team ID, `com.example.keynod` your bundle prefix. The app's bundle id is `<prefix>.app`; use the prefix of the Keynod you build today so the App ID already exists.
 
-### 1. The `release` environment
+### 0. Your GitHub account
+
+Whoever controls your GitHub account can start a signed release, so treat the account as the signing key: two-factor authentication with a passkey or security key, no long-lived personal access tokens with write access, and review **Settings → Applications** and **SSH keys** for anything you don't use.
+
+### 1. The `release` environment (required)
 
 **Settings → Environments → New environment** → `release`.
 
-- **Deployment branches and tags → Selected branches and tags**: add a tag rule `v*` and a branch rule `main` (for runs by hand).
-- Optional: **Required reviewers** → yourself, so every release run waits for your click.
+- **Required reviewers** → yourself, and leave **Prevent self-review** off (you're the one approving your own release). Every release run then waits for your click before it can read a secret. This is the protection that matters: a tag push runs the workflow file from the tagged commit, so checks inside the file can't stop someone who can push a tag and edit the file; only the approval can.
+- **Allow administrators to bypass configured protection rules** → off.
+- **Deployment branches and tags → Selected branches and tags**: a tag rule `v*` and a branch rule `main` (for runs by hand).
 
-Put everything below in this environment, not in repository-wide secrets: then only release runs from `v*` tags or `main` can read them.
+Put everything below in this environment, not in repository-wide secrets: then only approved release runs from `v*` tags or `main` can read them.
+
+### 1b. Protect release tags and releases (required)
+
+- **Settings → Rules → Rulesets → New tag ruleset** → name `release tags`, enforcement **Active**, target pattern `v*`, rules **Restrict creations**, **Restrict updates**, **Restrict deletions**; bypass list: **Repository admin** only. Then only you can create, move or delete a release tag.
+- **Settings → General → Releases → Enable release immutability** → on. A published release's files and tag can't be changed afterwards.
 
 ### 2. Variables
 
@@ -67,7 +77,7 @@ The profile expires with the certificate. When you renew the certificate, make a
 
 ### 5. App Store Connect API key: `ASC_API_KEY_P8_BASE64`, `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID`
 
-1. App Store Connect → **Users and Access → Integrations → App Store Connect API** → **Team Keys** → **+** → name `Keynod notarization`, access **Developer** → **Generate**.
+1. App Store Connect → **Users and Access → Integrations → App Store Connect API** → **Team Keys** → **+** → name `Keynod notarization`, access **Developer** → **Generate**. Developer is the lowest role that can notarize, but a team key still reaches the whole team (all its apps, at that role), so make this key for the release workflow only, never reuse it elsewhere, and revoke it in the same screen if you ever suspect it leaked.
 2. **Download API Key** (`AuthKey_<KEYID>.p8`; Apple lets you download it once). Note the **Key ID** in the list and the **Issuer ID** above it.
 3. Store them, then delete the file:
 
@@ -99,7 +109,10 @@ Re-running the workflow for a tag replaces the files on its draft. Once a releas
 ## How the secrets are kept
 
 - The workflow runs on tags and by hand only, never on pull requests, so a pull request can't read the secrets.
-- They live in the `release` environment, limited to `v*` tags and `main`.
+- They live in the `release` environment, limited to `v*` tags and `main`, and a run can read them only after you approve it.
+- Only repository admins can create, move or delete `v*` tags, the tagged commit must be on `main`, and published releases are immutable.
+- Nothing is downloaded or generated (`brew install xcodegen`) after the certificate is imported.
+- Each DMG carries a GitHub build provenance attestation, so users can check where it was built, not only that it's intact.
 - The job that signs has a read-only `GITHUB_TOKEN`. Only the publish job can write to the repository, and it never sees the secrets.
 - The certificate goes into a temporary keychain with a random password; it, the profile and the API key are deleted at the end of the job (the runner is thrown away too).
 - Every action is pinned by commit SHA, as in `ci.yml`.
