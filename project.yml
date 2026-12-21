@@ -99,11 +99,14 @@ targets:
       - Keynod/QuestionImages.swift
       - Keynod/KeyCatcher.swift
       - Keynod/KeyCatcherRules.json
+      - Keynod/AppIdentity.swift
       - Keynod/ApprovalText.swift
       - Keynod/PeerIdentity.swift
       - Keynod/SecureChannel.swift
       - Keynod/VaultSeal.swift
       - Keynod/DotEnv.swift
+      - Keynod/OutputMask.swift
+      - Keynod/MCPServer.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KEYNOD_BUNDLE_PREFIX).tests

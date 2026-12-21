@@ -137,10 +137,11 @@ final class CLIServer {
         case "list": return list()
         case "create": return create(req, caller: caller)
         case "delete": return delete(req, caller: caller)
-        case "read": return read(req, caller: caller)
+        case "read": return read(req, caller: caller, connection: connection)
         case "ask": return question(req, caller: caller, connection: connection)
         case "allow": return allowMap(req, caller: caller)
         case "deny": return denyMap(caller: caller)
+        case "mapping": return mappingStatus(caller: caller)
         default: return .failure("unknown operation \"\(req.op)\"")
         }
     }
@@ -386,7 +387,7 @@ final class CLIServer {
 
     // MARK: Reading values
 
-    private func read(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
+    private func read(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         let purpose = req.purpose ?? ""
         guard ["run", "inject", "get"].contains(purpose) else { return .failure("unknown purpose \"\(purpose)\"") }
         let refs = req.refs ?? []
@@ -429,8 +430,9 @@ final class CLIServer {
             return .failure("refused: a project mapping is used only by `keynod run` without --env or --file")
         }
 
-        if purpose == "get" && caller.fromClaude {
-            return .failure("refused: called from a Claude session \u{2014} use `keynod run` or `keynod inject`")
+        if purpose == "get" && (caller.fromAgent || caller.detached) {
+            return .failure("refused: called from a Claude session, keynod mcp or a detached process "
+                + "\u{2014} use `keynod run` or `keynod inject`, or run it from your own terminal")
         }
 
         let all = secrets()
@@ -475,7 +477,9 @@ final class CLIServer {
                                                     caller.mappingDigest.map { "map-digest:" + $0 }].compactMap { $0 },
                                             anchor: caller.graceAnchor)
             do {
-                approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key)
+                // A command stopped while its dialog is up (timeout, cancel, Ctrl-C) withdraws the request.
+                approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key,
+                                                   abandoned: { CLIProtocol.peerClosed(connection) })
             } catch {
                 return .failure(Self.describe(error, label: nil))
             }
@@ -515,9 +519,9 @@ final class CLIServer {
     /// an agent could edit the mapping and then ask to allow its own change.
     private func allowMap(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
-        guard !caller.fromClaude else {
-            return .failure("refused: called from a Claude session \u{2014} read the mapping and run "
-                + "`keynod allow` in your own terminal")
+        guard !caller.fromAgent, !caller.detached else {
+            return .failure("refused: called from a Claude session, keynod mcp or a detached process "
+                + "\u{2014} read the mapping and run `keynod allow` in your own terminal")
         }
         guard let path = caller.mapping, path.hasPrefix("/"), ApprovalText.pathDisplaysFaithfully(path),
               let digest = caller.mappingDigest, ProjectMap.isDigest(digest) else {
@@ -569,6 +573,18 @@ final class CLIServer {
         } catch {
             return .failure("could not update the allowed mappings: \(error)")
         }
+    }
+
+    /// `keynod mapping` (and `keynod mcp`'s mapping_status): whether a mapping file is allowed with
+    /// exactly the contents the command read. No approval: it releases nothing and changes nothing.
+    private func mappingStatus(caller: CallerInfo) -> CLIResponse {
+        guard let path = caller.mapping, path.hasPrefix("/"), let digest = caller.mappingDigest,
+              ProjectMap.isDigest(digest) else {
+            return .failure("refused: no project mapping file named")
+        }
+        var response = CLIResponse(ok: true)
+        response.allowed = MapTrust.shared.isAllowed(path: path, digest: digest)
+        return response
     }
 
     private static func value(of field: SecretField, approval: CLIApproval?) throws -> Data {
@@ -688,9 +704,13 @@ final class CLIApprovals {
         return nil
     }
 
-    func authorize(_ ask: ApprovalAsk, graceKey: String?) throws -> CLIApproval {
+    /// `abandoned` is checked once a second while the request waits: when it turns true (the
+    /// client is gone), the dialog closes and nothing is approved.
+    func authorize(_ ask: ApprovalAsk, graceKey: String?, abandoned: (() -> Bool)? = nil) throws -> CLIApproval {
         promptLock.lock(); defer { promptLock.unlock() }
         if let graceKey, let approval = grant(for: graceKey) { return approval }
+        // It may have waited for another dialog: don't open one for a client that is already gone.
+        if let abandoned, abandoned() { throw WithdrawnError() }
 
         let link = PhoneLink.shared
         let race = ApprovalRace<CLIApproval>()
@@ -728,6 +748,10 @@ final class CLIApprovals {
         var outcome: ApprovalRace<CLIApproval>.Outcome
         while true {
             if let decided = race.wait(timeout: 1) { outcome = decided; break }
+            if let abandoned, abandoned() {
+                race.deny(WithdrawnError(), by: .mac)
+                continue
+            }
             let remote = link.isRemote
             if remote, !phoneTried { askPhone() }
             if !remote, !macStarted { startTouchID() }
@@ -753,6 +777,10 @@ final class CLIApprovals {
             ctx.invalidate()
             throw error
         }
+    }
+
+    struct WithdrawnError: Error, CustomStringConvertible {
+        var description: String { "withdrawn: the command stopped before it was approved" }
     }
 
     private final class Once {
@@ -786,10 +814,15 @@ struct CallerInfo {
         let path: String?
         let display: String
         let isClaude: Bool
+        /// Keynod's own `keynod mcp` (real path and arguments from the kernel).
+        let isMCPServer: Bool
     }
 
     static let incompleteMessage = "refused: the calling process can't be identified (it has exited, or its "
         + "arguments or working directory can't be read)"
+
+    /// This app's own executable (real path): a parent running it as `keynod mcp` is named so.
+    private static let ownExecutable = AppIdentity.realExecutablePath()
 
     let pid: pid_t
     /// From the kernel, for the verified pid.
@@ -799,6 +832,9 @@ struct CallerInfo {
     let parentPID: pid_t?
     let parentStart: UInt64?
     let chain: [Entry]
+    /// The parent walk didn't reach launchd (its limit, or a parent that couldn't be read), so
+    /// Claude Code could be further up.
+    let chainCut: Bool
     /// From the sealed request (`CLICaller`).
     let environment: String
     let exec: String?
@@ -810,13 +846,20 @@ struct CallerInfo {
     /// The verified process was still the same one after its details were read.
     let alive: Bool
     var fromClaude: Bool { chain.contains { $0.isClaude } }
+    /// Claude Code, Keynod's own MCP server (any client: an agent sends what it runs), or a chain
+    /// too long to see to its end. Such a caller gets no repeat window, and `get` and `allow` are refused.
+    var fromAgent: Bool { fromClaude || chain.contains { $0.isMCPServer } || chainCut }
+    /// Detached from its shell (launchd adopted it), e.g. `(keynod get … &)` from an agent's shell:
+    /// nothing above it can be seen, so it is refused what an agent is refused.
+    var detached: Bool { parentPID == 1 }
 
     /// Approvals and changes need all of it; without it they fail closed.
     var complete: Bool { alive && !argv.isEmpty && !(cwd ?? "").isEmpty }
 
     var graceAnchor: String? {
-        ApprovalText.graceAnchor(parentPID: parentPID, parentStart: parentStart,
-                                 chain: chain.map { (pid: $0.pid, start: $0.start, isClaude: $0.isClaude) })
+        if chainCut { return nil }
+        return ApprovalText.graceAnchor(parentPID: parentPID, parentStart: parentStart,
+                                        chain: chain.map { (pid: $0.pid, start: $0.start, isClaude: $0.isClaude || $0.isMCPServer) })
     }
 
     /// Built right after the request is opened, then the peer is checked to be
@@ -835,11 +878,15 @@ struct CallerInfo {
             let name = path.map { URL(fileURLWithPath: $0).lastPathComponent }
                 ?? args.first.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "?"
             let claude = ClaudeProcess.matches(name: name, path: path, argv: args)
-            entries.append(Entry(pid: p, start: ProcInfo.startTime(of: p), path: path,
-                                 display: claude ? "claude" : name, isClaude: claude))
+            let mcp = ApprovalText.isOwnMCPServer(path: path, argv: args, ownExecutable: Self.ownExecutable)
+            let display = claude ? "claude"
+                : ApprovalText.parentName(name: name, path: path, argv: args, ownExecutable: Self.ownExecutable)
+            entries.append(Entry(pid: p, start: ProcInfo.startTime(of: p), path: path, display: display,
+                                 isClaude: claude, isMCPServer: mcp))
             current = ProcInfo.parent(of: p)
         }
         chain = entries
+        chainCut = current != 1
         environment = claimed.environment
         exec = claimed.exec
         execFound = claimed.execFound
