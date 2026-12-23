@@ -174,11 +174,11 @@ private struct ApprovalRow: View {
     private var symbol: String {
         if record.repeated == true { return "repeat.circle.fill" }
         switch record.decision {
-        case .approved: "checkmark.circle.fill"
-        case .denied: "xmark.circle.fill"
-        case .withdrawn: "minus.circle"
-        case .expired: "clock"
-        case .failed: "exclamationmark.circle"
+        case .approved: return "checkmark.circle.fill"
+        case .denied: return "xmark.circle.fill"
+        case .withdrawn: return "minus.circle"
+        case .expired: return "clock"
+        case .failed: return "exclamationmark.circle"
         }
     }
 
