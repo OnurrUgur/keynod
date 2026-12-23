@@ -16,7 +16,16 @@ spctl --assess --type open --context context:primary-signature -v Keynod-<versio
 
 The DMG is built from the tagged commit on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](RELEASING.md)).
 
-Then put the `keynod` command on your `PATH` and check that it reaches the app:
+The first time you open it (in versions after 0.3.0), **Set Up Keynod** walks you through the rest. Each step shows whether it is done on this Mac:
+
+1. **The `keynod` command**: a button makes the link in `~/.local/bin`. It never replaces a file that isn't a link to Keynod. If your terminal may not look in that folder, it shows the line to add to your shell's startup file; Keynod doesn't edit that file itself.
+2. **Try it**: stores a made-up secret, "Keynod test/Key", and shows a `keynod run` line to paste, so you see a Touch ID request and `<concealed>` in the output before you trust Keynod with a real key. Delete the test secret there when you're done.
+3. **Your keys**: `keynod import .env`, or add one by hand.
+4. **Your agent**: the lines for the Claude Code plugin, the MCP server, and the instructions for other agents.
+
+Close it and it doesn't come back by itself; **Set Up Keynod…** in the Keynod menu opens it again. It doesn't open on a Mac that already has secrets in Keynod.
+
+To link the command by hand instead, or in 0.3.0:
 
 ```bash
 mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod

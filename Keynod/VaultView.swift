@@ -106,6 +106,10 @@ struct VaultView: View {
             Text("\u{2318}N for a new secret")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.textTertiary)
+            if store.secrets.isEmpty {
+                Button("Set Up Keynod\u{2026}") { (NSApp.delegate as? AppDelegate)?.openSetup() }
+                    .padding(.top, 8)
+            }
         }
     }
 }

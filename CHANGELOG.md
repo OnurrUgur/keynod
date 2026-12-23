@@ -6,6 +6,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Set Up Keynod: a checklist on first launch that links the `keynod` command, lets you try a request with a throwaway test secret, and shows how to import a `.env` file and how to tell Claude Code or another agent about Keynod. Each step shows what is really set up on your Mac. Open it again from the Keynod menu. ([#30](https://github.com/OnurrUgur/keynod/issues/30))
 - [`keynod scan`](docs/commands/scan.md): finds keys that sit in files in plain text, in the project, shell profiles, agent settings and Claude Code's transcripts. It shows what kind and where, never a value, changes nothing and sends nothing. ([#33](https://github.com/OnurrUgur/keynod/issues/33))
 - `keynod import .env --map` writes a `keynod.toml` next to the file with every variable mapped, so three commands replace a `.env`: that one, `keynod allow`, and `keynod run -- npm run dev`. `--plain NAME` keeps a setting such as `PORT` readable, and `keynod import --check .env` says, by name, whether every variable is mapped, so the file can go. ([#28](https://github.com/OnurrUgur/keynod/issues/28))
 - A `keynod.toml` you allowed in a repository also works in its git worktrees, such as the ones `claude --worktree` makes, when it is the same file byte for byte. `keynod mapping` says "allowed through" the main checkout, and `keynod deny` there covers them all, except a worktree you allowed by itself. ([#36](https://github.com/OnurrUgur/keynod/issues/36))
