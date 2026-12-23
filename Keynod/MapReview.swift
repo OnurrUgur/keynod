@@ -67,8 +67,13 @@ struct MapReview {
         }
     }
 
-    /// Everything on one line, for the iPhone's card.
+    /// The secrets and fields on one line, for the iPhone's card (without the variables' names).
     var summary: String { "let \(file) request " + ApprovalText.fieldText(names) }
+
+    /// True when the end of the list, `bottom` below the top of the visible part, is in view (or was passed).
+    static func endShows(at bottom: CGFloat, viewHeight: CGFloat) -> Bool {
+        viewHeight > 0 && bottom <= viewHeight + 0.5
+    }
 
     /// True when the iPhone's card shows `summary` whole: neither cut nor with anything replaced.
     func fitsPhone(redact: (String) -> String) -> Bool {

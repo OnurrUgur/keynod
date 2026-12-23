@@ -25,7 +25,7 @@ keynod deny                     # take the trust back (no approval needed)
 ```
 
 - `keynod allow` prints what the file maps, then asks for approval. The dialog names the file and every reference in it.
-- A longer mapping, such as a whole project's `.env`, doesn't fit the dialog. Keynod's own window then lists every variable with the secret and field it gets; look through it, choose **Allow…** and confirm with Touch ID. In Remote Mode the list shows on the iPhone's card if it fits there.
+- A longer mapping, such as a whole project's `.env`, doesn't fit the dialog. Keynod's own window then lists every variable with the secret and field it gets; look through it, choose **Allow…** and confirm with Touch ID. In Remote Mode the iPhone's card names the file and every secret and field instead, if they fit there.
 - Run it in your own terminal: it is refused inside Claude Code and under `keynod mcp`, where an agent could have just edited the file, and to a detached process.
 - The allowance covers that file's real path and its exact contents (SHA-256). Any change, including a `git pull` that adds a line, needs a new `keynod allow`.
 - Every `run` still asks. The dialog names each field it releases. When they don't all fit, it says how many of the keys you looked through it uses ("15 keys you allowed in ~/acme/keynod.toml: …"), so one approval covers the whole project. The iPhone's card lists them all.

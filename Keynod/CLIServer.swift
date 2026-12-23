@@ -807,6 +807,7 @@ final class CLIApprovals {
             guard let review = ask.review else { return touchID(phone: phoneAsked) }
             // Everything is listed in Keynod's own window first; Touch ID then confirms it.
             reviewWindow = MapReviewWindow(review) { allowed in
+                // A no may also follow "Allow…", while Touch ID asks: it ends the request and with it that dialog.
                 guard !race.isDecided else { return }
                 if allowed { touchID(phone: phoneAsked) } else { race.deny(LAError(.userCancel), by: .mac) }
             }
