@@ -1,8 +1,38 @@
 import AppKit
+import SwiftUI
 
 /// Why one of Keynod's own approval windows closed without an answer.
 struct ScreenLockedError: Error, CustomStringConvertible {
     var description: String { "not approved: the Mac's screen is locked" }
+}
+
+/// A window that asks for something. A panel that doesn't activate Keynod: only that shows above a
+/// terminal in full screen while Keynod is in the Dock, and it takes the keyboard without switching
+/// the user to the space where Keynod's other windows are.
+final class RequestPanel: NSPanel {
+    /// Without a `size` the window is as large as its content, which must be short.
+    init<Content: View>(title: String, size: NSSize? = nil, minSize: NSSize = .zero, content: Content) {
+        let room = (NSScreen.main?.visibleFrame.height ?? 800) - 60
+        let host = NSHostingView(rootView: content)
+        let first = size.map { NSSize(width: $0.width, height: min($0.height, room)) } ?? host.fittingSize
+        super.init(contentRect: NSRect(origin: .zero, size: first),
+                   styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
+        self.title = title
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        backgroundColor = Theme.nsBackground
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        if size != nil {
+            styleMask.insert(.resizable)
+            contentMinSize = minSize
+            // The window keeps its size and the request scrolls; else it grows with the text, past the screen.
+            host.sizingOptions = []
+        }
+        contentView = host
+    }
+
+    override var canBecomeKey: Bool { true }
 }
 
 /// The window that waits for a decision (`ApprovalWindow` or `MapReviewWindow`; one at a time). It opens
@@ -28,9 +58,6 @@ final class RequestWindows: ObservableObject {
         self.window = window
         self.onLock = onLock
         isWaiting = true
-        // It asks for a decision: above the terminal that asked, on its space, also a full-screen one.
-        window.level = .floating
-        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.center()
         show()
     }
@@ -42,13 +69,10 @@ final class RequestWindows: ObservableObject {
         isWaiting = false
     }
 
-    /// Brings the window in front, on the space in use.
+    /// Brings the window in front (it is on every space).
     func show() {
         guard let window else { return }
-        if window.isVisible, !window.isOnActiveSpace { window.orderOut(nil) }
         NSApp.unhideWithoutActivation()
-        NSApp.activate(ignoringOtherApps: true)
-        // In front even when macOS doesn't let the app become active.
         window.orderFrontRegardless()
         window.makeKey()
     }
