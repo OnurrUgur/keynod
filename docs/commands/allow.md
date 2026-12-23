@@ -26,8 +26,25 @@ keynod deny                     # take the trust back (no approval needed)
 
 - `keynod allow` prints what the file maps, then asks for approval. The dialog names the file and every reference in it.
 - Run it in your own terminal: it is refused inside Claude Code and under `keynod mcp`, where an agent could have just edited the file, and to a detached process.
-- The allowance covers that file's real path and its exact contents (SHA-256). Any change, including a `git pull` that adds a line, needs a new `keynod allow`.
+- The allowance covers that file's real path (and the same file in the repository's [git worktrees](#git-worktrees)) and its exact contents (SHA-256). Any change, including a `git pull` that adds a line, needs a new `keynod allow`.
 - Every `run` still asks as before, naming each field it releases.
+
+## Git worktrees
+
+A `keynod.toml` you allowed in a repository's main checkout also works in its git worktrees, such as the ones `claude --worktree` makes: commit the file, allow it once, and there is no `.env` to copy into each worktree.
+
+```
+$ cd ~/Projects/acme/.claude/worktrees/fix-login
+$ keynod mapping
+~/Projects/acme/.claude/worktrees/fix-login/keynod.toml: allowed through ~/Projects/acme (this is a git worktree of it)
+```
+
+- It has to be the same file, byte for byte, at the same place in the repository. A worktree whose branch changes it needs its own `keynod allow`.
+- The folder has to be a real worktree of that repository. A copy or a clone needs its own `keynod allow`.
+- `keynod deny` in the main checkout covers its worktrees.
+- Every `run` still asks, and the approval shows the worktree's folder.
+
+Keynod itself reads git's small `.git` files for this. If the project is in Documents or on the Desktop, macOS may ask once whether Keynod may read there; if you say no, allow each worktree by hand.
 
 ## Checking a mapping
 

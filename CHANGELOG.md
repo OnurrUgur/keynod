@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- A `keynod.toml` you allowed in a repository also works in its git worktrees, such as the ones `claude --worktree` makes, when it is the same file byte for byte. `keynod mapping` says "allowed through" the main checkout, and `keynod deny` there covers them all. ([#36](https://github.com/OnurrUgur/keynod/issues/36))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

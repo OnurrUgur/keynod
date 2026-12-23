@@ -131,6 +131,8 @@ struct CLIResponse: Codable {
     var choice: String?
     /// For "mapping": the mapping file is allowed with exactly the contents the command read.
     var allowed: Bool?
+    /// For "mapping": the main checkout whose allowance covers this git worktree's file, home shortened to "~".
+    var allowedThrough: String?
 
     static func failure(_ error: String) -> CLIResponse { CLIResponse(ok: false, error: error) }
 }

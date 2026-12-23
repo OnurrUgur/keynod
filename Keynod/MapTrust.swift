@@ -16,11 +16,23 @@ final class MapTrust {
     private var keyProblem: String?
     private var grants: [MapGrants.Grant] = []
 
-    /// True when the mapping file at `path` (its real path) was allowed with exactly these contents.
-    func isAllowed(path: String, digest: String) -> Bool {
+    /// How the mapping file at `path` (its real path) came to be allowed with exactly these
+    /// contents: itself, or through the main checkout of the git worktree it is in. Nil when it isn't.
+    func allowance(path: String, digest: String) -> MapGrants.Allowance? {
+        // The git files are read outside the lock: macOS may ask before the app reads in Documents.
+        MapGrants.allowance(current(), path: path, digest: digest, mainCheckout: { GitWorktree.main(of: $0) })
+    }
+
+    /// The main checkout whose allowance also covers the file at `path`, whatever it holds now.
+    func mainCheckout(covering path: String) -> String? {
+        guard let main = GitWorktree.main(of: path), current().contains(where: { $0.path == main.path }) else { return nil }
+        return main.folder
+    }
+
+    private func current() -> [MapGrants.Grant] {
         lock.lock(); defer { lock.unlock() }
         loadIfNeeded()
-        return MapGrants.isAllowed(grants, path: path, digest: digest)
+        return grants
     }
 
     /// Allows these contents of the mapping file at `path`, replacing an older allowance for it.

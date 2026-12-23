@@ -214,6 +214,23 @@ enum MapGrants {
         grants.contains { $0.path == path && $0.digest == digest }
     }
 
+    enum Allowance: Equatable {
+        case itself
+        /// The same contents are allowed at the same place in this folder, the main checkout of the
+        /// git worktree the file is in.
+        case mainCheckout(String)
+    }
+
+    /// `mainCheckout` finds a worktree's main checkout (`GitWorktree.main`). It is asked only when
+    /// these exact contents were allowed somewhere, so other files are never looked at.
+    static func allowance(_ grants: [Grant], path: String, digest: String,
+                          mainCheckout: (String) -> GitWorktree.Main?) -> Allowance? {
+        if isAllowed(grants, path: path, digest: digest) { return .itself }
+        guard grants.contains(where: { $0.digest == digest }), let main = mainCheckout(path),
+              isAllowed(grants, path: main.path, digest: digest) else { return nil }
+        return .mainCheckout(main.folder)
+    }
+
     /// One grant per path: allowing new contents replaces the old allowance.
     static func allowing(_ grants: [Grant], path: String, digest: String) -> [Grant] {
         grants.filter { $0.path != path } + [Grant(path: path, digest: digest)]

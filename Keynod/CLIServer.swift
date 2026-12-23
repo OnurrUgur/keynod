@@ -427,7 +427,7 @@ final class CLIServer {
             guard let mapping = caller.mapping, ApprovalText.runSeparator(caller.argv) == 2 else {
                 return .failure("refused: a project mapping is used only by `keynod run` without --env or --file")
             }
-            guard MapTrust.shared.isAllowed(path: mapping, digest: caller.mappingDigest ?? "") else {
+            guard MapTrust.shared.allowance(path: mapping, digest: caller.mappingDigest ?? "") != nil else {
                 return .failure(Self.mappingNotAllowed(mapping))
             }
         } else if caller.mapping != nil {
@@ -573,6 +573,11 @@ final class CLIServer {
         let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
         do {
             let removed = try MapTrust.shared.deny(path: path)
+            if let folder = MapTrust.shared.mainCheckout(covering: path) {
+                return CLIResponse(ok: true, message: (removed ? "denied \(shown) itself" : "\(shown) wasn't allowed itself")
+                    + ", but the main checkout of this git worktree, \(ApprovalText.tilde(folder, home: NSHomeDirectory())), "
+                    + "is allowed, and that covers the same file here; run `keynod deny` there to deny both")
+            }
             return CLIResponse(ok: true, message: removed ? "denied \(shown): `keynod run` won't use it until it is allowed again"
                                                           : "\(shown) wasn't allowed")
         } catch {
@@ -588,7 +593,11 @@ final class CLIServer {
             return .failure("refused: no project mapping file named")
         }
         var response = CLIResponse(ok: true)
-        response.allowed = MapTrust.shared.isAllowed(path: path, digest: digest)
+        let allowance = MapTrust.shared.allowance(path: path, digest: digest)
+        response.allowed = allowance != nil
+        if case .mainCheckout(let folder)? = allowance {
+            response.allowedThrough = ApprovalText.tilde(folder, home: NSHomeDirectory())
+        }
         return response
     }
 
