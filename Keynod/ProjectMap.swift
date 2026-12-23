@@ -162,6 +162,28 @@ enum ProjectMap {
         return String(value)
     }
 
+    // MARK: Writing one
+
+    /// `NAME = "<ref>"`, as `parse` reads it back.
+    static func line(name: String, ref: String) -> String {
+        let escaped = ref.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "\(name) = \"\(escaped)\""
+    }
+
+    /// A new mapping file with `entries` under `[env]`, for `keynod import --map`. Nil when it wouldn't
+    /// read back as exactly those entries (a title with invisible characters, or one that starts with "/").
+    static func render(_ entries: [(name: String, ref: String)]) -> String? {
+        let text = """
+            # Which Keynod secret goes into which variable. No values: safe to commit.
+            # Trust it with `keynod allow`, then use it with `keynod run -- <command>`.
+            [env]
+
+            """ + entries.map { line(name: $0.name, ref: $0.ref) + "\n" }.joined()
+        guard let read = try? parse(text), read.map(\.name) == entries.map(\.name), read.map(\.ref) == entries.map(\.ref),
+              Data(text.utf8).count <= maxSize else { return nil }
+        return text
+    }
+
     /// Only spaces and an optional `#` comment may follow.
     private static func expectEnd(_ rest: Substring, line: Int) throws {
         let tail = rest.trimmingCharacters(in: .whitespaces)

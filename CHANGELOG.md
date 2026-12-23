@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `keynod import .env --map` writes a `keynod.toml` next to the file with every variable mapped, so three commands replace a `.env`: that one, `keynod allow`, and `keynod run -- npm run dev`. `--plain NAME` keeps a setting such as `PORT` readable, and `keynod import --check .env` says, by name, whether the file can go. ([#28](https://github.com/OnurrUgur/keynod/issues/28))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

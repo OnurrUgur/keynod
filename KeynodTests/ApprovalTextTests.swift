@@ -126,6 +126,9 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertNil(source(["keynod", "import", "--force", ".env"]), "an unknown flag")
         XCTAssertNil(source(["keynod", "import", ".env", "--title"]), "--title without its value")
         XCTAssertNil(source(["keynod", "secret", "add", ".env"]))
+        XCTAssertEqual(source(["keynod", "import", ".env", "--map", "--plain", "PORT", "--plain", "NODE_ENV"]), "/Users/dev/src/app/.env")
+        XCTAssertEqual(source(["keynod", "import", "--check", ".env"]), "/Users/dev/src/app/.env")
+        XCTAssertNil(source(["keynod", "import", ".env", "--plain"]), "--plain without its value")
     }
 
     // MARK: Command text

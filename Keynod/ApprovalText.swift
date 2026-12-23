@@ -183,8 +183,8 @@ enum ApprovalText {
 
     /// The file a `keynod import` command line names, resolved like a destination
     /// (see `destination`): the one argument after `import` that isn't a flag,
-    /// where `--title` takes a value and `--dry-run` takes none. Nil when there
-    /// isn't exactly one, or another flag appears. The command parses its
+    /// where `--title` and `--plain` take a value and `--map`, `--check` and
+    /// `--dry-run` take none. Nil when there isn't exactly one, or another flag appears. The command parses its
     /// arguments the same way, so the approval names the file it read.
     static func importSource(argv: [String], cwd: String, home: String, realpath: (String) -> String?) -> String? {
         guard argv.count >= 3, argv[1] == "import" else { return nil }
@@ -192,12 +192,12 @@ enum ApprovalText {
         var i = 2
         while i < argv.count {
             let argument = argv[i]
-            if argument == "--title" {
+            if argument == "--title" || argument == "--plain" {
                 guard i + 1 < argv.count else { return nil }
                 i += 2
                 continue
             }
-            if argument == "--dry-run" {
+            if ["--dry-run", "--map", "--check"].contains(argument) {
                 i += 1
                 continue
             }

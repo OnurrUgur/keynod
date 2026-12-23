@@ -217,9 +217,14 @@ final class CLIServer {
 
         let labels = items.map(\.label).joined(separator: ", ")
         let what = "(\(labels.isEmpty ? "no fields" : labels))"
+        // `keynod import --plain`: say which variables will be readable without an approval, before the rest.
+        let readable = importing ? items.filter { !$0.concealed }.map(\.label) : []
+        let named = readable.isEmpty ? ["\(title) \(what)"]
+            : ["\(title) with \(items.count) fields", "readable without approval: \(readable[0])"] + readable.dropFirst()
         let asker = Asker(caller: caller, purpose: importing ? "import" : "secret add", target: source)
-        let ask = Self.ask(kind: "create", reason: Self.reason(asker, verb: "create", fields: ["\(title) \(what)"]),
-                           asker: asker, summary: "new secret \"\(title)\" \(what)")
+        let ask = Self.ask(kind: "create", reason: Self.reason(asker, verb: "create", fields: named),
+                           asker: asker, summary: "new secret \"\(title)\" \(what)"
+                               + (readable.isEmpty ? "" : "; readable without approval: " + readable.joined(separator: ", ")))
         let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: ["\(title) \(what)"])
         let approval: CLIApproval
         do {

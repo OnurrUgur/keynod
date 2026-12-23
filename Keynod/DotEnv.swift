@@ -213,6 +213,73 @@ enum DotEnv {
         return Plan(variables: variables, notes: notes)
     }
 
+    // MARK: Settings and secrets
+
+    /// Words that mark a variable as a secret, whatever its value looks like.
+    private static let secretWords: Set<String> = [
+        "KEY", "KEYS", "APIKEY", "SECRET", "SECRETS", "TOKEN", "TOKENS", "PASSWORD", "PASSWD", "PASS", "PASSPHRASE", "PWD",
+        "PRIVATE", "CREDENTIAL", "CREDENTIALS", "CREDS", "AUTH", "DSN", "SALT", "PIN", "OTP", "SEED", "MNEMONIC", "SIGNATURE",
+        "SIGNING", "CERT", "WEBHOOK", "COOKIE", "SESSION", "LICENSE",
+    ]
+    /// Build tools put these variables into code that browsers download, so they are public already.
+    private static let publicPrefixes = ["NEXT_PUBLIC_", "NUXT_PUBLIC_", "EXPO_PUBLIC_", "GATSBY_", "PUBLIC_", "REACT_APP_", "VITE_"]
+    private static let settingValues: Set<String> = [
+        "true", "false", "yes", "no", "on", "off", "development", "production", "test", "testing", "staging", "local",
+        "debug", "info", "warn", "warning", "error", "trace", "verbose", "silent", "localhost", "127.0.0.1", "0.0.0.0", "::1",
+    ]
+
+    /// True for a variable that looks like a setting (`PORT=3000`, `NODE_ENV=development`) rather than a
+    /// secret. Only ever a suggestion for `--plain`: nothing is stored readable because of it. When in doubt, no.
+    static func looksLikeSetting(_ entry: Entry) -> Bool {
+        let name = entry.name.uppercased()
+        guard Set(name.split(separator: "_").map(String.init)).isDisjoint(with: secretWords),
+              !secretWords.contains(where: { $0.count >= 5 && name.contains($0) }) else { return false }
+        if publicPrefixes.contains(where: name.hasPrefix) { return true }
+        let value = entry.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return settingValues.contains(value) || (value.count <= 5 && !value.isEmpty && value.allSatisfy { ("0"..."9").contains($0) })
+    }
+
+    // MARK: Checking a file against the Vault
+
+    /// What `keynod import --check` found out about a file's variables. Names only: no value is compared.
+    struct Check: Equatable {
+        /// In the project's mapping, and the reference there names a field in the Vault.
+        var ready: [String] = []
+        /// In the Vault under this name, but the mapping doesn't have it: the reference to add.
+        var unmapped: [(name: String, ref: String)] = []
+        /// In the mapping, but its reference names nothing in the Vault.
+        var broken: [(name: String, ref: String)] = []
+        /// Neither.
+        var missing: [String] = []
+
+        /// Every variable reaches a command through Keynod.
+        var isComplete: Bool { unmapped.isEmpty && broken.isEmpty && missing.isEmpty }
+
+        static func == (a: Check, b: Check) -> Bool {
+            a.ready == b.ready && a.missing == b.missing && a.unmapped.elementsEqual(b.unmapped, by: ==)
+                && a.broken.elementsEqual(b.broken, by: ==)
+        }
+    }
+
+    /// `mapping` is the project's mapping by variable; `inVault` says whether a reference names a field;
+    /// `stored` is the reference of a field the Vault has under that variable's name.
+    static func check(_ names: [String], mapping: [String: String], inVault: (String) -> Bool,
+                      stored: (String) -> String?) -> Check {
+        var check = Check()
+        for name in names {
+            if let ref = mapping[name] {
+                if inVault(ref) { check.ready.append(name) } else { check.broken.append((name, ref)) }
+            } else if let ref = stored(name) {
+                check.unmapped.append((name, ref))
+            } else {
+                check.missing.append(name)
+            }
+        }
+        return check
+    }
+
+    // MARK: Title
+
     /// The title `keynod import` gives a file by default: its folder and its name, e.g. "my-app .env".
     static func defaultTitle(for path: String) -> String {
         let name = (path as NSString).lastPathComponent

@@ -162,6 +162,50 @@ final class DotEnvTests: XCTestCase {
         XCTAssertNoThrow(try DotEnv.plan(try DotEnv.parse(text), limit: 3))
     }
 
+    // MARK: Settings
+
+    private func settings(_ text: String) throws -> [String] {
+        try DotEnv.parse(text).filter(DotEnv.looksLikeSetting).map(\.name)
+    }
+
+    func testSettingsAreToldFromSecrets() throws {
+        XCTAssertEqual(try settings("PORT=3000\nNODE_ENV=development\nDEBUG=true\nLOG_LEVEL=Info\nHOST=0.0.0.0\n"),
+                       ["PORT", "NODE_ENV", "DEBUG", "LOG_LEVEL", "HOST"])
+        XCTAssertEqual(try settings("NEXT_PUBLIC_APP_URL=https://acme.test\nVITE_TITLE='My app'\n"),
+                       ["NEXT_PUBLIC_APP_URL", "VITE_TITLE"], "these are in the browser's copy already")
+    }
+
+    func testWhenInDoubtItIsASecret() throws {
+        XCTAssertEqual(try settings("""
+            DATABASE_URL=postgres://localhost/acme
+            NEXT_PUBLIC_MAPS_KEY=true
+            ADMIN_PASSWORD=12345
+            LOGIN_PIN=1234
+            MYTOKENS=on
+            SESSION_SECRET=test
+            CLIENT_ID=123456
+            WORD=hello
+            """), [])
+    }
+
+    // MARK: Check
+
+    func testCheckSortsVariablesByWhatIsLeftToDo() {
+        let vault: Set<String> = ["acme .env/AUTH_SECRET", "OpenAI/Key", "acme .env/REDIS_URL"]
+        let check = DotEnv.check(["AUTH_SECRET", "OPENAI_API_KEY", "REDIS_URL", "OLD", "NEW"],
+                                 mapping: ["AUTH_SECRET": "acme .env/AUTH_SECRET", "OPENAI_API_KEY": "OpenAI/Key", "OLD": "Gone/Key"],
+                                 inVault: vault.contains, stored: { vault.contains("acme .env/\($0)") ? "acme .env/\($0)" : nil })
+        XCTAssertEqual(check.ready, ["AUTH_SECRET", "OPENAI_API_KEY"])
+        XCTAssertEqual(check.unmapped.map(\.name), ["REDIS_URL"])
+        XCTAssertEqual(check.unmapped.map(\.ref), ["acme .env/REDIS_URL"])
+        XCTAssertEqual(check.broken.map(\.name), ["OLD"])
+        XCTAssertEqual(check.missing, ["NEW"])
+        XCTAssertFalse(check.isComplete)
+
+        let done = DotEnv.check(["AUTH_SECRET"], mapping: ["AUTH_SECRET": "acme .env/AUTH_SECRET"], inVault: vault.contains, stored: { _ in nil })
+        XCTAssertTrue(done.isComplete)
+    }
+
     // MARK: Title
 
     func testDefaultTitleIsFolderAndFileName() {
