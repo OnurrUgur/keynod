@@ -18,6 +18,10 @@ enum CLI {
                                                  an existing one, refuses a duplicate title or Key ID).
                                                  A --concealed value is typed without echo (or read from
                                                  stdin), so it stays out of argv and shell history
+      keynod secret request --title "T" [--field "Label"] [--reason "why"]
+                                                 for agents: ask the user for a key that isn't in the
+                                                 Vault. They type it into a Keynod window on the Mac, or
+                                                 decline; prints only that it was stored
       keynod secret delete <id or full title>... permanently delete secrets and their values
                                                  (asks for approval every time; exact id or full title only)
       keynod import <file> [--title "T"] [--dry-run]
@@ -45,8 +49,9 @@ enum CLI {
                                                  that forward permission prompts and questions to iPhone
       keynod hook permission | stop | question   invoked by Claude Code with JSON on stdin
       keynod mcp                                 MCP server for Claude Code and other agents (stdin/stdout):
-                                                 lists secrets by name and runs commands through
-                                                 `keynod run`; never returns a value (docs/mcp.md)
+                                                 lists secrets by name, asks the user for a missing one
+                                                 and runs commands through `keynod run`; never returns
+                                                 a value (docs/mcp.md)
 
     ref is "<secret>/<field>", e.g. "App Store Connect/Private Key". The secret
     is matched by id or by title (case-insensitive, unique substring is enough).
@@ -127,6 +132,7 @@ enum CLI {
         if sub == "help" || sub == "--help" || sub == "-h" { print(usage); exit(0) }
         switch sub {
         case "add": secretAdd(Array(args.dropFirst()))
+        case "request": secretRequest(Array(args.dropFirst()))
         case "delete": secretDelete(Array(args.dropFirst()))
         default: fail("secret: unknown subcommand \"\(sub)\" (try `keynod secret --help`)")
         }
@@ -141,6 +147,46 @@ enum CLI {
         let reply = call(CLIRequest(op: "delete", cwd: cwd(), refs: args))
         print(reply.message ?? "deleted")
         exit(0)
+    }
+
+    /// An agent's way to a key that isn't in the Vault: the user types it into Keynod's window. This
+    /// process never sees it, and the app answers only how the request ended.
+    private static func secretRequest(_ args: [String]) -> Never {
+        var given: [String: String] = [:]
+        var i = 0
+        while i < args.count {
+            let a = args[i]
+            switch a {
+            case "--help", "-h": print(usage); exit(0)
+            case "--title", "--field", "--reason":
+                guard i + 1 < args.count else { fail("secret request: \(a) needs a value") }
+                given[a] = args[i + 1]
+                i += 1
+            default: fail("secret request: unexpected \"\(a)\" (it takes --title, --field and --reason, never a value)")
+            }
+            i += 1
+        }
+        do {
+            let request = try SecretRequest(title: given["--title"], field: given["--field"], reason: given["--reason"])
+            fputs("\(DevMode.commandName): asking for \"\(request.reference)\" in a Keynod window on this Mac\n", stderr)
+            let outcome = try send(request)
+            guard outcome == .stored else { fail(request.answer(outcome)) }
+            print(request.answer(outcome))
+            exit(0)
+        } catch {
+            fail("\(error)")
+        }
+    }
+
+    /// Waits for the user's answer. Cancelling hangs up, and the app closes the window.
+    fileprivate static func send(_ request: SecretRequest, cancel: MCPCancel? = nil) throws -> SecretRequest.Outcome {
+        let reply = try send(CLIRequest(op: "request", title: request.title,
+                                        fields: [CLIField(label: request.field, concealed: true)],
+                                        summary: request.reason), cancel: cancel)
+        guard let outcome = reply.outcome.flatMap(SecretRequest.Outcome.init(rawValue:)) else {
+            throw CLIError("Keynod gave no answer to the request")
+        }
+        return outcome
     }
 
     private static func secretAdd(_ args: [String]) -> Never {
@@ -996,9 +1042,13 @@ enum CLI {
 
     /// One request to the running app (started first if needed), answered or thrown with the
     /// message `call` prints. `keynod mcp` uses it as is: a failure there must not end the server.
-    private static func send(_ request: CLIRequest) throws -> CLIResponse {
+    /// `cancel` hangs up while the app is still working on the answer.
+    private static func send(_ request: CLIRequest, cancel: MCPCancel? = nil) throws -> CLIResponse {
         let fd = try connectLaunchingIfNeeded()
-        defer { close(fd) }
+        let connection = NSLock()
+        var isOpen = true
+        defer { connection.withLock { isOpen = false; close(fd) } }
+        cancel?.onCancel { connection.withLock { if isOpen { shutdown(fd, SHUT_RDWR) } } }
         let reply: CLIResponse
         do {
             reply = try CLIProtocol.exchange(fd, request)
@@ -1171,6 +1221,10 @@ extension CLI {
             }
         }
 
+        func request(_ request: SecretRequest, cancel: MCPCancel) throws -> SecretRequest.Outcome {
+            try CLI.send(request, cancel: cancel)
+        }
+
         func mapping(in directory: String?) throws -> MCPMapping? {
             let dir = try CLI.folder(directory)
             guard let path = CLI.findMap(nil, from: dir) else { return nil }
@@ -1187,8 +1241,7 @@ extension CLI {
             if let found = ApprovalText.executable(request.command[0], path: ProcessInfo.processInfo.environment["PATH"],
                                                    cwd: dir, isExecutable: CLI.isExecutableFile),
                CLI.realPath(found) == keynod {
-                throw MCPToolError("refused: this server doesn't run keynod itself. It has no way to read, add, delete "
-                    + "or import a secret or to allow a mapping; the user does those in their own terminal.")
+                throw MCPToolError(MCPServer.noKeynod)
             }
             // `keynod run` in a process of its own: the app reads its arguments and folder from the kernel,
             // so the approval shows exactly this command, and its output (a pipe) is masked.

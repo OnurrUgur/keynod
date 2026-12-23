@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- An agent can ask for a key that isn't in the Vault: `keynod secret request --title "Resend" --reason "…"`, or the MCP tool `request_secret`. Keynod opens its own window, where you type the key and confirm with Touch ID, or decline. The agent hears only `stored`, `declined` or `timed out`. ([#32](https://github.com/OnurrUgur/keynod/issues/32))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

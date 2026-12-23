@@ -1,4 +1,4 @@
-# `keynod secret add` / `keynod secret delete`
+# `keynod secret add` / `request` / `delete`
 
 ## Add
 
@@ -17,6 +17,24 @@ keynod secret add --title "Anthropic" --details "Production #ai" \
 - `--file "Label=path"`: stores a file (for example an App Store Connect `.p8`) as a concealed field.
 
 Every option except `--title` can be repeated. You can also add secrets in the app, or with **Save to Vault** on the [Key Catcher](../../README.md#key-catcher) card.
+
+## Request
+
+For agents: ask for a key that isn't in the Vault, so nobody has to paste one into a chat.
+
+```bash
+keynod secret request --title "Resend" --field "Key" --reason "send the welcome email"
+```
+
+Keynod opens a window on the Mac. It names the secret and field, who asks and from which folder, and the reason, marked as the asker's own words. You paste the key and confirm with Touch ID, or decline. The window never fills anything in, and it doesn't take the keyboard until you click it.
+
+- `--title "T"`: required. A title that exists already is refused, as with `add`, so a request can't replace a key.
+- `--field "Label"`: the field's name (default `Key`). Title and field together are at most 59 characters, so later approvals can name them in full.
+- `--reason "why"`: at most 200 characters.
+
+It prints `stored "Resend/Key"` and nothing else about the key. If you decline, or don't answer within 9 minutes, it exits with an error that says `declined` or `timed out`. Stopping the command closes the window. Give it that long when an agent's own command timeout is shorter.
+
+One request can be open at a time, and after three in a row that ended without a key Keynod opens none for a while. The iPhone isn't asked. A key that comes as a file (such as a `.p8`) goes in with `add --file` or in the app.
 
 ## Delete
 

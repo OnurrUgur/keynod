@@ -108,6 +108,7 @@ targets:
       - Keynod/DotEnv.swift
       - Keynod/OutputMask.swift
       - Keynod/MCPServer.swift
+      - Keynod/SecretRequest.swift
       - Keynod/DevMode.swift
     settings:
       base:

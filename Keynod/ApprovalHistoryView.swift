@@ -133,6 +133,7 @@ private struct ApprovalRow: View {
         case .import: "Import"
         case .delete: "Delete"
         case .allow: "Allow mapping"
+        case .request: "Key asked for"
         }
     }
 
@@ -142,7 +143,7 @@ private struct ApprovalRow: View {
         case .approved: return "Approved \(device)"
         case .denied: return record.device == .iPhone ? "Denied on iPhone" : "Denied"
         case .withdrawn: return "Withdrawn: the command stopped first"
-        case .expired: return "Expired on iPhone"
+        case .expired: return record.kind == .request ? "No answer in time" : "Expired on iPhone"
         case .failed: return "Not approved"
         }
     }
