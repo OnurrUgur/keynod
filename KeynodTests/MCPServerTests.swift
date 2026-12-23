@@ -271,7 +271,11 @@ final class MCPServerTests: XCTestCase {
         XCTAssertEqual(backend.mappingAsked.last, "/Users/dev/app/src")
 
         backend.mappingResult = MCPMapping(path: "/Users/dev/app/keynod.toml", entries: [], allowed: true)
-        XCTAssertTrue(call("mapping_status").text.contains("allowed: yes"))
+        XCTAssertTrue(call("mapping_status").text.contains("allowed: yes\n"))
+
+        backend.mappingResult = MCPMapping(path: "/Users/dev/app/.claude/worktrees/x/keynod.toml", entries: [], allowed: true,
+                                           allowedThrough: "~/app")
+        XCTAssertTrue(call("mapping_status").text.contains("allowed: yes, through ~/app"))
         XCTAssertTrue(call("mapping_status", ["directory": ""]).isError)
     }
 

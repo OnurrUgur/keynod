@@ -24,7 +24,7 @@ Commands name a field as `"<secret>/<field>"`, for example `"OpenAI/Key"` or `"A
 
 ## Approvals
 
-The approval (Touch ID on the Mac, or Face ID on a paired iPhone) names what will happen: the real program `run` executes and its arguments, the file `inject` writes, the fields released, the folder and the caller. A request whose fields or arguments don't fit the dialog in full is refused; split it, or put long arguments in a script.
+The approval (Touch ID on the Mac, or Face ID on a paired iPhone) names what will happen: the real program `run` executes and its arguments, the file `inject` writes, the fields released, the folder and the caller. A request whose fields or arguments don't fit the dialog in full is refused: put long arguments in a script, and map many keys in a [`keynod.toml`](allow.md), whose full list you look through once.
 
 The list of secrets (`vault.json`) carries a seal only the app can make. If it changes outside the app, `keynod` releases nothing until you've checked the list in the Vault and chosen **Keynod › Trust Current Vault…** (Touch ID).
 

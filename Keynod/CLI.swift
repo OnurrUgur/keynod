@@ -730,11 +730,13 @@ enum CLI {
         }
     }
 
-    /// Whether the user allowed exactly these contents of the mapping file (asks the app; no approval).
-    private static func isAllowed(_ map: LoadedMap) throws -> Bool {
+    /// Whether the user allowed exactly these contents of the mapping file, and through which main
+    /// checkout when it is in a git worktree (asks the app; no approval).
+    private static func allowance(of map: LoadedMap) throws -> (allowed: Bool, through: String?) {
         var request = CLIRequest(op: "mapping", cwd: cwd())
         request.caller = .current(mapping: map.path, mappingDigest: map.digest)
-        return try send(request).allowed == true
+        let reply = try send(request)
+        return (reply.allowed == true, reply.allowedThrough)
     }
 
     private static let mapUsage = "keynod allow|deny|mapping [path to keynod.toml or its folder]"
@@ -759,7 +761,8 @@ enum CLI {
         for entry in map.entries {
             print("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
-        var request = CLIRequest(op: "allow", cwd: cwd(), refs: map.entries.map(\.ref))
+        var request = CLIRequest(op: "allow", cwd: cwd(),
+                                 mapped: map.entries.map { CLIMapped(name: $0.name, ref: $0.ref, isFile: $0.isFile) })
         request.caller = .current(mapping: map.path, mappingDigest: map.digest)
         let reply = call(request)
         print(reply.message ?? "allowed \(shown)")
@@ -779,7 +782,8 @@ enum CLI {
             fail("deny: no \(ProjectMap.fileName) in this folder or its parents")
         }
         var request = CLIRequest(op: "deny", cwd: cwd())
-        request.caller = .current(mapping: path)
+        // The contents only tell whether a main checkout still covers them; a file that is gone or broken has none.
+        request.caller = .current(mapping: path, mappingDigest: (try? readMap(at: path, for: "deny"))?.digest)
         let reply = call(request)
         print(reply.message ?? "denied")
         exit(0)
@@ -793,10 +797,11 @@ enum CLI {
                 ?? "no \(ProjectMap.fileName) in this folder or its parents"))
         }
         let map = loadMap(at: path, for: "mapping")
-        let allowed: Bool
-        do { allowed = try isAllowed(map) } catch { fail("\(error)") }
+        let allowed: Bool, through: String?
+        do { (allowed, through) = try allowance(of: map) } catch { fail("\(error)") }
         let shown = ApprovalText.tilde(map.path, home: NSHomeDirectory())
-        print("\(shown): " + (allowed ? "allowed" : "not allowed (or changed since it was allowed); `keynod allow` trusts it"))
+        print("\(shown): " + (allowed ? "allowed" + (through.map { " through \($0) (this is a git worktree of it)" } ?? "")
+            : "not allowed (or changed since it was allowed); `keynod allow` trusts it"))
         for entry in map.entries {
             print("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
@@ -982,16 +987,18 @@ enum CLI {
         guard args.count == 1, ["permission", "stop", "question"].contains(args[0]) else {
             fail("usage: keynod hook permission|stop|question")
         }
-        if isatty(0) != 0 { fail("hook reads the JSON that Claude Code sends on stdin; it isn't meant to be run by hand") }
+        if isatty(0) != 0 { fail("hook reads the JSON that Claude Code (or Codex) sends on stdin; it isn't meant to be run by hand") }
         let stdin = FileHandle.standardInput.readDataToEndOfFile()
         if args[0] == "question" { questionHook(stdin) }
         let permission = args[0] == "permission"
         guard let ask = permission ? ClaudeHooks.permissionAsk(stdin: stdin) : ClaudeHooks.stopAsk(stdin: stdin) else { exit(0) }
+        let agent = ClaudeHooks.agent()
         if let dir = ask.cwd, dir.hasPrefix("/") { _ = FileManager.default.changeCurrentDirectoryPath(dir) }
         guard let reply = hookCall(CLIRequest(op: "ask", cwd: cwd(), kind: ask.kind, command: ask.command, summary: ask.summary,
                                               body: ask.body, options: ask.options, input: ask.input,
                                               images: ask.images.isEmpty ? nil : ask.images,
-                                              timeout: ClaudeHooks.askTimeout, requireRemote: true)) else { exit(0) }
+                                              timeout: ClaudeHooks.askTimeout, requireRemote: true,
+                                              agent: agent.rawValue)) else { exit(0) }
         let output = permission
             ? ClaudeHooks.permissionOutput(outcome: reply.outcome)
             : ClaudeHooks.stopOutput(outcome: reply.outcome, choice: reply.choice, text: reply.text)
@@ -1331,9 +1338,10 @@ extension CLI {
             let dir = try CLI.folder(directory)
             guard let path = CLI.findMap(nil, from: dir) else { return nil }
             let map = try CLI.readMap(at: path, for: "mapping_status")
+            let (allowed, through) = try CLI.allowance(of: map)
             return MCPMapping(path: map.path,
                               entries: map.entries.map { MCPMapping.Entry(name: $0.name, ref: $0.ref, isFile: $0.isFile) },
-                              allowed: try CLI.isAllowed(map))
+                              allowed: allowed, allowedThrough: through)
         }
 
         func run(_ request: MCPRunRequest, cancel: MCPCancel) throws -> MCPRunResult {
