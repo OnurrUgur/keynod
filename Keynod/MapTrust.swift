@@ -23,11 +23,19 @@ final class MapTrust {
         return MapGrants.isAllowed(grants, path: path, digest: digest)
     }
 
-    /// Allows these contents of the mapping file at `path`, replacing an older allowance for it.
-    func allow(path: String, digest: String) throws {
+    /// True when the user saw every one of `fields` in full when allowing these contents.
+    func covers(path: String, digest: String, fields: [MapGrants.Reviewed]) -> Bool {
         lock.lock(); defer { lock.unlock() }
         loadIfNeeded()
-        let updated = MapGrants.allowing(grants, path: path, digest: digest)
+        return MapGrants.covers(grants, path: path, digest: digest, fields: fields)
+    }
+
+    /// Allows these contents of the mapping file at `path`, replacing an older allowance for it.
+    /// `reviewed` holds the fields the user looked through, when the dialog couldn't name them all.
+    func allow(path: String, digest: String, reviewed: [MapGrants.Reviewed]?) throws {
+        lock.lock(); defer { lock.unlock() }
+        loadIfNeeded()
+        let updated = MapGrants.allowing(grants, path: path, digest: digest, reviewed: reviewed)
         try write(updated)
         grants = updated
     }

@@ -139,7 +139,7 @@ final class CLIServer {
         case "delete": return delete(req, caller: caller)
         case "read": return read(req, caller: caller, connection: connection)
         case "ask": return question(req, caller: caller, connection: connection)
-        case "allow": return allowMap(req, caller: caller)
+        case "allow": return allowMap(req, caller: caller, connection: connection)
         case "deny": return denyMap(caller: caller)
         case "mapping": return mappingStatus(caller: caller)
         default: return .failure("unknown operation \"\(req.op)\"")
@@ -459,20 +459,34 @@ final class CLIServer {
             var seen = Set<UUID>()
             let unique = concealed.filter { seen.insert($0.field.id).inserted }
             let release = unique.map { (id: $0.field.id, secret: $0.secret.title, label: $0.field.label) }
-            let names = unique.map { "\($0.secret.title)/\($0.field.label)" }
-            // Every field must show in full in the dialog; nothing may hide behind "+N more".
-            guard ApprovalText.fieldsFit(names) else {
-                return .failure("refused: the approval dialog can't name all \(names.count) fields in full; "
-                    + "split this into several commands with fewer fields each (or shorten long titles)")
+            let fields = unique.map { ApprovalText.FieldName(secret: $0.secret.title, label: $0.field.label) }
+            // Every field must show in full in the dialog; nothing may hide behind "+N more". One exception:
+            // keys of a mapping file whose whole list the user looked through when allowing exactly these contents.
+            let what: String
+            if ApprovalText.fieldsFit(fields) {
+                what = ApprovalText.fieldList(fields, budget: ApprovalText.fieldBudget)
+            } else if let mapping = caller.mapping {
+                guard MapTrust.shared.covers(path: mapping, digest: caller.mappingDigest ?? "", fields: concealed.map {
+                    MapGrants.Reviewed(ref: $0.ref, field: $0.field.id, secret: $0.secret.title, label: $0.field.label)
+                }) else {
+                    return .failure("refused: the approval dialog can't name all \(fields.count) fields in full, and you haven't "
+                        + "looked through them for this file, or a secret changed since. Run `keynod allow` in your own terminal: "
+                        + "it lists them in Keynod's window once, and one approval then covers a run.")
+                }
+                what = ApprovalText.reviewedFields(fields, mapping: ApprovalText.tilde(mapping, home: NSHomeDirectory()))
+            } else {
+                return .failure("refused: the approval dialog can't name all \(fields.count) fields in full; "
+                    + "split this into several commands with fewer fields each (or shorten long titles), "
+                    + "or map them in a \(ProjectMap.fileName) and run `keynod allow`")
             }
             // Arguments (or the inject destination) must show in full too; nothing may hide behind "…".
             guard ApprovalText.commandFits(command: asker.command, who: asker.who, cwd: asker.cwd,
-                                           verb: "read", fields: names) else {
+                                           verb: "read", what: what) else {
                 return .failure("refused: the command is too long to show in full in the approval dialog; "
                     + (purpose == "inject" ? "use a shorter destination path" : "shorten its arguments or put them in a script"))
             }
             let ask = Self.ask(kind: purpose,
-                               reason: Self.reason(asker, fields: names),
+                               reason: Self.reason(asker, verb: "read", what: what),
                                asker: asker, summary: Self.summary(of: concealed.map { (secret: $0.secret, field: $0.field) }), fields: release)
             // "get" always prompts fresh. run and inject skip the prompt only for the very same
             // command line, environment, program or destination, directory and anchor (see graceAnchor).
@@ -482,7 +496,7 @@ final class CLIServer {
                                                     caller.mapping.map { "map:" + $0 },
                                                     caller.mappingDigest.map { "map-digest:" + $0 }].compactMap { $0 },
                                             anchor: caller.graceAnchor)
-            let note = Self.note(kind, caller: caller, asker: asker, items: names)
+            let note = Self.note(kind, caller: caller, asker: asker, items: fields.map(\.full))
             do {
                 // A command stopped while its dialog is up (timeout, cancel, Ctrl-C) withdraws the request.
                 approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key, note: note,
@@ -524,7 +538,10 @@ final class CLIServer {
     /// `keynod allow`: trusts one mapping file, by real path and the digest of its bytes, after an
     /// approval naming the file and every reference in it. Always asks. Refused inside Claude Code:
     /// an agent could edit the mapping and then ask to allow its own change.
-    private func allowMap(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
+    ///
+    /// A file the dialog can't name in full is listed line by line in Keynod's own window first (or on the
+    /// iPhone's card in Remote Mode, when it fits there). What the user saw is kept with the allowance.
+    private func allowMap(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
         guard !caller.fromAgent, !caller.detached else {
             return .failure("refused: called from a Claude session, keynod mcp or a detached process "
@@ -534,34 +551,53 @@ final class CLIServer {
               let digest = caller.mappingDigest, ProjectMap.isDigest(digest) else {
             return .failure("refused: no project mapping file named")
         }
-        var seen = Set<String>()
-        let refs = (req.refs ?? []).filter { seen.insert($0).inserted }
-        guard !refs.isEmpty else { return .failure("the mapping names no secrets") }
-        guard refs.allSatisfy(ApprovalText.pathDisplaysFaithfully) else {
+        let entries = req.mapped ?? []
+        guard !entries.isEmpty else { return .failure("the mapping names no secrets") }
+        guard entries.allSatisfy({ ProjectMap.isValidName($0.name) && ApprovalText.pathDisplaysFaithfully($0.ref) }) else {
             return .failure("refused: a reference holds invisible or control characters")
         }
-        // Every reference shows in full, as every field must when `keynod run` releases them.
-        guard ApprovalText.fieldsFit(refs) else {
-            return .failure("refused: the approval dialog can't name all \(refs.count) references in full, and "
-                + "`keynod run` couldn't release them in one approval either; map fewer secrets")
-        }
+        let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
         let asker = Asker(caller: caller, purpose: "allow", target: path)
+        let all = secrets()
+        let review = MapReview(file: shown, who: asker.who, rows: entries.enumerated().map { index, entry in
+            let hit = try? CLIRef.resolve(entry.ref, in: all)
+            return MapReview.Row(id: index, name: entry.name, ref: entry.ref, isFile: entry.isFile, hit: hit.map {
+                MapReview.Hit(field: $0.field.id, secret: $0.secret.title, label: $0.field.label, concealed: $0.field.concealed)
+            })
+        })
+        let inWindow = review.needsWindow
+        let onPhone = review.fitsPhone(redact: KeyCatcher.redact)
+        var what = ApprovalText.fieldList(review.refs.map(ApprovalText.FieldName.init(reference:)), budget: ApprovalText.fieldBudget)
+        if inWindow {
+            // The window names fields as vault.json does, so the list must be the user's own.
+            guard vaultTrusted() else { return .failure(Self.untrustedMessage) }
+            guard onPhone || !PhoneLink.shared.isRemote else {
+                return .failure("refused: this file maps more than the iPhone's card can show in full. Turn Remote Mode off "
+                    + "and run `keynod allow` at your Mac, where Keynod's window lists everything.")
+            }
+            what = "the \(review.rows.count) variables listed in Keynod's window"
+        }
         guard ApprovalText.commandFits(command: asker.command, who: asker.who, cwd: asker.cwd, verb: Self.allowVerb,
-                                       fields: refs) else {
+                                       what: what) else {
             return .failure("refused: the mapping file's path is too long to show in full in the approval dialog")
         }
-        let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
-        let ask = Self.ask(kind: "allow", reason: Self.reason(asker, verb: Self.allowVerb, fields: refs),
-                           asker: asker, summary: "let \(shown) request " + refs.joined(separator: ", "))
+        var ask = Self.ask(kind: "allow", reason: Self.reason(asker, verb: Self.allowVerb, what: what),
+                           asker: asker, summary: inWindow ? review.summary : "let \(shown) request " + what)
+        if inWindow {
+            ask.review = review
+            ask.macOnly = !onPhone
+        }
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil, note: Self.note(.allow, caller: caller, asker: asker, items: refs))
+            approval = try approvals.authorize(ask, graceKey: nil,
+                                               note: Self.note(.allow, caller: caller, asker: asker, items: review.refs),
+                                               abandoned: { CLIProtocol.peerClosed(connection) })
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
         defer { approval.invalidate() }
         do {
-            try MapTrust.shared.allow(path: path, digest: digest)
+            try MapTrust.shared.allow(path: path, digest: digest, reviewed: inWindow ? review.reviewed : nil)
         } catch {
             return .failure("could not keep the allowance: \(error)")
         }
@@ -650,8 +686,12 @@ final class CLIServer {
         }
     }
 
-    private static func reason(_ asker: Asker, verb: String = "read", fields: [String]) -> String {
+    private static func reason(_ asker: Asker, verb: String, fields: [String]) -> String {
         ApprovalText.reason(command: asker.command, who: asker.who, cwd: asker.cwd, verb: verb, fields: fields)
+    }
+
+    private static func reason(_ asker: Asker, verb: String, what: String) -> String {
+        ApprovalText.reason(command: asker.command, who: asker.who, cwd: asker.cwd, verb: verb, what: what)
     }
 
     /// What Recent Approvals will list for this request: names, the folder and the caller as the
@@ -737,18 +777,19 @@ final class CLIApprovals {
         let ctx = LAContext()
         var phone: PhoneAsk?
         var phoneTried = false, macStarted = false
-        let dialogGone = Once { VaultSession.setCLIAuthenticating(false) }
-        defer { dialogGone.run() }
+        let dialog = DialogFlag()
+        defer { dialog.end() }
+        var reviewWindow: MapReviewWindow?
+        defer { reviewWindow?.close() }
 
         func askPhone() {
             phoneTried = true
             phone = link.ask(ask, race: race)
         }
-        func startTouchID() {
-            macStarted = true
-            VaultSession.setCLIAuthenticating(true)
-            ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: Self.dialogText(ask.reason, phone: phone != nil)) { ok, error in
-                dialogGone.run()
+        func touchID(phone: Bool) {
+            dialog.begin()
+            ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: Self.dialogText(ask.reason, phone: phone)) { ok, error in
+                dialog.end()
                 if ok {
                     race.approve(.mac(ctx), by: .mac)
                 } else {
@@ -762,8 +803,22 @@ final class CLIApprovals {
             }
         }
 
-        if link.isRemote { askPhone() }
-        if phone == nil { startTouchID() }
+        func startMac() {
+            macStarted = true
+            let phoneAsked = phone != nil
+            guard let review = ask.review else { return touchID(phone: phoneAsked) }
+            // Everything is listed in Keynod's own window first; Touch ID then confirms it.
+            reviewWindow = MapReviewWindow(review) { allowed in
+                // A no may also follow "Allow…", while Touch ID asks: it ends the request and with it that dialog.
+                guard !race.isDecided else { return }
+                if allowed { touchID(phone: phoneAsked) } else { race.deny(LAError(.userCancel), by: .mac) }
+            }
+        }
+
+        func remoteNow() -> Bool { link.isRemote && !ask.macOnly }
+
+        if remoteNow() { askPhone() }
+        if phone == nil { startMac() }
 
         var outcome: ApprovalRace<CLIApproval>.Outcome
         while true {
@@ -772,11 +827,11 @@ final class CLIApprovals {
                 race.deny(WithdrawnError(), by: .mac)
                 continue
             }
-            let remote = link.isRemote
+            let remote = remoteNow()
             if remote, !phoneTried { askPhone() }
-            if !remote, !macStarted { startTouchID() }
+            if !remote, !macStarted { startMac() }
             if !macStarted, let reason = race.reason(.phone) {
-                if (reason as? LinkError) == .expired { race.stepAside(.mac, because: reason) } else { startTouchID() }
+                if (reason as? LinkError) == .expired { race.stepAside(.mac, because: reason) } else { startMac() }
             }
             if phone == nil, macStarted, let reason = race.reason(.mac) {
                 race.stepAside(.phone, because: reason)
@@ -811,18 +866,26 @@ final class CLIApprovals {
         var description: String { "withdrawn: the command stopped before it was approved" }
     }
 
-    private final class Once {
+    /// Keeps the menu bar popover open while this request's Touch ID dialog is up. A request that never
+    /// showed one (answered on the iPhone, or in the review window) ends without touching the count.
+    private final class DialogFlag {
         private let lock = NSLock()
-        private var action: (() -> Void)?
+        private var up = false
+        private var over = false
 
-        init(_ action: @escaping () -> Void) { self.action = action }
+        func begin() {
+            lock.lock(); defer { lock.unlock() }
+            guard !up, !over else { return }
+            up = true
+            VaultSession.setCLIAuthenticating(true)
+        }
 
-        func run() {
-            lock.lock()
-            let action = self.action
-            self.action = nil
-            lock.unlock()
-            action?()
+        func end() {
+            lock.lock(); defer { lock.unlock() }
+            over = true
+            guard up else { return }
+            up = false
+            VaultSession.setCLIAuthenticating(false)
         }
     }
 
