@@ -298,6 +298,71 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertEqual(ApprovalText.fieldList(names, budget: ApprovalText.fieldBudget), names.joined(separator: ", "))
     }
 
+    // MARK: Fields of one secret
+
+    private func names(_ secret: String, _ labels: String...) -> [ApprovalText.FieldName] {
+        labels.map { ApprovalText.FieldName(secret: secret, label: $0) }
+    }
+
+    func testTheTitleOfASecretIsSaidOnce() {
+        let imported = names("ai-chatbot .env", "AUTH_SECRET", "POSTGRES_URL", "REDIS_URL")
+        XCTAssertEqual(ApprovalText.fieldText(imported), "ai-chatbot .env: AUTH_SECRET, POSTGRES_URL, REDIS_URL")
+        XCTAssertEqual(ApprovalText.fieldText(names("OpenAI", "Key") + names("Stripe", "Live Key")), "OpenAI/Key, Stripe/Live Key",
+                       "fields on their own read as before")
+        // Fields of one secret come together, and a group is set apart from the next name.
+        let mixed = names("App Store Connect", "Private Key") + names("OpenAI", "Key") + names("App Store Connect", "Issuer ID")
+        XCTAssertEqual(ApprovalText.fieldText(mixed), "App Store Connect: Private Key, Issuer ID; OpenAI/Key")
+    }
+
+    func testTheGroupedFormIsWhatCounts() {
+        // vercel's saas-starter: 139 characters with the title repeated, 86 without.
+        let starter = names("saas-starter .env", "POSTGRES_URL", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "AUTH_SECRET")
+        XCTAssertEqual(ApprovalText.fieldText(starter).count, 86)
+        XCTAssertTrue(ApprovalText.fieldsFit(starter))
+        XCTAssertEqual(ApprovalText.fieldList(starter, budget: ApprovalText.fieldBudget), ApprovalText.fieldText(starter))
+
+        let chatbot = names("ai-chatbot .env", "AUTH_SECRET", "AI_GATEWAY_API_KEY", "BLOB_READ_WRITE_TOKEN", "POSTGRES_URL", "REDIS_URL")
+        XCTAssertFalse(ApprovalText.fieldsFit(chatbot))
+        XCTAssertFalse(ApprovalText.fieldsFit(names(String(repeating: "t", count: 61), "A", "B")), "a shortened title")
+        XCTAssertFalse(ApprovalText.fieldsFit(names(String(repeating: "t", count: 58), "Key")), "title and field together are one name")
+    }
+
+    func testACutListCountsWhatItLeavesOut() {
+        let fields = (1...15).map { ApprovalText.FieldName(secret: "acme .env", label: "SOME_KEY_\($0)") }
+        let list = ApprovalText.fieldList(fields, budget: 60)
+        XCTAssertEqual(list, "acme .env: SOME_KEY_1, SOME_KEY_2, SOME_KEY_3 +12 more")
+        let one = ApprovalText.fieldList(names(String(repeating: "t", count: 59), "A", "B"), budget: 30)
+        XCTAssertLessThanOrEqual(one.count, 30)
+        XCTAssertTrue(one.hasSuffix(" +1 more"), one)
+    }
+
+    func testAReviewedMappingIsNamedByItsFileAndCount() {
+        let fields = (1...15).map { ApprovalText.FieldName(secret: "acme .env", label: "SOME_KEY_\($0)") }
+        let what = ApprovalText.reviewedFields(fields, mapping: "~/Projects/acme/keynod.toml")
+        XCTAssertEqual(what, "15 keys you allowed in ~/Projects/acme/keynod.toml: acme .env/SOME_KEY_1 +14 more")
+        XCTAssertEqual(ApprovalText.reviewedFields(fields, mapping: "~/acme/keynod.toml"),
+                       "15 keys you allowed in ~/acme/keynod.toml: acme .env: SOME_KEY_1, SOME_KEY_2 +13 more")
+        XCTAssertLessThanOrEqual(what.count, ApprovalText.fieldBudget)
+
+        // An everyday command still fits next to it, and the dialog is never cut by the system.
+        let npm = ApprovalText.command(purpose: "run", argv: ["keynod", "run", "--", "npm", "run", "dev"], home: home,
+                                       exec: "/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js")
+        XCTAssertTrue(ApprovalText.commandFits(command: npm, who: "claude \u{2190} zsh", cwd: "~/Projects/acme", verb: "read", what: what))
+        let deep = ApprovalText.reviewedFields(fields, mapping: "~/" + String(repeating: "folder/", count: 20) + "keynod.toml")
+        let reason = ApprovalText.reason(command: npm, who: "claude \u{2190} zsh", cwd: "~/" + String(repeating: "folder/", count: 20),
+                                         verb: "read", what: deep)
+        XCTAssertLessThanOrEqual(reason.count, ApprovalText.reasonLimit)
+        XCTAssertTrue(reason.hasSuffix(" more"), reason)
+        XCTAssertTrue(reason.contains("/npm-cli.js run dev\" from "), reason)
+    }
+
+    func testAReferenceIsSplitAtItsLastSlash() {
+        let name = ApprovalText.FieldName(reference: "App Store / Connect/Private Key")
+        XCTAssertEqual(name.secret, "App Store / Connect")
+        XCTAssertEqual(name.label, "Private Key")
+        XCTAssertEqual(name.full, "App Store / Connect/Private Key")
+    }
+
     func testInjectShowsTheReportedDestination() {
         let argv = ["keynod", "inject", "Stripe/Key", "--to", "../app/.env.local"]
         XCTAssertEqual(commandLine(purpose: "inject", argv: argv, home: home, target: "/Users/dev/src/app/.env.local"),

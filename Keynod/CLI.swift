@@ -605,7 +605,8 @@ enum CLI {
         for entry in map.entries {
             print("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
-        var request = CLIRequest(op: "allow", cwd: cwd(), refs: map.entries.map(\.ref))
+        var request = CLIRequest(op: "allow", cwd: cwd(),
+                                 mapped: map.entries.map { CLIMapped(name: $0.name, ref: $0.ref, isFile: $0.isFile) })
         request.caller = .current(mapping: map.path, mappingDigest: map.digest)
         let reply = call(request)
         print(reply.message ?? "allowed \(shown)")
@@ -830,16 +831,18 @@ enum CLI {
         guard args.count == 1, ["permission", "stop", "question"].contains(args[0]) else {
             fail("usage: keynod hook permission|stop|question")
         }
-        if isatty(0) != 0 { fail("hook reads the JSON that Claude Code sends on stdin; it isn't meant to be run by hand") }
+        if isatty(0) != 0 { fail("hook reads the JSON that Claude Code (or Codex) sends on stdin; it isn't meant to be run by hand") }
         let stdin = FileHandle.standardInput.readDataToEndOfFile()
         if args[0] == "question" { questionHook(stdin) }
         let permission = args[0] == "permission"
         guard let ask = permission ? ClaudeHooks.permissionAsk(stdin: stdin) : ClaudeHooks.stopAsk(stdin: stdin) else { exit(0) }
+        let agent = ClaudeHooks.agent()
         if let dir = ask.cwd, dir.hasPrefix("/") { _ = FileManager.default.changeCurrentDirectoryPath(dir) }
         guard let reply = hookCall(CLIRequest(op: "ask", cwd: cwd(), kind: ask.kind, command: ask.command, summary: ask.summary,
                                               body: ask.body, options: ask.options, input: ask.input,
                                               images: ask.images.isEmpty ? nil : ask.images,
-                                              timeout: ClaudeHooks.askTimeout, requireRemote: true)) else { exit(0) }
+                                              timeout: ClaudeHooks.askTimeout, requireRemote: true,
+                                              agent: agent.rawValue)) else { exit(0) }
         let output = permission
             ? ClaudeHooks.permissionOutput(outcome: reply.outcome)
             : ClaudeHooks.stopOutput(outcome: reply.outcome, choice: reply.choice, text: reply.text)

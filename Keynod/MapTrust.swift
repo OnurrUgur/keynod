@@ -29,11 +29,18 @@ final class MapTrust {
         return grants
     }
 
+    /// The mapping file (this one, or its main checkout's) for which the user saw every one of `fields`
+    /// in full when allowing these contents. Nil when there is none.
+    func covering(path: String, digest: String, fields: [MapGrants.Reviewed]) -> String? {
+        MapGrants.covering(current(), path: path, digest: digest, fields: fields, mainCheckout: { GitWorktree.main(of: $0) })
+    }
+
     /// Allows these contents of the mapping file at `path`, replacing an older allowance for it.
-    func allow(path: String, digest: String) throws {
+    /// `reviewed` holds the fields the user looked through, when the dialog couldn't name them all.
+    func allow(path: String, digest: String, reviewed: [MapGrants.Reviewed]?) throws {
         lock.lock(); defer { lock.unlock() }
         loadIfNeeded()
-        let updated = MapGrants.allowing(grants, path: path, digest: digest)
+        let updated = MapGrants.allowing(grants, path: path, digest: digest, reviewed: reviewed)
         try write(updated)
         grants = updated
     }

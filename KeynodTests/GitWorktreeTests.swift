@@ -41,6 +41,22 @@ final class GitWorktreeTests: XCTestCase {
         XCTAssertEqual(allowance(main + "/keynod.toml"), .itself)
     }
 
+    /// A mapping too long for the dialog, looked through in the main checkout, runs in its worktrees too.
+    func testAWorktreeUsesItsMainCheckoutsReview() {
+        let field = MapGrants.Reviewed(ref: "acme/Key", field: UUID(), secret: "acme", label: "Key")
+        let other = MapGrants.Reviewed(ref: "acme/Other", field: UUID(), secret: "acme", label: "Other")
+        let allowed = main + "/keynod.toml"
+        func covering(_ path: String, _ fields: [MapGrants.Reviewed], reviewed: [MapGrants.Reviewed]?) -> String? {
+            MapGrants.covering([MapGrants.Grant(path: allowed, digest: digest, reviewed: reviewed)], path: path, digest: digest,
+                               fields: fields, mainCheckout: { GitWorktree.main(of: $0) })
+        }
+        XCTAssertEqual(covering(worktree + "/keynod.toml", [field], reviewed: [field]), allowed)
+        XCTAssertEqual(covering(allowed, [field], reviewed: [field]), allowed)
+        XCTAssertNil(covering(worktree + "/keynod.toml", [field, other], reviewed: [field]))
+        XCTAssertNil(covering(worktree + "/keynod.toml", [field], reviewed: nil))
+        XCTAssertNil(covering(dir + "/elsewhere/keynod.toml", [field], reviewed: [field]))
+    }
+
     func testRelativePathsWork() throws {
         try write(worktree + "/.git", "gitdir: ../../../.git/worktrees/fix\n")
         try write(admin + "/gitdir", "../../../.claude/worktrees/fix/.git\n")

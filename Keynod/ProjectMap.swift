@@ -178,6 +178,17 @@ enum MapGrants {
     struct Grant: Codable, Equatable {
         var path: String
         var digest: String
+        /// The fields the user looked through in full when allowing the file (see `MapReview`); nil when
+        /// the dialog itself named every reference, as a run then does again.
+        var reviewed: [Reviewed]? = nil
+    }
+
+    /// A reference in the file and the field it named when the user looked through the list.
+    struct Reviewed: Codable, Hashable {
+        var ref: String
+        var field: UUID
+        var secret: String
+        var label: String
     }
 
     private struct File: Codable {
@@ -231,9 +242,28 @@ enum MapGrants {
         return .mainCheckout(main.folder)
     }
 
+    /// True when these contents of the file are allowed and the user saw every one of `fields` in full
+    /// when allowing them: the same reference, naming the same field under the same title and label.
+    /// A secret added, renamed or replaced since then isn't covered.
+    static func covers(_ grants: [Grant], path: String, digest: String, fields: [Reviewed]) -> Bool {
+        guard let grant = grants.first(where: { $0.path == path && $0.digest == digest }),
+              let reviewed = grant.reviewed else { return false }
+        return Set(fields).isSubset(of: reviewed)
+    }
+
+    /// The file whose review covers `fields` for the mapping at `path`: itself, or the same file in the
+    /// main checkout of the git worktree it is in (as in `allowance`). Nil when none does.
+    static func covering(_ grants: [Grant], path: String, digest: String, fields: [Reviewed],
+                         mainCheckout: (String) -> GitWorktree.Main?) -> String? {
+        if covers(grants, path: path, digest: digest, fields: fields) { return path }
+        guard grants.contains(where: { $0.digest == digest }), let main = mainCheckout(path),
+              covers(grants, path: main.path, digest: digest, fields: fields) else { return nil }
+        return main.path
+    }
+
     /// One grant per path: allowing new contents replaces the old allowance.
-    static func allowing(_ grants: [Grant], path: String, digest: String) -> [Grant] {
-        grants.filter { $0.path != path } + [Grant(path: path, digest: digest)]
+    static func allowing(_ grants: [Grant], path: String, digest: String, reviewed: [Reviewed]? = nil) -> [Grant] {
+        grants.filter { $0.path != path } + [Grant(path: path, digest: digest, reviewed: reviewed)]
     }
 
     static func removing(_ grants: [Grant], path: String) -> [Grant] {

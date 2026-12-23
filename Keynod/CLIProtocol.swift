@@ -15,8 +15,10 @@ struct CLIRequest: Codable {
     /// (`keynod import`; the app then names the file from the caller's arguments).
     var purpose: String?
     /// For "read": `<secret>/<field label>` references. For "delete": the secrets to delete,
-    /// each by its id or its full title. For "allow": the references the mapping file names.
+    /// each by its id or its full title.
     var refs: [String]?
+    /// For "allow": the mapping file's entries, in order.
+    var mapped: [CLIMapped]?
     /// For "create": the new secret's title, description and fields.
     var title: String?
     var details: String?
@@ -38,6 +40,8 @@ struct CLIRequest: Codable {
     var timeout: Double?
     /// For "ask": only ask while remote mode is on; otherwise answer "skipped" at once.
     var requireRemote: Bool?
+    /// For "ask": the agent whose hook asks (`ClaudeHooks.Agent`), as the hook says; nil for the rest.
+    var agent: String?
     /// Filled in by the command itself (see `CLICaller`). Only ever sent sealed.
     var caller: CLICaller?
 }
@@ -70,6 +74,13 @@ struct CLICaller: Codable {
                   exec: exec, execFound: execFound, programIdentity: programIdentity, target: target,
                   mapping: mapping, mappingDigest: mappingDigest)
     }
+}
+
+/// One line of a mapping file (`ProjectMap.Entry`).
+struct CLIMapped: Codable {
+    var name: String
+    var ref: String
+    var isFile: Bool
 }
 
 struct CLIField: Codable {

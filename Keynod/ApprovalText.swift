@@ -325,6 +325,90 @@ enum ApprovalText {
     /// A field name longer than this is shortened in the middle.
     static let fieldNameLimit = 60
 
+    /// A field as an approval names it: the title of its secret and its label.
+    struct FieldName: Hashable {
+        let secret: String
+        let label: String
+
+        init(secret: String, label: String) {
+            self.secret = secret
+            self.label = label
+        }
+
+        /// A `<secret>/<field>` reference as a mapping file writes it, split at its last slash.
+        init(reference: String) {
+            guard let slash = reference.lastIndex(of: "/") else {
+                secret = ""
+                label = reference
+                return
+            }
+            secret = String(reference[..<slash])
+            label = String(reference[reference.index(after: slash)...])
+        }
+
+        /// "OpenAI/Key".
+        var full: String { secret.isEmpty ? label : secret + "/" + label }
+    }
+
+    /// `fields` with those of one secret next to each other, in the order the secrets first appear.
+    private static func grouped(_ fields: [FieldName]) -> [(secret: String, labels: [String])] {
+        var order: [String] = []
+        var labels: [String: [String]] = [:]
+        for field in fields {
+            if labels[field.secret] == nil { order.append(field.secret) }
+            labels[field.secret, default: []].append(field.label)
+        }
+        return order.map { ($0, labels[$0] ?? []) }
+    }
+
+    /// The fields as an approval names them. Several fields of one secret say its title once
+    /// ("my-app .env: AUTH_SECRET, POSTGRES_URL"); a field on its own stays "OpenAI/Key". Groups are
+    /// set apart by "; ", so a label can't be read as belonging to the next secret.
+    static func fieldText(_ fields: [FieldName]) -> String {
+        let groups = grouped(fields)
+        func short(_ text: String) -> String { elideMiddle(flatten(text), fieldNameLimit) }
+        let parts = groups.map { group in
+            group.labels.count == 1
+                ? short(FieldName(secret: group.secret, label: group.labels[0]).full)
+                : short(group.secret) + ": " + group.labels.map(short).joined(separator: ", ")
+        }
+        return parts.joined(separator: groups.contains { $0.labels.count > 1 } ? "; " : ", ")
+    }
+
+    /// True when every field shows in full in the dialog (no name shortened, no "+N more").
+    static func fieldsFit(_ fields: [FieldName]) -> Bool {
+        let whole = grouped(fields).allSatisfy { group in
+            guard group.labels.count > 1 else {
+                return flatten(FieldName(secret: group.secret, label: group.labels[0]).full).count <= fieldNameLimit
+            }
+            return ([group.secret] + group.labels).allSatisfy { flatten($0).count <= fieldNameLimit }
+        }
+        return whole && fieldText(fields).count <= fieldBudget
+    }
+
+    /// The fields as `fieldText` names them, as many as fit in `budget`, then "+N more".
+    static func fieldList(_ fields: [FieldName], budget: Int) -> String {
+        let ordered = grouped(fields).flatMap { group in group.labels.map { FieldName(secret: group.secret, label: $0) } }
+        func more(_ shown: Int) -> String { shown < ordered.count ? " +\(ordered.count - shown) more" : "" }
+        var best: String?
+        for count in ordered.indices.map({ $0 + 1 }) {
+            let text = fieldText(Array(ordered.prefix(count)))
+            if text.count > budget { break }
+            if text.count + more(count).count <= budget { best = text + more(count) }
+        }
+        if let best { return best }
+        guard let first = ordered.first else { return "" }
+        return elideEnd(fieldText([first]), max(budget - more(1).count, 8)) + more(1)
+    }
+
+    /// What a `keynod run` through a mapping file names when its keys don't all fit: how many there
+    /// are, the file, then as many names as fit. Only for a file whose whole list the user looked
+    /// through when allowing it (see `MapGrants.covers`).
+    static func reviewedFields(_ fields: [FieldName], mapping: String) -> String {
+        let lead = "\(fields.count) keys you allowed in \(elideStart(flatten(mapping), 40)): "
+        return lead + fieldList(fields, budget: max(fieldBudget - lead.count, 20))
+    }
+
     /// True when every name shows in full in the dialog (none shortened, no "+N more").
     /// Requests that don't fit are refused rather than shown in part.
     static func fieldsFit(_ fields: [String]) -> Bool {
@@ -356,15 +440,19 @@ enum ApprovalText {
     /// True when `command` fits both the Touch ID dialog and the iPhone card
     /// without shortening its arguments, program file name, or `inject` path.
     /// (Only the middle of a `run` program's folder may be shortened.)
-    static func commandFits(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
+    static func commandFits(command: CommandText, who: String, cwd: String, verb: String, what: String,
                             limit: Int = reasonLimit) -> Bool {
-        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, fields: fields, limit: limit)
+        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, what: what, limit: limit)
         return command.fitsInFull(within: min(layout.room, phoneCommandLimit))
     }
 
-    private static func reasonLayout(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
-                                     limit: Int) -> (what: String, who: String, cwd: String, room: Int) {
-        let what = fieldList(fields, budget: fieldBudget)
+    static func commandFits(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
+                            limit: Int = reasonLimit) -> Bool {
+        commandFits(command: command, who: who, cwd: cwd, verb: verb, what: fieldList(fields, budget: fieldBudget), limit: limit)
+    }
+
+    private static func reasonLayout(command: CommandText, who: String, cwd: String, verb: String, what: String,
+                                     limit: Int) -> (who: String, cwd: String, room: Int) {
         let who = flatten(who), cwd = flatten(cwd)
         func overhead(_ whoBudget: Int, _ cwdBudget: Int) -> Int {
             let w = elideMiddle(who, whoBudget), c = elideStart(cwd, cwdBudget)
@@ -376,7 +464,7 @@ enum ApprovalText {
             if cwdBudget > 16 { cwdBudget -= 4 } else { whoBudget -= 4 }
         }
         let room = max(limit - overhead(whoBudget, cwdBudget), 24)
-        return (what, elideMiddle(who, whoBudget), elideStart(cwd, cwdBudget), room)
+        return (elideMiddle(who, whoBudget), elideStart(cwd, cwdBudget), room)
     }
 
     /// The Touch ID dialog text, at most `limit` characters. Field names get up
@@ -391,9 +479,15 @@ enum ApprovalText {
 
     static func reason(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
                        limit: Int = reasonLimit) -> String {
-        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, fields: fields, limit: limit)
+        reason(command: command, who: who, cwd: cwd, verb: verb, what: fieldList(fields, budget: fieldBudget), limit: limit)
+    }
+
+    /// The same, with what the approval covers already worded (`fieldList`, `reviewedFields`).
+    static func reason(command: CommandText, who: String, cwd: String, verb: String, what: String,
+                       limit: Int = reasonLimit) -> String {
+        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, what: what, limit: limit)
         let rendered = command.render(layout.room)
-        let full = "allow \"\(rendered)\" from \(layout.who)\(layout.cwd.isEmpty ? "" : " in " + layout.cwd) to \(verb): \(layout.what)"
+        let full = "allow \"\(rendered)\" from \(layout.who)\(layout.cwd.isEmpty ? "" : " in " + layout.cwd) to \(verb): \(what)"
         return full.count > limit ? elideEnd(full, limit) : full
     }
 
