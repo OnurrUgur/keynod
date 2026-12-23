@@ -217,9 +217,20 @@ final class CLIServer {
 
         let labels = items.map(\.label).joined(separator: ", ")
         let what = "(\(labels.isEmpty ? "no fields" : labels))"
+        // `keynod import --plain`: which variables will be readable without an approval comes first, in full.
+        let readable = importing ? items.filter { !$0.concealed }.map(\.label) : []
+        var named = ["\(title) \(what)"], summary = "new secret \"\(title)\" \(what)"
+        if !readable.isEmpty {
+            guard let names = ApprovalText.importNames(title: title, count: items.count, readable: readable) else {
+                return .failure("refused: the approval can't name all \(readable.count) --plain variables in full; "
+                    + "name fewer, and the rest are stored concealed")
+            }
+            named = names
+            summary = names.joined(separator: ", ") + "; " + summary
+        }
         let asker = Asker(caller: caller, purpose: importing ? "import" : "secret add", target: source)
-        let ask = Self.ask(kind: "create", reason: Self.reason(asker, verb: "create", fields: ["\(title) \(what)"]),
-                           asker: asker, summary: "new secret \"\(title)\" \(what)")
+        let ask = Self.ask(kind: "create", reason: Self.reason(asker, verb: "create", fields: named),
+                           asker: asker, summary: summary)
         let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: ["\(title) \(what)"])
         let approval: CLIApproval
         do {
