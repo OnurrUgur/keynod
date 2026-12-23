@@ -162,6 +162,28 @@ enum ProjectMap {
         return String(value)
     }
 
+    // MARK: Writing one
+
+    /// `NAME = "<ref>"`, as `parse` reads it back.
+    static func line(name: String, ref: String) -> String {
+        let escaped = ref.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "\(name) = \"\(escaped)\""
+    }
+
+    /// A new mapping file with `entries` under `[env]`, for `keynod import --map`. Nil when it wouldn't
+    /// read back as exactly those entries (a title with invisible characters, or one that starts with "/").
+    static func render(_ entries: [(name: String, ref: String)]) -> String? {
+        let text = """
+            # Which Keynod secret goes into which variable. No values: safe to commit.
+            # Trust it with `keynod allow`, then use it with `keynod run -- <command>`.
+            [env]
+
+            """ + entries.map { line(name: $0.name, ref: $0.ref) + "\n" }.joined()
+        guard let read = try? parse(text), read.map(\.name) == entries.map(\.name), read.map(\.ref) == entries.map(\.ref),
+              Data(text.utf8).count <= maxSize else { return nil }
+        return text
+    }
+
     /// Only spaces and an optional `#` comment may follow.
     private static func expectEnd(_ rest: Substring, line: Int) throws {
         let tail = rest.trimmingCharacters(in: .whitespaces)
@@ -225,6 +247,23 @@ enum MapGrants {
         grants.contains { $0.path == path && $0.digest == digest }
     }
 
+    enum Allowance: Equatable {
+        case itself
+        /// The same contents are allowed at the same place in this folder, the main checkout of the
+        /// git worktree the file is in.
+        case mainCheckout(String)
+    }
+
+    /// `mainCheckout` finds a worktree's main checkout (`GitWorktree.main`). It is asked only when
+    /// these exact contents were allowed somewhere, so other files are never looked at.
+    static func allowance(_ grants: [Grant], path: String, digest: String,
+                          mainCheckout: (String) -> GitWorktree.Main?) -> Allowance? {
+        if isAllowed(grants, path: path, digest: digest) { return .itself }
+        guard grants.contains(where: { $0.digest == digest }), let main = mainCheckout(path),
+              isAllowed(grants, path: main.path, digest: digest) else { return nil }
+        return .mainCheckout(main.folder)
+    }
+
     /// True when these contents of the file are allowed and the user saw every one of `fields` in full
     /// when allowing them: the same reference, naming the same field under the same title and label.
     /// A secret added, renamed or replaced since then isn't covered.
@@ -232,6 +271,16 @@ enum MapGrants {
         guard let grant = grants.first(where: { $0.path == path && $0.digest == digest }),
               let reviewed = grant.reviewed else { return false }
         return Set(fields).isSubset(of: reviewed)
+    }
+
+    /// The file whose review covers `fields` for the mapping at `path`: itself, or the same file in the
+    /// main checkout of the git worktree it is in (as in `allowance`). Nil when none does.
+    static func covering(_ grants: [Grant], path: String, digest: String, fields: [Reviewed],
+                         mainCheckout: (String) -> GitWorktree.Main?) -> String? {
+        if covers(grants, path: path, digest: digest, fields: fields) { return path }
+        guard grants.contains(where: { $0.digest == digest }), let main = mainCheckout(path),
+              covers(grants, path: main.path, digest: digest, fields: fields) else { return nil }
+        return main.path
     }
 
     /// One grant per path: allowing new contents replaces the old allowance.

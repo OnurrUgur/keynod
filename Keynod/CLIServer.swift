@@ -217,14 +217,22 @@ final class CLIServer {
 
         let labels = items.map(\.label).joined(separator: ", ")
         let what = "(\(labels.isEmpty ? "no fields" : labels))"
+        // `keynod import --plain`: which variables will be readable without an approval comes first, in full.
+        let readable = importing ? items.filter { !$0.concealed }.map(\.label) : []
+        let named = "\(title) \(what)"
+        // What the Touch ID text says; nil when it hasn't room for all of it, and Keynod's window lists every field.
+        let dialog = readable.isEmpty ? (ApprovalText.fieldsFit([named]) ? named : nil)
+            : ApprovalText.importNames(title: title, count: items.count, readable: readable)?.joined(separator: ", ")
+        let fieldNames = readable.map { "\(title)/\($0) (readable without approval)" }
+            + items.filter { readable.isEmpty || $0.concealed }.map { "\(title)/\($0.label)" }
+        let summary = (readable.isEmpty ? "" : "readable without approval: \(readable.joined(separator: ", ")); ")
+            + "new secret \"\(title)\" \(what)"
         let asker = Asker(caller: caller, purpose: importing ? "import" : "secret add", target: source)
         guard let ask = Self.ask(kind: "create", caller: caller, asker: asker, verb: "create",
-                                 what: ApprovalText.fieldsFit(["\(title) \(what)"]) ? "\(title) \(what)" : nil,
-                                 names: items.isEmpty ? [title] : items.map { "\(title)/\($0.label)" },
-                                 summary: "new secret \"\(title)\" \(what)") else {
+                                 what: dialog, names: items.isEmpty ? [title] : fieldNames, summary: summary) else {
             return .failure(ApprovalDetails.refusal(names: items.count, importing: importing))
         }
-        let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: ["\(title) \(what)"])
+        let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: [named])
         let approval: CLIApproval
         do {
             approval = try approvals.authorize(ask, graceKey: nil, note: note,
@@ -345,6 +353,8 @@ final class CLIServer {
         let input = ["text", "code"].contains(req.input ?? "") ? req.input : nil
         let timeout = min(max(req.timeout ?? 30 * 60, 5), Link.questionTTL)
         let images = QuestionImages.jpegs(paths: req.images ?? [])
+        // Only a name from the known list, never the caller's own text. Claude Code is the default on the phone.
+        let agent = req.agent.flatMap(ClaudeHooks.Agent.init(rawValue:)).flatMap { $0 == .claude ? nil : $0.name }
 
         let answer = Answer()
         let task = Task.detached(priority: .userInitiated) {
@@ -354,7 +364,7 @@ final class CLIServer {
             }
             answer.set(await link.question(kind: kind, who: who, command: command, cwd: cwd, summary: summary,
                                            body: body.isEmpty ? nil : body, options: options.isEmpty ? nil : options,
-                                           input: input, images: images, timeout: timeout))
+                                           input: input, images: images, agent: agent, timeout: timeout))
         }
         var skipped = false
         var result: QuestionResult?
@@ -431,7 +441,7 @@ final class CLIServer {
             guard let mapping = caller.mapping, ApprovalText.runSeparator(caller.argv) == 2 else {
                 return .failure("refused: a project mapping is used only by `keynod run` without --env or --file")
             }
-            guard MapTrust.shared.isAllowed(path: mapping, digest: caller.mappingDigest ?? "") else {
+            guard MapTrust.shared.allowance(path: mapping, digest: caller.mappingDigest ?? "") != nil else {
                 return .failure(Self.mappingNotAllowed(mapping))
             }
         } else if caller.mapping != nil {
@@ -468,10 +478,10 @@ final class CLIServer {
             if ApprovalText.fieldsFit(fields) {
                 what = ApprovalText.fieldList(fields, budget: ApprovalText.fieldBudget)
             } else if let mapping = caller.mapping,
-                      MapTrust.shared.covers(path: mapping, digest: caller.mappingDigest ?? "", fields: concealed.map {
+                      let reviewed = MapTrust.shared.covering(path: mapping, digest: caller.mappingDigest ?? "", fields: concealed.map {
                           MapGrants.Reviewed(ref: $0.ref, field: $0.field.id, secret: $0.secret.title, label: $0.field.label)
                       }) {
-                what = ApprovalText.reviewedFields(fields, mapping: ApprovalText.tilde(mapping, home: NSHomeDirectory()))
+                what = ApprovalText.reviewedFields(fields, mapping: ApprovalText.tilde(reviewed, home: NSHomeDirectory()))
             }
             // Arguments (or the inject destination) must show in full too; nothing may hide behind "…".
             guard let ask = Self.ask(kind: purpose, caller: caller, asker: asker, verb: "read", what: what,
@@ -601,6 +611,11 @@ final class CLIServer {
         let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
         do {
             let removed = try MapTrust.shared.deny(path: path)
+            if case .mainCheckout(let folder)? = MapTrust.shared.allowance(path: path, digest: caller.mappingDigest ?? "") {
+                return CLIResponse(ok: true, message: (removed ? "denied \(shown) itself" : "\(shown) wasn't allowed itself")
+                    + ", but the main checkout of this git worktree, \(ApprovalText.tilde(folder, home: NSHomeDirectory())), "
+                    + "is allowed with the same contents, and that covers this file; run `keynod deny` there to deny both")
+            }
             return CLIResponse(ok: true, message: removed ? "denied \(shown): `keynod run` won't use it until it is allowed again"
                                                           : "\(shown) wasn't allowed")
         } catch {
@@ -616,7 +631,11 @@ final class CLIServer {
             return .failure("refused: no project mapping file named")
         }
         var response = CLIResponse(ok: true)
-        response.allowed = MapTrust.shared.isAllowed(path: path, digest: digest)
+        let allowance = MapTrust.shared.allowance(path: path, digest: digest)
+        response.allowed = allowance != nil
+        if case .mainCheckout(let folder)? = allowance {
+            response.allowedThrough = ApprovalText.tilde(folder, home: NSHomeDirectory())
+        }
         return response
     }
 

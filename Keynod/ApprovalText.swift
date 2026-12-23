@@ -88,6 +88,16 @@ enum ApprovalText {
         return "~" + path.dropFirst(home.count)
     }
 
+    /// `path` as it can be pasted into a shell, with the home folder as "~" (outside the quotes, where it still expands).
+    static func shellPath(_ path: String, home: String) -> String {
+        let short = tilde(path, home: home)
+        let lead = short.hasPrefix("~/") ? "~/" : ""
+        let rest = String(short.dropFirst(lead.count))
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+@%:,")
+        if rest.unicodeScalars.allSatisfy({ safe.contains($0) }) { return lead + rest }
+        return lead + "'" + rest.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
     // MARK: Paths and programs (shared by the command and the app)
 
     /// The absolute file a destination argument (`inject --to`) names: "~" and "~/" are the home folder, a relative path is
@@ -184,8 +194,8 @@ enum ApprovalText {
 
     /// The file a `keynod import` command line names, resolved like a destination
     /// (see `destination`): the one argument after `import` that isn't a flag,
-    /// where `--title` takes a value and `--dry-run` takes none. Nil when there
-    /// isn't exactly one, or another flag appears. The command parses its
+    /// where `--title` and `--plain` take a value and `--map`, `--check` and
+    /// `--dry-run` take none. Nil when there isn't exactly one, or another flag appears. The command parses its
     /// arguments the same way, so the approval names the file it read.
     static func importSource(argv: [String], cwd: String, home: String, realpath: (String) -> String?) -> String? {
         guard argv.count >= 3, argv[1] == "import" else { return nil }
@@ -193,12 +203,12 @@ enum ApprovalText {
         var i = 2
         while i < argv.count {
             let argument = argv[i]
-            if argument == "--title" {
+            if argument == "--title" || argument == "--plain" {
                 guard i + 1 < argv.count else { return nil }
                 i += 2
                 continue
             }
-            if argument == "--dry-run" {
+            if ["--dry-run", "--map", "--check"].contains(argument) {
                 i += 1
                 continue
             }
@@ -418,6 +428,19 @@ enum ApprovalText {
     static func fieldsFit(_ fields: [String]) -> Bool {
         let names = fields.map(flatten)
         return names.allSatisfy { $0.count <= fieldNameLimit } && names.joined(separator: ", ").count <= fieldBudget
+    }
+
+    /// What the approval of a `keynod import --plain` names: first the variables that will be readable
+    /// without an approval, each in full, then the new secret (a long title is shortened in the middle).
+    /// Nil when that doesn't fit: Keynod's own window then lists them all, never "+N more".
+    static func importNames(title: String, count: Int, readable: [String]) -> [String]? {
+        guard let first = readable.first else { return nil }
+        var names = ["readable without approval: \(first)"] + readable.dropFirst()
+        let title = flatten(title), tail = " with \(count) field\(count == 1 ? "" : "s")"
+        let room = fieldBudget - names.joined(separator: ", ").count - 2 - tail.count
+        guard room >= min(title.count, 12) else { return nil }
+        names.append(elideMiddle(title, min(room, fieldNameLimit - tail.count)) + tail)
+        return fieldsFit(names) ? names : nil
     }
 
     /// Field names, as many as fit in `budget`, then "+N more". A single long

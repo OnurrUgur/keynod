@@ -33,6 +33,8 @@ struct MCPMapping: Equatable {
     let entries: [Entry]
     /// The user allowed exactly these contents with `keynod allow`.
     let allowed: Bool
+    /// The main checkout whose allowance covers this file, when it is in a git worktree.
+    var allowedThrough: String?
 }
 
 /// A `keynod run` the server starts for the agent.
@@ -381,7 +383,7 @@ final class MCPServer {
             return ToolOutput(text: "No keynod.toml in \(directory ?? "this folder") or the folders above it. "
                 + "run_with_secrets then needs env or files.", isError: false)
         }
-        var lines = ["keynod.toml: \(mapping.path)", "allowed: \(mapping.allowed ? "yes" : "no")", "maps:"]
+        var lines = ["keynod.toml: \(mapping.path)", "allowed: \(mapping.allowed ? "yes" + (mapping.allowedThrough.map { ", through \($0) (a git worktree of it)" } ?? "") : "no")", "maps:"]
         for entry in mapping.entries {
             lines.append("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }

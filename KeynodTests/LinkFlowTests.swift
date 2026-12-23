@@ -258,6 +258,49 @@ final class LinkFlowTests: XCTestCase {
         XCTAssertTrue(ack.accepted)
     }
 
+    // MARK: Several Macs
+
+    func testARequestCountsOnlyForTheMacWhoseKeySignedIt() throws {
+        let otherKey = P256.Signing.PrivateKey()
+        let other = PairedMac(name: "Other Mac", macKey: otherKey.publicKey.x963Representation, pairedAt: now, ownZone: true, slot: "b")
+        // Signed by the first Mac, and says it comes from the other one.
+        let waiting = try LinkFlow.makeRequest(macName: "Other Mac", kind: "run", who: "zsh", command: "keynod run -- true", cwd: "~",
+                                               summary: "", items: [], now: now, signer: macKey)
+        XCTAssertThrowsError(try LinkFlow.checkRequest(payload: waiting.payload, signature: waiting.signature, mac: other, now: now)) {
+            XCTAssertEqual($0 as? LinkError, .badSignature)
+        }
+        let request = try LinkFlow.checkRequest(payload: waiting.payload, signature: waiting.signature, mac: mac, now: now)
+        XCTAssertEqual(PairedMacs.label(request, from: mac), "Test Mac (now calls itself \u{201C}Other Mac\u{201D})")
+    }
+
+    func testAnAnswerOrCommandForOneMacIsNothingToAnother() throws {
+        let waiting = try ask([])
+        let otherPhone = PairedPhone(reply: PairReply(pairing: UUID(), phoneName: "Test iPhone",
+                                                      approveKey: P256.Signing.PrivateKey().publicKey.x963Representation,
+                                                      fieldKey: P256.KeyAgreement.PrivateKey().publicKey.x963Representation,
+                                                      denyKey: P256.Signing.PrivateKey().publicKey.x963Representation), pairedAt: now)
+        let answer = try approval(of: waiting)
+        XCTAssertThrowsError(try LinkFlow.checkResponse(payload: answer.payload, signature: answer.signature, for: waiting,
+                                                        phone: otherPhone, now: now))
+        let command = try LinkFlow.makeCommand(action: "sleep", now: now, signer: phoneDeny)
+        XCTAssertNoThrow(try LinkFlow.checkCommand(payload: command.payload, signature: command.signature, phone: phone, now: now))
+        XCTAssertThrowsError(try LinkFlow.checkCommand(payload: command.payload, signature: command.signature, phone: otherPhone, now: now))
+    }
+
+    func testBothSidesAgreeOnTheZoneAtPairing() throws {
+        func paired(_ offer: PairOffer) throws -> PairedPhone {
+            let sent = try LinkFlow.makePairReply(offer, phoneName: "Test iPhone",
+                                                  approveKey: phoneApprove.publicKey.x963Representation,
+                                                  fieldKey: phoneField.publicKey.x963Representation,
+                                                  denyKey: phoneDeny.publicKey.x963Representation)
+            return PairedPhone(reply: try LinkFlow.checkPairReply(payload: sent.payload, mac: sent.mac, offer: offer, now: now).reply)
+        }
+        let key = macKey.publicKey.x963Representation, secret = LinkCrypto.randomBytes(32), expires = now.addingTimeInterval(60)
+        XCTAssertEqual(try paired(PairOffer(macName: "Mac", macKey: key, secret: secret, expires: expires)).ownZone, true)
+        // An older Mac offers nothing, and an older iPhone answers without it: both stay in the first zone.
+        XCTAssertNil(try paired(PairOffer(macName: "Mac", macKey: key, secret: secret, expires: expires, ownZone: nil)).ownZone)
+    }
+
     func testPairingAckMustNameThePhonesOwnReply() throws {
         let offer = PairOffer(macName: "Test Mac", macKey: macKey.publicKey.x963Representation,
                               secret: LinkCrypto.randomBytes(32), expires: now.addingTimeInterval(Link.pairingTTL))

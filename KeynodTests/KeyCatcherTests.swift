@@ -11,7 +11,7 @@ final class KeyCatcherTests: XCTestCase {
         key("-----END ", "PRIVATE KEY-----"),
     ].joined(separator: "\n")
 
-    private var aiSamples: [(String, String)] {
+    static var aiSamples: [(String, String)] {
         [
             (key("sk-", "ant-", "api03-1234567890abcdefghij1234567890"), "Anthropic API Key"),
             (key("sk-", "or-v1-", "0123456789abcdef0123456789abcdef0123456789abcdef"), "OpenRouter API Key"),
@@ -25,7 +25,8 @@ final class KeyCatcherTests: XCTestCase {
         ]
     }
 
-    private var cloudSamples: [(String, String)] {
+    /// `ScanTests` uses the samples too: add one here for a new rule and both check it.
+    static var cloudSamples: [(String, String)] {
         [
             (key("ghp", "_", "1234567890abcdefghijklmnopqrstuvwxyz"), "GitHub Token"),
             (key("github", "_pat_", "1234567890abcdefghijklmnop"), "GitHub Token"),
@@ -50,7 +51,7 @@ final class KeyCatcherTests: XCTestCase {
     }
 
     func testDetectsModernAIKeys() {
-        for (token, expectedKind) in aiSamples {
+        for (token, expectedKind) in Self.aiSamples {
             let finding = KeyCatcher.detect("export KEY=\(token)")
             XCTAssertEqual(finding?.kind, expectedKind, expectedKind)
             XCTAssertEqual(finding?.value, token, expectedKind)
@@ -59,7 +60,7 @@ final class KeyCatcherTests: XCTestCase {
     }
 
     func testDetectsCloudAndDevTokens() {
-        for (token, expectedKind) in cloudSamples {
+        for (token, expectedKind) in Self.cloudSamples {
             let finding = KeyCatcher.detect(token)
             XCTAssertEqual(finding?.kind, expectedKind, expectedKind)
             XCTAssertEqual(finding?.value, token, expectedKind)
@@ -93,7 +94,7 @@ final class KeyCatcherTests: XCTestCase {
 
     /// Adding a provider is one entry in KeyCatcherRules.json plus a fixture above that it matches whole.
     func testEveryRuleMatchesAFixtureWhole() throws {
-        let samples = aiSamples + cloudSamples
+        let samples = Self.aiSamples + Self.cloudSamples
         for (index, rule) in try bundledRules().enumerated() {
             let covered = samples.contains { token, kind in
                 let whole = NSRange(location: 0, length: (token as NSString).length)
@@ -134,7 +135,7 @@ final class KeyCatcherTests: XCTestCase {
     // MARK: Redaction
 
     func testRedactsEveryKnownShapeAndKeepsTheRest() {
-        for (token, kind) in aiSamples + cloudSamples {
+        for (token, kind) in Self.aiSamples + Self.cloudSamples {
             let text = "curl -H \"Authorization: Bearer \(token)\" https://api.example.com/v1"
             let redacted = KeyCatcher.redact(text)
             XCTAssertFalse(redacted.contains(token), kind)

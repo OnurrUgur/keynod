@@ -17,25 +17,48 @@ extension String {
     }
 }
 
+extension PairedMac {
+    /// This Mac's requests, remote mode, stay-awake state and commands.
+    var cloud: LinkCloud { LinkCloud.shared.zone(zoneName) }
+    /// This iPhone's keys for this Mac only.
+    var keys: PhoneKeys { PhoneKeys(slot: slot) }
+}
+
 @MainActor
 final class PhoneModel: ObservableObject {
     static let shared = PhoneModel()
 
+    /// Names a request by the zone it is in as well: an id alone could be used again by another Mac.
+    struct RequestKey: Hashable {
+        let zone: String
+        let id: UUID
+    }
+
     struct PendingRequest: Identifiable, Equatable {
         let request: LinkRequest
         let payload: Data
-        let recordName: String
+        /// The Mac whose zone it is in and whose key signed it.
+        let mac: PairedMac
         var images: [Data] = []
-        var id: UUID { request.id }
+        var id: RequestKey { RequestKey(zone: mac.zoneName, id: request.id) }
 
         static func == (a: PendingRequest, b: PendingRequest) -> Bool {
-            a.request == b.request && a.payload == b.payload && a.recordName == b.recordName
-                && a.images.count == b.images.count
+            a.request == b.request && a.payload == b.payload && a.mac == b.mac && a.images.count == b.images.count
         }
     }
 
-    private var imageCache: [UUID: [Data]] = [:]
-    private var badImages: Set<UUID> = []
+    /// What the iPhone knows about one Mac beyond its pairing.
+    struct MacState {
+        fileprivate(set) var mode: LinkMode?
+        fileprivate(set) var modeChanging = false
+        fileprivate(set) var awake: LinkAwake?
+        fileprivate(set) var commandSending = false
+        fileprivate var rejectedModeSignature: Data?
+        fileprivate var rejectedAwakeSignature: Data?
+    }
+
+    private var imageCache: [RequestKey: [Data]] = [:]
+    private var badImages: Set<RequestKey> = []
 
     enum PairingState: Equatable {
         case idle
@@ -45,20 +68,17 @@ final class PhoneModel: ObservableObject {
         case done
     }
 
-    @Published private(set) var pairedMac: PairedMac?
+    @Published private(set) var macs: [PairedMac] = []
+    @Published private var states: [PairedMac.ID: MacState] = [:]
     @Published private(set) var requests: [PendingRequest] = []
     @Published private(set) var pairing: PairingState = .idle
     @Published private(set) var pairingMacName: String?
     @Published private(set) var notificationsAllowed = true
-    @Published private(set) var busy: Set<UUID> = []
+    @Published private(set) var busy: Set<RequestKey> = []
     @Published var banner: String?
     @Published private(set) var notificationProblem: String?
     @Published private(set) var syncProblem: String?
-    @Published var focusedRequest: UUID?
-    @Published private(set) var mode: LinkMode?
-    @Published private(set) var modeChanging = false
-    @Published private(set) var awake: LinkAwake?
-    @Published private(set) var commandSending = false
+    @Published var focusedRequest: RequestKey?
 
     private static let requestsSubscription = "keynod-requests"
     private static let closedSubscription = "keynod-requests-closed"
@@ -73,29 +93,33 @@ final class PhoneModel: ObservableObject {
     private var refreshWaiters: [CheckedContinuation<Void, Never>] = []
     private var refreshFailures = 0
     private var subscribing = false
-    private var answered: Set<UUID> = []
-    private var rejectedModeSignature: Data?
-    private var rejectedAwakeSignature: Data?
+    private var answered: Set<RequestKey> = []
 
     private init() {
-        pairedMac = Self.storedMac()
+        macs = Self.storedMacs()
     }
 
-    private static func storedMac() -> PairedMac? {
+    private static func storedMacs() -> [PairedMac] {
         do {
-            return try PhoneKeys.loadMac()
+            return try PhoneKeys.loadMacs()
         } catch {
             phoneLog("couldn't read the pairing from the keychain: \(error)")
-            return nil
+            return []
         }
     }
+
+    var hasSeveralMacs: Bool { macs.count > 1 }
+    func state(of mac: PairedMac) -> MacState { states[mac.id] ?? MacState() }
+
+    /// "your Mac" while there is only one.
+    private func callName(_ mac: PairedMac) -> String { hasSeveralMacs ? mac.name.visibleText : "your Mac" }
 
     // MARK: Lifecycle
 
     func didBecomeActive() {
-        if pairedMac == nil, pairing == .idle { pairedMac = Self.storedMac() }
+        if macs.isEmpty, pairing == .idle { macs = Self.storedMacs() }
         startPolling()
-        guard pairedMac != nil else { return }
+        guard !macs.isEmpty else { return }
         Task {
             await requestNotificationPermission()
             if notificationProblem != nil { await ensureSubscriptions() }
@@ -137,72 +161,94 @@ final class PhoneModel: ObservableObject {
     }
 
     private func readRequests() async {
-        guard let mac = pairedMac else {
+        let macs = self.macs
+        guard !macs.isEmpty else {
             if !requests.isEmpty { requests = [] }
             return
         }
         let startedAt = Date()
-        let records: [CKRecord]
-        do {
-            records = try await Self.readZone()
-        } catch {
-            noteReadFailure(error)
-            return
+        var zones: [(mac: PairedMac, records: [CKRecord])] = []
+        // Zones that couldn't be read now. What is known about them stays; the other Macs go on.
+        var unread: Set<String> = []
+        var failure: Error?
+        for mac in macs {
+            do {
+                zones.append((mac, try await Self.readZone(mac.cloud)))
+            } catch {
+                unread.insert(mac.zoneName)
+                failure = failure ?? error
+            }
         }
-        guard pairedMac == mac else { return }
-        refreshFailures = 0
-        syncProblem = nil
+        guard self.macs == macs else { return }
+        if let failure {
+            noteReadFailure(failure)
+            guard !zones.isEmpty else { return }
+        } else {
+            refreshFailures = 0
+            syncProblem = nil
+        }
 
-        adoptMode(from: records, mac: mac)
-        adoptAwake(from: records, mac: mac)
+        var open = requests.filter { unread.contains($0.id.zone) && $0.request.expires > startedAt }
+        var present: Set<RequestKey> = []
+        for (mac, records) in zones {
+            adoptMode(from: records, mac: mac)
+            adoptAwake(from: records, mac: mac)
+            await readRequests(in: records, of: mac, open: &open, present: &present)
+        }
+        let isKept = { (key: RequestKey) in present.contains(key) || unread.contains(key.zone) }
+        answered = answered.filter(isKept)
+        imageCache = imageCache.filter { isKept($0.key) }
+        badImages = badImages.filter(isKept)
+        guard self.macs == macs else { return }
+        open.removeAll { answered.contains($0.id) }
+        open.sort { ($0.request.created, $0.request.id.uuidString) > ($1.request.created, $1.request.id.uuidString) }
+        if open != requests { requests = open }
+        await removeStaleNotifications(open: Set(open.map(\.id)), unread: unread, deliveredBefore: startedAt)
+    }
 
+    /// One Mac's open requests. Only that Mac's key counts for what is in its zone.
+    private func readRequests(in records: [CKRecord], of mac: PairedMac, open: inout [PendingRequest],
+                              present: inout Set<RequestKey>) async {
         let now = Date()
         let responses = Set(records.filter { $0.recordType == Link.RecordType.response }.map(\.recordID.recordName))
-        var open: [PendingRequest] = []
-        var present: Set<UUID> = []
         for record in records where record.recordType == Link.RecordType.request {
             let name = record.recordID.recordName
             guard let id = Link.requestID(fromName: name) else { continue }
-            present.insert(id)
-            guard !answered.contains(id),
+            let key = RequestKey(zone: mac.zoneName, id: id)
+            present.insert(key)
+            guard !answered.contains(key),
                   !responses.contains(Link.responseName(id)),
                   let payload = record.data(Link.Field.payload),
                   let signature = record.data(Link.Field.signature),
-                  !badImages.contains(id) else { continue }
+                  !badImages.contains(key) else { continue }
             let request: LinkRequest
             var images: [Data] = []
             do {
                 request = try LinkFlow.checkRequest(payload: payload, signature: signature, mac: mac, now: now,
-                                                    images: imageCache[id])
-                images = imageCache[id] ?? []
+                                                    images: imageCache[key])
+                images = imageCache[key] ?? []
             } catch LinkError.missingImages {
-                guard let fetched = await Self.loadImages(name) else { continue }
+                guard let fetched = await Self.loadImages(name, from: mac.cloud) else { continue }
                 do {
                     request = try LinkFlow.checkRequest(payload: payload, signature: signature, mac: mac, now: now,
                                                         images: fetched)
                 } catch {
-                    badImages.insert(id)
+                    badImages.insert(key)
                     phoneLog("dropped a request whose pictures didn't verify")
                     continue
                 }
-                imageCache[id] = fetched
+                imageCache[key] = fetched
                 images = fetched
             } catch {
                 continue
             }
             guard request.id == id else { continue }
-            open.append(PendingRequest(request: request, payload: payload, recordName: name, images: images))
+            open.append(PendingRequest(request: request, payload: payload, mac: mac, images: images))
         }
-        answered.formIntersection(present)
-        imageCache = imageCache.filter { present.contains($0.key) }
-        badImages.formIntersection(present)
-        open.sort { ($0.request.created, $0.id.uuidString) > ($1.request.created, $1.id.uuidString) }
-        if open != requests { requests = open }
-        await removeStaleNotifications(open: Set(open.map(\.id)), deliveredBefore: startedAt)
     }
 
-    private static func loadImages(_ recordName: String) async -> [Data]? {
-        guard let record = try? await LinkCloud.shared.fetch(recordName) else { return nil }
+    private static func loadImages(_ recordName: String, from cloud: LinkCloud) async -> [Data]? {
+        guard let record = try? await cloud.fetch(recordName) else { return nil }
         var images: [Data] = []
         for n in 0..<Link.maxImages {
             guard let url = (record[Link.Field.image(n)] as? CKAsset)?.fileURL else { break }
@@ -212,8 +258,8 @@ final class PhoneModel: ObservableObject {
         return images
     }
 
-    private static func readZone() async throws -> [CKRecord] {
-        guard let db = LinkCloud.shared.database else {
+    private static func readZone(_ cloud: LinkCloud) async throws -> [CKRecord] {
+        guard let db = cloud.database else {
             throw LinkError.malformed("iCloud isn't configured in this build.")
         }
         var records: [CKRecord] = []
@@ -221,7 +267,7 @@ final class PhoneModel: ObservableObject {
         do {
             while true {
                 let changes = try await db.recordZoneChanges(
-                    inZoneWith: LinkCloud.shared.zoneID, since: token, desiredKeys: [Link.Field.payload, Link.Field.signature])
+                    inZoneWith: cloud.zoneID, since: token, desiredKeys: [Link.Field.payload, Link.Field.signature])
                 for result in changes.modificationResultsByID.values {
                     if case .success(let modification) = result { records.append(modification.record) }
                 }
@@ -238,15 +284,18 @@ final class PhoneModel: ObservableObject {
               let payload = record.data(Link.Field.payload),
               let signature = record.data(Link.Field.signature) else { return }
         var keys = [mac.macKey]
-        if let own = try? PhoneKeys.denyKey().signingPublicKey.x963Representation { keys.append(own) }
+        if let own = try? mac.keys.denyKey().signingPublicKey.x963Representation { keys.append(own) }
+        var known = state(of: mac)
         do {
             let incoming = try LinkFlow.checkMode(payload: payload, signature: signature, keys: keys)
-            rejectedModeSignature = nil
-            if let current = mode, incoming.at <= current.at { return }
-            mode = incoming
+            if let current = known.mode, incoming.at <= current.at { return }
+            known.rejectedModeSignature = nil
+            known.mode = incoming
+            states[mac.id] = known
         } catch {
-            if rejectedModeSignature != signature {
-                rejectedModeSignature = signature
+            if known.rejectedModeSignature != signature {
+                known.rejectedModeSignature = signature
+                states[mac.id] = known
                 phoneLog("ignored a remote mode record that didn't verify: \(error)")
             }
         }
@@ -256,14 +305,17 @@ final class PhoneModel: ObservableObject {
         guard let record = records.first(where: { $0.recordType == Link.RecordType.awake }),
               let payload = record.data(Link.Field.payload),
               let signature = record.data(Link.Field.signature) else { return }
+        var known = state(of: mac)
         do {
             let incoming = try LinkFlow.checkAwake(payload: payload, signature: signature, macKey: mac.macKey)
-            rejectedAwakeSignature = nil
-            if let current = awake, incoming.at <= current.at { return }
-            awake = incoming
+            if let current = known.awake, incoming.at <= current.at { return }
+            known.rejectedAwakeSignature = nil
+            known.awake = incoming
+            states[mac.id] = known
         } catch {
-            if rejectedAwakeSignature != signature {
-                rejectedAwakeSignature = signature
+            if known.rejectedAwakeSignature != signature {
+                known.rejectedAwakeSignature = signature
+                states[mac.id] = known
                 phoneLog("ignored a stay-awake record that didn't verify: \(error)")
             }
         }
@@ -276,50 +328,50 @@ final class PhoneModel: ObservableObject {
         if refreshFailures >= 2 { syncProblem = Self.describe(error) }
     }
 
-    private func removeStaleNotifications(open: Set<UUID>, deliveredBefore cutoff: Date) async {
+    private func removeStaleNotifications(open: Set<RequestKey>, unread: Set<String>, deliveredBefore cutoff: Date) async {
         let center = UNUserNotificationCenter.current()
         let stale = await center.deliveredNotifications().compactMap { note -> String? in
             guard note.date < cutoff,
-                  let id = Self.requestID(from: note.request.content.userInfo),
-                  !open.contains(id) else { return nil }
+                  let id = Self.requestKey(from: note.request.content.userInfo),
+                  !open.contains(id), !unread.contains(id.zone) else { return nil }
             return note.request.identifier
         }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
     }
 
-    private func removeNotifications(for ids: Set<UUID>) {
+    private func removeNotifications(where matches: @escaping (RequestKey) -> Bool) {
         Task {
             let center = UNUserNotificationCenter.current()
             let matching = await center.deliveredNotifications().compactMap { note -> String? in
-                guard let id = Self.requestID(from: note.request.content.userInfo), ids.contains(id) else { return nil }
+                guard let id = Self.requestKey(from: note.request.content.userInfo), matches(id) else { return nil }
                 return note.request.identifier
             }
             if !matching.isEmpty { center.removeDeliveredNotifications(withIdentifiers: matching) }
         }
     }
 
-    nonisolated static func requestID(from userInfo: [AnyHashable: Any]) -> UUID? {
+    nonisolated static func requestKey(from userInfo: [AnyHashable: Any]) -> RequestKey? {
         guard let note = CKNotification(fromRemoteNotificationDictionary: userInfo) as? CKQueryNotification,
-              let name = note.recordID?.recordName else { return nil }
-        return Link.requestID(fromName: name)
+              let record = note.recordID, let id = Link.requestID(fromName: record.recordName) else { return nil }
+        return RequestKey(zone: record.zoneID.zoneName, id: id)
     }
 
     // MARK: Approving, denying, and answering
 
     /// `fromNotification`: only the notification was on screen, not the card.
-    func approve(_ id: UUID, fromNotification: Bool = false) async {
+    func approve(_ id: RequestKey, fromNotification: Bool = false) async {
         await respond(id, .approve, fromNotification: fromNotification)
     }
-    func deny(_ id: UUID) async { await respond(id, .deny) }
+    func deny(_ id: RequestKey) async { await respond(id, .deny) }
 
-    func answer(_ id: UUID, choice: String?, text: String?) async {
+    func answer(_ id: RequestKey, choice: String?, text: String?) async {
         let words = text?.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = (words?.isEmpty ?? true) ? nil : words
         guard choice != nil || text != nil else { return }
         await respond(id, .answer(choice: choice, text: text))
     }
 
-    func startsFaceID(for id: UUID) -> Bool {
+    func startsFaceID(for id: RequestKey) -> Bool {
         requests.first { $0.id == id }?.request.needsFaceID ?? true
     }
 
@@ -332,14 +384,15 @@ final class PhoneModel: ObservableObject {
     private struct Verified {
         let request: LinkRequest
         let payload: Data
+        let mac: PairedMac
     }
 
     private enum AnswerError: Error {
         case notOpen, alreadyAnswered, changed, notActive
     }
 
-    private func respond(_ id: UUID, _ reply: Reply, fromNotification: Bool = false) async {
-        guard let mac = pairedMac, !busy.contains(id) else { return }
+    private func respond(_ id: RequestKey, _ reply: Reply, fromNotification: Bool = false) async {
+        guard let mac = macs.first(where: { $0.zoneName == id.zone }), !busy.contains(id) else { return }
         busy.insert(id)
         defer { busy.remove(id) }
         do {
@@ -359,39 +412,40 @@ final class PhoneModel: ObservableObject {
                 }
                 signed = try await approval(for: open)
             case .deny:
-                signed = try signedWithDenyKey { try LinkFlow.deny(open.request, payload: open.payload, denyKey: $0) }
+                signed = try signedWithDenyKey(for: mac) { try LinkFlow.deny(open.request, payload: open.payload, denyKey: $0) }
             case .answer(let choice, let text):
                 if let choice, let options = open.request.options, !options.contains(choice) {
                     throw LinkError.malformed("That answer isn't one of the options.")
                 }
-                signed = try signedWithDenyKey {
+                signed = try signedWithDenyKey(for: mac) {
                     try LinkFlow.answer(open.request, payload: open.payload, choice: choice, text: text, signer: $0)
                 }
             }
-            let record = LinkCloud.shared.newRecord(Link.RecordType.response, Link.responseName(id))
+            let cloud = mac.cloud
+            let record = cloud.newRecord(Link.RecordType.response, Link.responseName(id.id))
             record[Link.Field.payload] = signed.payload
             record[Link.Field.signature] = signed.signature
-            try await LinkCloud.shared.create(record)
+            try await cloud.create(record)
             retire(id, answered: true)
             if case .deny = reply {} else { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-            show(Self.doneText(reply, request: open.request))
+            show(doneText(reply, for: open))
         } catch {
             fail(error, id: id, reply: reply)
         }
     }
 
-    private func fetchOpen(_ id: UUID, mac: PairedMac) async throws -> Verified {
-        let cloud = LinkCloud.shared
-        async let requestRecord = cloud.fetch(Link.requestName(id))
-        async let responseRecord = cloud.fetch(Link.responseName(id))
+    private func fetchOpen(_ id: RequestKey, mac: PairedMac) async throws -> Verified {
+        let cloud = mac.cloud
+        async let requestRecord = cloud.fetch(Link.requestName(id.id))
+        async let responseRecord = cloud.fetch(Link.responseName(id.id))
         guard let record = try await requestRecord else { throw AnswerError.notOpen }
         if try await responseRecord != nil { throw AnswerError.alreadyAnswered }
         guard let payload = record.data(Link.Field.payload), let signature = record.data(Link.Field.signature) else {
             throw LinkError.malformed("The request is incomplete.")
         }
         let request = try LinkFlow.checkRequest(payload: payload, signature: signature, mac: mac, images: imageCache[id])
-        guard request.id == id else { throw LinkError.wrongRequest }
-        return Verified(request: request, payload: payload)
+        guard request.id == id.id else { throw LinkError.wrongRequest }
+        return Verified(request: request, payload: payload, mac: mac)
     }
 
     private func approval(for open: Verified) async throws -> (payload: Data, signature: Data) {
@@ -399,23 +453,27 @@ final class PhoneModel: ObservableObject {
         let reason: String
         if open.request.kind == "permission" {
             let tool = command.hasPrefix("Permission: ") ? String(command.dropFirst("Permission: ".count)) : command
-            reason = tool.isEmpty ? "Allow Claude tool" : "Allow Claude: \(tool)"
+            let agent = open.request.agentName.visibleText
+            reason = tool.isEmpty ? "Allow \(agent) tool" : "Allow \(agent): \(tool)"
         } else {
             reason = command.isEmpty ? "Approve this request" : "Approve \(command)"
         }
+        // The notification's Approve button leads straight here, so with several Macs this names the one.
+        let asking = hasSeveralMacs ? "\(PairedMacs.short(open.mac.name.visibleText)): \(reason)" : reason
         let context = LAContext()
         context.localizedFallbackTitle = ""
         defer { context.invalidate() }
-        _ = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+        _ = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: asking)
         guard Date() < open.request.expires else { throw LinkError.expired }
         let request = open.request
         let payload = open.payload
+        let keys = open.mac.keys
         return try await Task.detached {
             let fieldKey: LinkAgreer
             let approveKey: LinkSigner
             do {
-                fieldKey = try PhoneKeys.fieldKey(context: context)
-                approveKey = try PhoneKeys.approveKey(context: context)
+                fieldKey = try keys.fieldKey(context: context)
+                approveKey = try keys.approveKey(context: context)
             } catch let error as PhoneKeys.Failure {
                 throw error
             } catch {
@@ -432,10 +490,10 @@ final class PhoneModel: ObservableObject {
     }
 
     private func signedWithDenyKey(
-        _ make: (LinkSigner) throws -> (payload: Data, signature: Data)
+        for mac: PairedMac, _ make: (LinkSigner) throws -> (payload: Data, signature: Data)
     ) throws -> (payload: Data, signature: Data) {
         do {
-            return try make(try PhoneKeys.denyKey())
+            return try make(try mac.keys.denyKey())
         } catch let error as PhoneKeys.Failure {
             throw error
         } catch let error as LinkError {
@@ -445,10 +503,11 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    private static func doneText(_ reply: Reply, request: LinkRequest) -> String {
+    private func doneText(_ reply: Reply, for open: Verified) -> String {
+        let request = open.request
         switch reply {
         case .approve:
-            return request.kind == "permission" ? "Allowed — Claude continues" : "Approved — your Mac continues"
+            return request.kind == "permission" ? "Allowed — \(request.agentName.visibleText) continues" : "Approved — \(callName(open.mac)) continues"
         case .deny:
             return request.kind == "reply" ? "Session stopped" : "Denied"
         case .answer(let choice, _):
@@ -459,7 +518,7 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    private func fail(_ error: Error, id: UUID, reply: Reply) {
+    private func fail(_ error: Error, id: RequestKey, reply: Reply) {
         switch error {
         case AnswerError.notOpen:
             retire(id, answered: false)
@@ -492,10 +551,10 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    private func retire(_ id: UUID, answered wasAnswered: Bool) {
+    private func retire(_ id: RequestKey, answered wasAnswered: Bool) {
         if wasAnswered { answered.insert(id) }
         requests.removeAll { $0.id == id }
-        removeNotifications(for: [id])
+        removeNotifications { $0 == id }
     }
 
     private func waitUntilActive(timeout: TimeInterval = 10) async -> Bool {
@@ -517,59 +576,60 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    func focus(_ id: UUID) { focusedRequest = id }
+    func focus(_ id: RequestKey) { focusedRequest = id }
 
     // MARK: Remote mode
 
-    func setRemote(_ on: Bool) async {
-        guard let mac = pairedMac, !modeChanging else { return }
-        let previous = mode
+    func setRemote(_ on: Bool, for mac: PairedMac) async {
+        guard macs.contains(mac), !state(of: mac).modeChanging else { return }
+        let previous = state(of: mac).mode
         var applied: LinkMode?
-        modeChanging = true
-        defer { modeChanging = false }
+        states[mac.id, default: MacState()].modeChanging = true
+        defer { states[mac.id]?.modeChanging = false }
         do {
-            let key = try PhoneKeys.denyKey()
+            let key = try mac.keys.denyKey()
             let signed = try LinkFlow.makeMode(remote: on, by: "phone", signer: key)
             let change = try LinkFlow.checkMode(payload: signed.payload, signature: signed.signature,
                                                 keys: [key.signingPublicKey.x963Representation])
             applied = change
-            mode = change
-            let record = LinkCloud.shared.newRecord(Link.RecordType.mode, Link.modeName)
+            states[mac.id]?.mode = change
+            let cloud = mac.cloud
+            let record = cloud.newRecord(Link.RecordType.mode, Link.modeName)
             record[Link.Field.payload] = signed.payload
             record[Link.Field.signature] = signed.signature
-            try await LinkCloud.shared.put(record)
-            guard pairedMac == mac else { return }
-            show(on ? "Remote mode on — your Mac will ask here" : "Remote mode off — your Mac will use Touch ID")
+            try await cloud.put(record)
+            guard macs.contains(mac) else { return }
+            show(on ? "Remote mode on — \(callName(mac)) will ask here" : "Remote mode off — \(callName(mac)) will use Touch ID")
         } catch {
             phoneLog("couldn't change remote mode: \(error)")
-            if let applied, mode == applied { mode = previous }
+            if let applied, states[mac.id]?.mode == applied { states[mac.id]?.mode = previous }
             show("Couldn't change remote mode: \(Self.describe(error))")
         }
     }
 
     // MARK: Mac commands
 
-    var awakeUntil: Date? { awake?.activeUntil() }
-
-    func sendCommand(_ action: String) async {
-        guard pairedMac != nil, !commandSending else { return }
-        commandSending = true
-        defer { commandSending = false }
+    func sendCommand(_ action: String, to mac: PairedMac) async {
+        guard macs.contains(mac), !state(of: mac).commandSending else { return }
+        states[mac.id, default: MacState()].commandSending = true
+        defer { states[mac.id]?.commandSending = false }
         do {
             let id = UUID()
-            let signed = try signedWithDenyKey { signer in
+            let signed = try signedWithDenyKey(for: mac) { signer in
                 let made = try LinkFlow.makeCommand(action: action, id: id, signer: signer)
                 return (made.payload, made.signature)
             }
-            let record = LinkCloud.shared.newRecord(Link.RecordType.command, Link.commandName(id))
+            let cloud = mac.cloud
+            let record = cloud.newRecord(Link.RecordType.command, Link.commandName(id))
             record[Link.Field.payload] = signed.payload
             record[Link.Field.signature] = signed.signature
-            try await LinkCloud.shared.create(record)
+            try await cloud.create(record)
+            let name = callName(mac)
             switch action {
-            case "lock": show("Locking your Mac")
-            case "sleep": show("Putting your Mac to sleep")
-            case "awake-on": show("Mac will stay awake overnight")
-            case "awake-off": show("Mac can sleep again")
+            case "lock": show("Locking \(name)")
+            case "sleep": show("Putting \(name) to sleep")
+            case "awake-on": show("\(hasSeveralMacs ? name : "Mac") will stay awake overnight")
+            case "awake-off": show("\(hasSeveralMacs ? name : "Mac") can sleep again")
             default: show("Command sent")
             }
         } catch {
@@ -583,7 +643,7 @@ final class PhoneModel: ObservableObject {
     private enum PairingFailure: Error { case declined, timedOut }
 
     func pair(qrText: String) {
-        guard pairedMac == nil, pairingTask == nil else { return }
+        guard pairingTask == nil else { return }
         pairingTask = Task { [weak self] in
             await self?.runPairing(qrText: qrText)
             self?.pairingTask = nil
@@ -602,6 +662,7 @@ final class PhoneModel: ObservableObject {
         pairing = .starting
         pairingMacName = nil
         var offer: PairOffer?
+        var keys: PhoneKeys?
         defer { UIApplication.shared.isIdleTimerDisabled = false }
         do {
             let parsed: PairOffer
@@ -619,11 +680,16 @@ final class PhoneModel: ObservableObject {
             }
             if let problem = Self.biometryProblem() { throw Message(problem) }
             if let problem = await Self.iCloudProblem() { throw Message(problem) }
+            if let problem = PairedMacs.problem(adding: parsed, to: try PhoneKeys.loadMacs()) { throw Message(problem) }
             pairingMacName = parsed.macName
 
-            let keys = try PhoneKeys.createKeys()
-            let reply = try LinkFlow.makePairReply(parsed, phoneName: UIDevice.current.name, approveKey: keys.approve,
-                                                   fieldKey: keys.field, denyKey: keys.deny)
+            // Not the code's own id: the same code scanned again must not touch a working pairing's keys.
+            let slot = UUID().uuidString
+            let created = PhoneKeys(slot: slot)
+            keys = created
+            let publicKeys = try created.createKeys()
+            let reply = try LinkFlow.makePairReply(parsed, phoneName: UIDevice.current.name, approveKey: publicKeys.approve,
+                                                   fieldKey: publicKeys.field, denyKey: publicKeys.deny)
             let cloud = LinkCloud.shared
             try await cloud.ensureZone()
             await cloud.delete([Link.pairingName(parsed.id)])
@@ -638,15 +704,24 @@ final class PhoneModel: ObservableObject {
             UIApplication.shared.isIdleTimerDisabled = false
             guard ack.accepted else { throw PairingFailure.declined }
 
-            let mac = PairedMac(name: parsed.macName, macKey: parsed.macKey, pairedAt: Date())
-            try PhoneKeys.saveMac(mac)
+            // From the keychain again: the list may have changed while the Mac was asked.
+            let stored = try PhoneKeys.loadMacs()
+            let mac = PairedMac(name: PairedMacs.name(for: parsed, among: stored), macKey: parsed.macKey, pairedAt: Date(),
+                                ownZone: parsed.ownZone, slot: slot)
+            let (next, replaced) = PairedMacs.adding(mac, to: stored)
+            try PhoneKeys.saveMacs(next)
+            keys = nil
             await cloud.delete([Link.pairingName(parsed.id), Link.pairingAckName(parsed.id)])
-            pairedMac = mac
+            macs = next
+            if let replaced { await forget(replaced) }
             pairing = .done
-            await finishSetup()
+            if hasSeveralMacs { show("Paired with \(mac.name.visibleText)") }
+            // On its own: `.done` closes the pairing sheet, which cancels this task.
+            Task { await self.finishSetup() }
         } catch {
             if let offer { await LinkCloud.shared.delete([Link.pairingName(offer.id), Link.pairingAckName(offer.id)]) }
-            PhoneKeys.deleteAll()
+            // Only this attempt's keys: the Macs already paired keep theirs.
+            keys?.deleteKeys()
             if error is CancellationError || Task.isCancelled {
                 pairing = .idle
                 pairingMacName = nil
@@ -764,11 +839,16 @@ final class PhoneModel: ObservableObject {
     }
 
     func ensureSubscriptions() async {
-        guard pairedMac != nil, !subscribing else { return }
+        guard !macs.isEmpty, !subscribing else { return }
         subscribing = true
         defer { subscribing = false }
         do {
-            try await Self.installSubscriptions()
+            try await Self.createSchemaIfNeeded()
+            var failure: Error?
+            for mac in macs {
+                do { try await Self.installSubscriptions(for: mac) } catch { failure = failure ?? error }
+            }
+            if let failure { throw failure }
             notificationProblem = nil
         } catch {
             phoneLog("couldn't set up notifications: \(error)")
@@ -777,21 +857,30 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    private static func installSubscriptions() async throws {
-        let cloud = LinkCloud.shared
+    private static func createSchemaIfNeeded() async throws {
+        guard let db = LinkCloud.shared.database, !UserDefaults.standard.bool(forKey: schemaKey) else { return }
+        try await LinkCloud.shared.ensureZone()
+        let existing = try await db.allSubscriptions()
+        if !existing.contains(where: { $0.subscriptionID.hasPrefix(requestsSubscription) }) {
+            try await createRequestSchema()
+        }
+        UserDefaults.standard.set(true, forKey: schemaKey)
+    }
+
+    /// Each zone has its own pair. The first zone's keep the names older versions gave them.
+    private static func subscriptions(for mac: PairedMac) -> (created: String, closed: String) {
+        let suffix = mac.zoneName == Link.zoneName ? "" : "-" + mac.zoneName
+        return (requestsSubscription + suffix, closedSubscription + suffix)
+    }
+
+    private static func installSubscriptions(for mac: PairedMac) async throws {
+        let cloud = mac.cloud
         guard let db = cloud.database else { return }
         try await cloud.ensureZone()
-
-        if !UserDefaults.standard.bool(forKey: schemaKey) {
-            let existing = try await db.allSubscriptions()
-            if !existing.contains(where: { $0.subscriptionID == requestsSubscription }) {
-                try await createRequestSchema()
-            }
-            UserDefaults.standard.set(true, forKey: schemaKey)
-        }
+        let ids = subscriptions(for: mac)
 
         let created = CKQuerySubscription(recordType: Link.RecordType.request, predicate: NSPredicate(value: true),
-                                          subscriptionID: requestsSubscription, options: [.firesOnRecordCreation])
+                                          subscriptionID: ids.created, options: [.firesOnRecordCreation])
         created.zoneID = cloud.zoneID
         let alert = CKSubscription.NotificationInfo()
         alert.titleLocalizationKey = "KEYNOD_TITLE"
@@ -805,7 +894,7 @@ final class PhoneModel: ObservableObject {
         created.notificationInfo = alert
 
         let closed = CKQuerySubscription(recordType: Link.RecordType.request, predicate: NSPredicate(value: true),
-                                         subscriptionID: closedSubscription, options: [.firesOnRecordDeletion])
+                                         subscriptionID: ids.closed, options: [.firesOnRecordDeletion])
         closed.zoneID = cloud.zoneID
         let silent = CKSubscription.NotificationInfo()
         silent.shouldSendContentAvailable = true
@@ -841,26 +930,42 @@ final class PhoneModel: ObservableObject {
 
     // MARK: Unpairing
 
-    func unpair() async {
-        pairingTask?.cancel()
-        PhoneKeys.deleteAll()
-        pairedMac = nil
-        requests = []
-        busy = []
-        answered = []
-        mode = nil
-        rejectedModeSignature = nil
-        awake = nil
-        rejectedAwakeSignature = nil
-        pairing = .idle
-        pairingMacName = nil
-        notificationProblem = nil
-        syncProblem = nil
-        focusedRequest = nil
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-        UIApplication.shared.unregisterForRemoteNotifications()
-        let ids = [Self.requestsSubscription, Self.closedSubscription]
-        _ = try? await LinkCloud.shared.database?.modifySubscriptions(saving: [], deleting: ids)
+    func unpair(_ mac: PairedMac) async {
+        let left = macs.filter { $0.id != mac.id }
+        do {
+            try PhoneKeys.saveMacs(left)
+        } catch {
+            phoneLog("couldn't save the paired Macs: \(error)")
+            show("Couldn't unpair: \(Self.describe(error))")
+            return
+        }
+        macs = left
+        if left.isEmpty {
+            pairingTask?.cancel()
+            pairing = .idle
+            pairingMacName = nil
+            notificationProblem = nil
+            syncProblem = nil
+            focusedRequest = nil
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            UIApplication.shared.unregisterForRemoteNotifications()
+        }
+        await forget(mac)
+    }
+
+    /// Drops what belonged to a pairing that is gone from the list: its keys, state and requests, and
+    /// its notifications unless another pairing uses the same zone.
+    private func forget(_ mac: PairedMac) async {
+        mac.keys.deleteKeys()
+        states[mac.id] = nil
+        requests.removeAll { $0.mac.slot == mac.slot && $0.mac.id == mac.id }
+        guard !macs.contains(where: { $0.zoneName == mac.zoneName }) else { return }
+        busy = busy.filter { $0.zone != mac.zoneName }
+        answered = answered.filter { $0.zone != mac.zoneName }
+        let zone = mac.zoneName
+        removeNotifications { $0.zone == zone }
+        let ids = Self.subscriptions(for: mac)
+        _ = try? await LinkCloud.shared.database?.modifySubscriptions(saving: [], deleting: [ids.created, ids.closed])
     }
 
     // MARK: Messages

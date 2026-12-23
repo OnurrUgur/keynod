@@ -239,7 +239,7 @@ enum LinkFlow {
     static func makeRequest(id: UUID = UUID(), macName: String, kind: String, who: String, command: String,
                             cwd: String, summary: String, items: [LinkRequest.Item], now: Date = Date(),
                             ttl: TimeInterval? = nil, body: String? = nil, options: [String]? = nil,
-                            input: String? = nil, images: [Data] = [], shortened: Bool = false,
+                            input: String? = nil, images: [Data] = [], agent: String? = nil, shortened: Bool = false,
                             signer: LinkSigner) throws -> LinkWaiting {
         let replyKey = P256.KeyAgreement.PrivateKey()
         // One key per field: `--env A=X/Key --env B=X/Key` names the same field twice.
@@ -251,7 +251,8 @@ enum LinkFlow {
                                   expires: now.addingTimeInterval(min(ttl ?? Link.requestTTL, limit)),
                                   kind: kind, who: who, command: command, cwd: cwd, summary: summary, items: unique,
                                   reply: replyKey.publicKey.x963Representation, body: body, options: options, input: input,
-                                  imageHashes: cappedImages.isEmpty ? nil : cappedImages.map(LinkCrypto.sha256Hex))
+                                  imageHashes: cappedImages.isEmpty ? nil : cappedImages.map(LinkCrypto.sha256Hex),
+                                  agent: agent)
         if !request.isQuestion, shortened || request.pushBody.count > Link.notificationLimit {
             request.v = Link.cardVersion
         }
@@ -430,7 +431,7 @@ enum LinkFlow {
     static func makePairReply(_ offer: PairOffer, phoneName: String, approveKey: Data, fieldKey: Data,
                               denyKey: Data) throws -> (payload: Data, mac: Data, code: String) {
         let reply = PairReply(pairing: offer.id, phoneName: phoneName, approveKey: approveKey,
-                              fieldKey: fieldKey, denyKey: denyKey)
+                              fieldKey: fieldKey, denyKey: denyKey, ownZone: offer.ownZone)
         let payload = try LinkCoding.encode(reply)
         return (payload, LinkCrypto.pairingMAC(payload, secret: offer.secret),
                 LinkCrypto.pairingCode(macKey: offer.macKey, reply: payload))
