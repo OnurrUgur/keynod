@@ -26,7 +26,7 @@ One person, a Mac, and agents that run commands. A person approves each use, and
 | Where the values are | the Mac's Keychain | your 1Password account | a provider you pick, or encrypted on the device | an encrypted `.env`; its private key in `.env.keys` or the environment | encrypted in `fnox.toml`, a password manager, a cloud store or the OS keychain |
 | Hands them to a command | `keynod run` | `op run` | `varlock run` | `dotenvx run` | `fnox exec` |
 | A person approves | each command, by name; the same one may repeat for 5 minutes, except under Claude Code and `keynod mcp` | the terminal session, until 10 minutes without use (12 hours at most) | depends on the provider | – | depends on the provider |
-| Hides values in the command's output | when the output isn't a terminal | yes, unless `--no-masking` | log redaction | when you turn it on | in its MCP server and on GitHub Actions |
+| Hides values in the command's output | when the output isn't a terminal | yes, unless `--no-masking` | log redaction | for Claude, Codex and Cursor, when you turn it on | in its MCP server and on GitHub Actions |
 | Mapping you can commit, without values | `keynod.toml` | an env file with `op://` references | `.env.schema`, with types and validation | the encrypted `.env` itself | `fnox.toml` |
 | Runs on | macOS 14+ | macOS, Linux, Windows | macOS, Linux, Windows, Docker | macOS, Linux, Windows | macOS, Linux, Windows |
 | Teams, CI and servers | no | yes | yes | yes | yes |
