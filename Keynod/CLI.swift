@@ -603,7 +603,8 @@ enum CLI {
         for entry in map.entries {
             print("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
-        var request = CLIRequest(op: "allow", cwd: cwd(), refs: map.entries.map(\.ref))
+        var request = CLIRequest(op: "allow", cwd: cwd(),
+                                 mapped: map.entries.map { CLIMapped(name: $0.name, ref: $0.ref, isFile: $0.isFile) })
         request.caller = .current(mapping: map.path, mappingDigest: map.digest)
         let reply = call(request)
         print(reply.message ?? "allowed \(shown)")

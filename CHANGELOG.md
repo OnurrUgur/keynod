@@ -4,6 +4,15 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- One approval for a whole project's keys. `keynod allow` lists a `keynod.toml` that is too long for the Touch ID dialog in Keynod's own window; look through it once, and every `keynod run` through that exact file then asks once for all of them ("15 keys you allowed in ~/acme/keynod.toml"). A secret renamed, replaced or added since needs a new `keynod allow`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+
+### Changed
+
+- Approvals say a secret's title once when several of its fields are released: `my-app .env: AUTH_SECRET, POSTGRES_URL`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+- `keynod allow` is withdrawn, like `run`, when its command stops while the approval is up. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

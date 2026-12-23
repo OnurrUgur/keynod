@@ -25,6 +25,10 @@ struct ApprovalAsk {
     /// The command and summary uncut, for the iPhone's copy (redacted, then shortened).
     var fullCommand: CommandText
     var fullSummary: String
+    /// `keynod allow` of a file the dialog can't name in full: shown in Keynod's own window before Touch ID.
+    var review: MapReview? = nil
+    /// Only this Mac can answer, because the iPhone's card couldn't show everything.
+    var macOnly = false
 }
 
 /// A request that is waiting on the iPhone. `close()` withdraws it.
