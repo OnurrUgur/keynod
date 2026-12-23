@@ -52,7 +52,7 @@ Your agent writes the second line and never sees the key. In output it captures,
 - **Claude Code plugin and hooks**: Claude's permission prompts, questions and plan approvals come to your iPhone while you're away (Remote Mode), and a skill teaches Claude to use Keynod. [Install it](#claude-code).
 - **Key Catcher**: copy an API key and a small card offers to save it to the Vault. It knows 27 key shapes (OpenAI, Anthropic, GitHub, AWS, Stripe and more). [Details](#key-catcher).
 - **Move a `.env` in one step**: [`keynod import .env`](docs/commands/import.md) stores every variable as a concealed field, with one approval.
-- **A mapping file per project**: commit a [`keynod.toml`](docs/commands/allow.md) that says which key goes into which variable (no values), allow it once with `keynod allow`, then `keynod run -- npm start`.
+- **A mapping file per project**: commit a [`keynod.toml`](docs/commands/allow.md) that says which key goes into which variable (no values), allow it once with `keynod allow`, then `keynod run -- npm start`. It works in the repository's [git worktrees](docs/commands/allow.md#git-worktrees) too, with no `.env` to copy.
 - **Your vault is yours to move**: **Export Vault…** writes one encrypted file with a password you choose, and **Import Vault…** reads it on another Mac.
 - **Any agent that runs shell commands**: Claude Code, Codex, Cursor, Gemini CLI, Antigravity. [How](#with-ai-coding-agents).
 - **Ask your iPhone from a script**: [`keynod decide`](docs/commands/decide.md) for a yes/no or a choice, `keynod code` for a verification code.

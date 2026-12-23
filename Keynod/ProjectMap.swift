@@ -225,6 +225,23 @@ enum MapGrants {
         grants.contains { $0.path == path && $0.digest == digest }
     }
 
+    enum Allowance: Equatable {
+        case itself
+        /// The same contents are allowed at the same place in this folder, the main checkout of the
+        /// git worktree the file is in.
+        case mainCheckout(String)
+    }
+
+    /// `mainCheckout` finds a worktree's main checkout (`GitWorktree.main`). It is asked only when
+    /// these exact contents were allowed somewhere, so other files are never looked at.
+    static func allowance(_ grants: [Grant], path: String, digest: String,
+                          mainCheckout: (String) -> GitWorktree.Main?) -> Allowance? {
+        if isAllowed(grants, path: path, digest: digest) { return .itself }
+        guard grants.contains(where: { $0.digest == digest }), let main = mainCheckout(path),
+              isAllowed(grants, path: main.path, digest: digest) else { return nil }
+        return .mainCheckout(main.folder)
+    }
+
     /// True when these contents of the file are allowed and the user saw every one of `fields` in full
     /// when allowing them: the same reference, naming the same field under the same title and label.
     /// A secret added, renamed or replaced since then isn't covered.
@@ -232,6 +249,16 @@ enum MapGrants {
         guard let grant = grants.first(where: { $0.path == path && $0.digest == digest }),
               let reviewed = grant.reviewed else { return false }
         return Set(fields).isSubset(of: reviewed)
+    }
+
+    /// The file whose review covers `fields` for the mapping at `path`: itself, or the same file in the
+    /// main checkout of the git worktree it is in (as in `allowance`). Nil when none does.
+    static func covering(_ grants: [Grant], path: String, digest: String, fields: [Reviewed],
+                         mainCheckout: (String) -> GitWorktree.Main?) -> String? {
+        if covers(grants, path: path, digest: digest, fields: fields) { return path }
+        guard grants.contains(where: { $0.digest == digest }), let main = mainCheckout(path),
+              covers(grants, path: main.path, digest: digest, fields: fields) else { return nil }
+        return main.path
     }
 
     /// One grant per path: allowing new contents replaces the old allowance.

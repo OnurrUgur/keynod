@@ -429,7 +429,7 @@ final class CLIServer {
             guard let mapping = caller.mapping, ApprovalText.runSeparator(caller.argv) == 2 else {
                 return .failure("refused: a project mapping is used only by `keynod run` without --env or --file")
             }
-            guard MapTrust.shared.isAllowed(path: mapping, digest: caller.mappingDigest ?? "") else {
+            guard MapTrust.shared.allowance(path: mapping, digest: caller.mappingDigest ?? "") != nil else {
                 return .failure(Self.mappingNotAllowed(mapping))
             }
         } else if caller.mapping != nil {
@@ -466,14 +466,14 @@ final class CLIServer {
             if ApprovalText.fieldsFit(fields) {
                 what = ApprovalText.fieldList(fields, budget: ApprovalText.fieldBudget)
             } else if let mapping = caller.mapping {
-                guard MapTrust.shared.covers(path: mapping, digest: caller.mappingDigest ?? "", fields: concealed.map {
+                guard let reviewed = MapTrust.shared.covering(path: mapping, digest: caller.mappingDigest ?? "", fields: concealed.map {
                     MapGrants.Reviewed(ref: $0.ref, field: $0.field.id, secret: $0.secret.title, label: $0.field.label)
                 }) else {
                     return .failure("refused: the approval dialog can't name all \(fields.count) fields in full, and you haven't "
                         + "looked through them for this file, or a secret changed since. Run `keynod allow` in your own terminal: "
                         + "it lists them in Keynod's window once, and one approval then covers a run.")
                 }
-                what = ApprovalText.reviewedFields(fields, mapping: ApprovalText.tilde(mapping, home: NSHomeDirectory()))
+                what = ApprovalText.reviewedFields(fields, mapping: ApprovalText.tilde(reviewed, home: NSHomeDirectory()))
             } else {
                 return .failure("refused: the approval dialog can't name all \(fields.count) fields in full; "
                     + "split this into several commands with fewer fields each (or shorten long titles), "
@@ -611,6 +611,11 @@ final class CLIServer {
         let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
         do {
             let removed = try MapTrust.shared.deny(path: path)
+            if case .mainCheckout(let folder)? = MapTrust.shared.allowance(path: path, digest: caller.mappingDigest ?? "") {
+                return CLIResponse(ok: true, message: (removed ? "denied \(shown) itself" : "\(shown) wasn't allowed itself")
+                    + ", but the main checkout of this git worktree, \(ApprovalText.tilde(folder, home: NSHomeDirectory())), "
+                    + "is allowed with the same contents, and that covers this file; run `keynod deny` there to deny both")
+            }
             return CLIResponse(ok: true, message: removed ? "denied \(shown): `keynod run` won't use it until it is allowed again"
                                                           : "\(shown) wasn't allowed")
         } catch {
@@ -626,7 +631,11 @@ final class CLIServer {
             return .failure("refused: no project mapping file named")
         }
         var response = CLIResponse(ok: true)
-        response.allowed = MapTrust.shared.isAllowed(path: path, digest: digest)
+        let allowance = MapTrust.shared.allowance(path: path, digest: digest)
+        response.allowed = allowance != nil
+        if case .mainCheckout(let folder)? = allowance {
+            response.allowedThrough = ApprovalText.tilde(folder, home: NSHomeDirectory())
+        }
         return response
     }
 

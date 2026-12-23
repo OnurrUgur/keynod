@@ -65,7 +65,7 @@ struct CLICaller: Codable {
     /// For "run" without --env or --file, "allow", "deny" and "mapping": the real path of the project
     /// mapping file (`keynod.toml`) the command read.
     var mapping: String?
-    /// For "run", "allow" and "mapping": `ProjectMap.digest` of the mapping file's bytes as the command read them.
+    /// For "run", "allow", "mapping" and (when it can be read) "deny": `ProjectMap.digest` of the mapping file's bytes as the command read them.
     var mappingDigest: String?
 
     static func current(exec: String? = nil, execFound: String? = nil, programIdentity: String? = nil,
@@ -142,6 +142,8 @@ struct CLIResponse: Codable {
     var choice: String?
     /// For "mapping": the mapping file is allowed with exactly the contents the command read.
     var allowed: Bool?
+    /// For "mapping": the main checkout whose allowance covers this git worktree's file, home shortened to "~".
+    var allowedThrough: String?
 
     static func failure(_ error: String) -> CLIResponse { CLIResponse(ok: false, error: error) }
 }
