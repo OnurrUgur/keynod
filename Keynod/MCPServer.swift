@@ -33,6 +33,8 @@ struct MCPMapping: Equatable {
     let entries: [Entry]
     /// The user allowed exactly these contents with `keynod allow`.
     let allowed: Bool
+    /// The main checkout whose allowance covers this file, when it is in a git worktree.
+    var allowedThrough: String?
 }
 
 /// A `keynod run` the server starts for the agent.
@@ -65,6 +67,8 @@ struct MCPToolError: Error, CustomStringConvertible {
 /// over its socket and starts `keynod run`; tests use a stand-in.
 protocol MCPBackend: AnyObject {
     func secrets() throws -> [MCPSecret]
+    /// Has the user type a missing key into Keynod's own window; only how that ended comes back.
+    func request(_ request: SecretRequest, cancel: MCPCancel) throws -> SecretRequest.Outcome
     /// The mapping that applies to `directory` (nil: the server's own folder), or nil when there is none.
     func mapping(in directory: String?) throws -> MCPMapping?
     func run(_ request: MCPRunRequest, cancel: MCPCancel) throws -> MCPRunResult
@@ -148,12 +152,15 @@ final class MCPOutputCapture {
 ///
 /// - `list_secrets`: titles, ids, tags, descriptions and field names. No value, plain or
 ///   concealed; secrets that Key Catcher recognises in a description are replaced.
+/// - `request_secret`: names a key that is missing. The user types it into Keynod's own window or
+///   declines, and the answer is only "stored", "declined" or "timed out".
 /// - `run_with_secrets`: starts `keynod run` with the agent's `--env`/`--file` references and
 ///   command, so the app's checks, approval (Touch ID or iPhone, every time inside Claude Code)
 ///   and output masking all apply unchanged. It never runs `keynod` itself.
 /// - `mapping_status`: which `keynod.toml` applies and whether the user allowed it.
 ///
-/// There is no tool to read a value, add, change, delete or import a secret, or allow a mapping.
+/// There is no tool to read a value, change, delete or import a secret, or allow a mapping, and none
+/// adds a secret without the user typing it in Keynod's own window.
 final class MCPServer {
     /// Newest first; an `initialize` asking for another version gets the newest.
     static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
@@ -167,9 +174,14 @@ final class MCPServer {
         return a secret's value. list_secrets gives the names of secrets and their fields; \
         run_with_secrets runs a command with values in its environment once the user approves it on \
         their Mac or iPhone, and replaces those values with <concealed> in the output. Never ask the \
-        user to paste a secret into the chat. If one is missing, ask them to add it in Keynod in \
-        their own terminal (keynod secret add, or keynod import for a .env file).
+        user to paste a secret into the chat. If one is missing, request_secret opens a Keynod window \
+        on their Mac where they type it, or decline. A whole .env file is theirs to add in their own \
+        terminal with keynod import.
         """
+
+    static let noKeynod = "refused: this server doesn't run keynod itself. It has no way to read, change, delete or "
+        + "import a secret or to allow a mapping; the user does those in their own terminal. "
+        + "For a key that is missing, use request_secret."
 
     private let backend: MCPBackend
     private let version: String
@@ -228,6 +240,7 @@ final class MCPServer {
         do {
             switch name {
             case "list_secrets": output = try listSecrets(arguments)
+            case "request_secret": output = try request(arguments, cancel: cancel)
             case "run_with_secrets": output = try run(arguments, cancel: cancel)
             case "mapping_status": output = try mappingStatus(arguments)
             default: return Self.error(id: id, code: -32602, "unknown tool \"\(name)\"")
@@ -273,6 +286,19 @@ final class MCPServer {
         return ToolOutput(text: Self.json(answer), isError: false)
     }
 
+    private func request(_ arguments: [String: Any], cancel: MCPCancel) throws -> ToolOutput {
+        var given: [String: String] = [:]
+        for (name, value) in arguments {
+            guard ["title", "field", "reason"].contains(name) else {
+                throw MCPToolError("unexpected \"\(name)\": a request takes title, field and reason, never a value")
+            }
+            guard let text = value as? String else { throw MCPToolError("\(name) must be a string") }
+            given[name] = text
+        }
+        let request = try SecretRequest(title: given["title"], field: given["field"], reason: given["reason"])
+        return ToolOutput(text: request.answer(try backend.request(request, cancel: cancel)), isError: false)
+    }
+
     /// A description can hold a key the user pasted by mistake: what Key Catcher recognises is replaced.
     static func redacted(_ secret: MCPSecret) -> MCPSecret {
         MCPSecret(id: secret.id, title: secret.title, details: KeyCatcher.redact(secret.details), tags: secret.tags,
@@ -315,8 +341,7 @@ final class MCPServer {
             throw MCPToolError("an argument of the command holds a NUL character")
         }
         if keynodNames.contains((program as NSString).lastPathComponent.lowercased()) {
-            throw MCPToolError("refused: this server doesn't run keynod itself. It has no way to read, add, delete or "
-                + "import a secret or to allow a mapping; the user does those in their own terminal.")
+            throw MCPToolError(noKeynod)
         }
         let env = try variables(arguments["env"], key: "env")
         let files = try variables(arguments["files"], key: "files")
@@ -381,12 +406,12 @@ final class MCPServer {
             return ToolOutput(text: "No keynod.toml in \(directory ?? "this folder") or the folders above it. "
                 + "run_with_secrets then needs env or files.", isError: false)
         }
-        var lines = ["keynod.toml: \(mapping.path)", "allowed: \(mapping.allowed ? "yes" : "no")", "maps:"]
+        var lines = ["keynod.toml: \(mapping.path)", "allowed: \(mapping.allowed ? "yes" + (mapping.allowedThrough.map { ", through \($0) (a git worktree of it)" } ?? "") : "no")", "maps:"]
         for entry in mapping.entries {
             lines.append("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
         if mapping.allowed {
-            lines.append("run_with_secrets without env or files uses it here; every run still asks the user to approve.")
+            lines.append("run_with_secrets without env or files uses it here; a run still needs the user's approval.")
         } else {
             lines.append("It isn't allowed, or it changed since it was allowed, so run_with_secrets without env or "
                 + "files is refused here. Ask the user to read it and run `keynod allow` in their own terminal: "
@@ -410,6 +435,30 @@ final class MCPServer {
                  ],
              ],
              annotations: ["readOnlyHint": true, "openWorldHint": false]),
+        tool("request_secret", title: "Ask the user for a missing key",
+             description: "Ask the user for an API key or token this task needs and list_secrets doesn't have. A Keynod "
+                 + "window opens on their Mac with the title, the field and your reason; they type or paste the key "
+                 + "there, or decline. Before you call it, tell them the window is coming and where to get the key. "
+                 + "The answer is only stored \"<title>/<field>\" (then use that reference with run_with_secrets), "
+                 + "declined or timed out (after \(Int(SecretRequest.timeout / 60)) minutes); you never get the value. "
+                 + "If they decline, don't ask again: ask in the chat how they want to go on, never for the key itself.",
+             properties: [
+                 "title": [
+                     "type": "string",
+                     "description": "Title of the new secret: the service, e.g. \"Resend\". One that exists already is refused.",
+                 ],
+                 "field": [
+                     "type": "string",
+                     "description": "Name of the field for the key (default \"\(SecretRequest.defaultField)\").",
+                 ],
+                 "reason": [
+                     "type": "string",
+                     "description": "Why you need it, in at most \(SecretRequest.reasonLimit) characters, e.g. "
+                         + "\"send the welcome email\". The user sees it as your words.",
+                 ],
+             ],
+             required: ["title"],
+             annotations: ["readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false]),
         tool("run_with_secrets", title: "Run a command with Keynod secrets",
              description: "Run a command with secrets from Keynod in its environment, without the values reaching you. "
                  + "Each run asks the user to approve it with Touch ID on their Mac or Face ID on their iPhone, showing "

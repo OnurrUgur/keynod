@@ -22,7 +22,7 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
                                    intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: "Your Mac asks for approval",
                                    options: [])
         ])
-        if PhoneModel.shared.pairedMac != nil {
+        if !PhoneModel.shared.macs.isEmpty {
             application.registerForRemoteNotifications()
             Task { await PhoneModel.shared.ensureSubscriptions() }
         }
@@ -49,7 +49,7 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        let id = PhoneModel.requestID(from: response.notification.request.content.userInfo)
+        let id = PhoneModel.requestKey(from: response.notification.request.content.userInfo)
         let action = response.actionIdentifier
         Task { @MainActor in
             let model = PhoneModel.shared
@@ -59,7 +59,7 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
                 guard let id else { return }
                 model.focus(id)
                 await model.refresh()
-                if model.startsFaceID(for: id) { await model.approve(id) }
+                if model.startsFaceID(for: id) { await model.approve(id, fromNotification: true) }
             case KeynodNotification.deny:
                 if let id { await Self.withBackgroundTime { await model.deny(id) } }
                 completionHandler()

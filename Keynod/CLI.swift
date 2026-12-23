@@ -18,12 +18,26 @@ enum CLI {
                                                  an existing one, refuses a duplicate title or Key ID).
                                                  A --concealed value is typed without echo (or read from
                                                  stdin), so it stays out of argv and shell history
+      keynod secret request --title "T" [--field "Label"] [--reason "why"]
+                                                 for agents: ask the user for a key that isn't in the
+                                                 Vault. They type it into a Keynod window on the Mac, or
+                                                 decline; prints only that it was stored
       keynod secret delete <id or full title>... permanently delete secrets and their values
                                                  (asks for approval every time; exact id or full title only)
-      keynod import <file> [--title "T"] [--dry-run]
+      keynod import <file> [--title "T"] [--map] [--plain NAME]... [--dry-run]
                                                  store the variables of a .env file as one new secret,
                                                  one concealed field per variable (asks for approval;
-                                                 never prints a value; the file itself is left as it is)
+                                                 never prints a value; the file itself is left as it is).
+                                                 --map writes a keynod.toml next to it that names them all;
+                                                 --plain keeps a setting such as PORT readable
+      keynod import --check <file> [--title "T"] which of the file's variables are in the Vault and in
+                                                 keynod.toml, by name, and whether the file can go
+      keynod scan [path]... [--json]             find keys that sit in files in plain text (this folder,
+                                                 shell profiles and history, agent settings, Claude's
+                                                 transcripts; or only the paths). Shows what and where,
+                                                 never a value; reads only, needs no approval. Exits
+                                                 with 1 when it finds a key, 0 when it doesn't, 2 on error
+                                                 or when it found none but couldn't read everything
       keynod run [--env NAME=ref]... [--file NAME=ref]... -- cmd args...
                                                  run cmd with secrets in its environment / temp files
                                                  (output that isn't a terminal shows secret values, and
@@ -45,8 +59,9 @@ enum CLI {
                                                  that forward permission prompts and questions to iPhone
       keynod hook permission | stop | question   invoked by Claude Code with JSON on stdin
       keynod mcp                                 MCP server for Claude Code and other agents (stdin/stdout):
-                                                 lists secrets by name and runs commands through
-                                                 `keynod run`; never returns a value (docs/mcp.md)
+                                                 lists secrets by name, asks the user for a missing one
+                                                 and runs commands through `keynod run`; never returns
+                                                 a value (docs/mcp.md)
 
     ref is "<secret>/<field>", e.g. "App Store Connect/Private Key". The secret
     is matched by id or by title (case-insensitive, unique substring is enough).
@@ -70,6 +85,7 @@ enum CLI {
         case "list": list(args)
         case "secret": secret(args)
         case "import": importFile(args)
+        case "scan": scan(args)
         case "run": runCommand(args)
         case "inject": inject(args)
         case "get": get(args)
@@ -127,6 +143,7 @@ enum CLI {
         if sub == "help" || sub == "--help" || sub == "-h" { print(usage); exit(0) }
         switch sub {
         case "add": secretAdd(Array(args.dropFirst()))
+        case "request": secretRequest(Array(args.dropFirst()))
         case "delete": secretDelete(Array(args.dropFirst()))
         default: fail("secret: unknown subcommand \"\(sub)\" (try `keynod secret --help`)")
         }
@@ -141,6 +158,46 @@ enum CLI {
         let reply = call(CLIRequest(op: "delete", cwd: cwd(), refs: args))
         print(reply.message ?? "deleted")
         exit(0)
+    }
+
+    /// An agent's way to a key that isn't in the Vault: the user types it into Keynod's window. This
+    /// process never sees it, and the app answers only how the request ended.
+    private static func secretRequest(_ args: [String]) -> Never {
+        var given: [String: String] = [:]
+        var i = 0
+        while i < args.count {
+            let a = args[i]
+            switch a {
+            case "--help", "-h": print(usage); exit(0)
+            case "--title", "--field", "--reason":
+                guard i + 1 < args.count else { fail("secret request: \(a) needs a value") }
+                given[a] = args[i + 1]
+                i += 1
+            default: fail("secret request: unexpected \"\(a)\" (it takes --title, --field and --reason, never a value)")
+            }
+            i += 1
+        }
+        do {
+            let request = try SecretRequest(title: given["--title"], field: given["--field"], reason: given["--reason"])
+            fputs("\(DevMode.commandName): asking for \"\(request.reference)\" in a Keynod window on this Mac\n", stderr)
+            let outcome = try send(request)
+            guard outcome == .stored else { fail(request.answer(outcome)) }
+            print(request.answer(outcome))
+            exit(0)
+        } catch {
+            fail("\(error)")
+        }
+    }
+
+    /// Waits for the user's answer. Cancelling hangs up, and the app closes the window.
+    fileprivate static func send(_ request: SecretRequest, cancel: MCPCancel? = nil) throws -> SecretRequest.Outcome {
+        let reply = try send(CLIRequest(op: "request", title: request.title,
+                                        fields: [CLIField(label: request.field, concealed: true)],
+                                        summary: request.reason), cancel: cancel)
+        guard let outcome = reply.outcome.flatMap(SecretRequest.Outcome.init(rawValue:)) else {
+            throw CLIError("Keynod gave no answer to the request")
+        }
+        return outcome
     }
 
     private static func secretAdd(_ args: [String]) -> Never {
@@ -219,14 +276,16 @@ enum CLI {
 
     // MARK: import
 
-    private static let importUsage = "usage: keynod import <file> [--title \"T\"] [--dry-run]"
+    private static let importUsage = "usage: keynod import <file> [--title \"T\"] [--map] [--plain NAME]... [--dry-run], "
+        + "or keynod import --check <file> [--title \"T\"]"
 
     /// `keynod import <file>`: the variables of a dotenv file become one new secret, one concealed
-    /// field per variable, in a single `create` request (always approved; see `CLIServer.create`).
+    /// field per variable (`--plain` names the exceptions), in a single `create` request (always approved; see `CLIServer.create`).
     /// The app names the file from this command's arguments, so they are parsed the way
     /// `ApprovalText.importSource` parses them.
     private static func importFile(_ args: [String]) -> Never {
-        var path: String?, title: String?, dryRun = false
+        var path: String?, title: String?, dryRun = false, writeMap = false, check = false
+        var plain: [String] = []
         var i = 0
         while i < args.count {
             let a = args[i]
@@ -237,7 +296,13 @@ enum CLI {
                 guard i + 1 < args.count else { fail("import: --title needs a value") }
                 title = args[i + 1]
                 i += 1
+            case "--plain":
+                guard i + 1 < args.count else { fail("import: --plain needs a variable's name") }
+                plain.append(args[i + 1])
+                i += 1
             case "--dry-run": dryRun = true
+            case "--map": writeMap = true
+            case "--check": check = true
             default:
                 guard path == nil, !a.hasPrefix("-") else { fail("import: unexpected \"\(a)\" (\(importUsage))") }
                 path = a
@@ -245,6 +310,9 @@ enum CLI {
             i += 1
         }
         guard let path else { fail(importUsage) }
+        guard !check || (!dryRun && !writeMap && plain.isEmpty) else {
+            fail("import: --check only compares names; it takes no --map, --plain or --dry-run")
+        }
         guard let file = ApprovalText.destination(path, cwd: cwd(), home: NSHomeDirectory(), realpath: realPath) else {
             fail("import: unsupported path \"\(path)\" (use an absolute, relative or ~/ path)")
         }
@@ -261,11 +329,34 @@ enum CLI {
         guard !name.isEmpty, !name.contains("\n") else { fail("import: the title must be one non-empty line") }
         let names = plan.variables.map(\.name)
         plan.notes.forEach { fputs("keynod: note: \($0)\n", stderr) }
+        if check { importCheck(plan, file: file, shown: shown, title: name) }
+        if let unknown = plain.first(where: { !names.contains($0) }) {
+            fail("import: --plain \(unknown): \(shown) has no variable of that name with a value")
+        }
+        let folder = (file as NSString).deletingLastPathComponent
+        let mapPath = folder == "/" ? "/" + ProjectMap.fileName : folder + "/" + ProjectMap.fileName
+        let entries = names.map { (name: $0, ref: "\(name)/\($0)") }
+        let map = ProjectMap.render(entries)
 
         if dryRun {
             print("would import \(names.count) variable\(names.count == 1 ? "" : "s") from \(shown) into \"\(name)\":")
-            print("  " + names.joined(separator: ", "))
+            print("  " + names.filter { !plain.contains($0) }.joined(separator: ", "))
+            if !plain.isEmpty { print("  readable, without approval: " + names.filter(plain.contains).joined(separator: ", ")) }
+            let settings = plan.variables.filter { DotEnv.looksLikeSetting($0) && !plain.contains($0.name) }.map(\.name)
+            if !settings.isEmpty {
+                print("")
+                print("These look like settings, not secrets. To keep them readable (`keynod list` shows them):")
+                print("  " + settings.map { "--plain \($0)" }.joined(separator: " "))
+            }
+            if writeMap {
+                print("")
+                print(fileExists(mapPath) ? "\(ApprovalText.tilde(mapPath, home: NSHomeDirectory())) is already there; --map would print the lines to add"
+                                          : "--map would write \(ApprovalText.tilde(mapPath, home: NSHomeDirectory()))")
+            }
             exit(0)
+        }
+        if writeMap, map == nil {
+            fail("import: a \(ProjectMap.fileName) can't name the title \"\(ApprovalText.flatten(name))\"; choose another with --title \"...\"")
         }
 
         // `secret add` never changes an existing secret; say so before asking for approval.
@@ -274,17 +365,43 @@ enum CLI {
             fail("import: a secret titled \"\(name)\" already exists; choose another with --title \"...\"")
         }
 
-        let fields = plan.variables.map { CLIField(label: $0.name, concealed: true, data: Data($0.value.utf8)) }
+        let fields = plan.variables.map { variable in
+            plain.contains(variable.name)
+                ? CLIField(label: variable.name, concealed: false, value: variable.value)
+                : CLIField(label: variable.name, concealed: true, data: Data(variable.value.utf8))
+        }
         let reply = call(CLIRequest(op: "create", cwd: cwd(), purpose: "import", title: name, fields: fields))
         print(reply.message.map { $0.replacingOccurrences(of: "created ", with: "imported into ", options: .anchored) }
             ?? "imported into \"\(name)\"")
         print("  " + names.joined(separator: ", "))
         print("")
-        print("Use them through Keynod, e.g.:")
-        print("  keynod run --env \(names[0])=\"\(name)/\(names[0])\" -- <command>")
+        // Asked only of a person at a terminal, and only when there is nothing to overwrite.
+        if !writeMap, map != nil, !fileExists(mapPath) {
+            writeMap = confirm("Write a \(ProjectMap.fileName) next to it, so `keynod run` finds them all? It holds names, no values. [Y/n] ")
+        }
+        let command = ProjectCommand.guess(contents: { smallFile(folder + "/" + $0) }, exists: { fileExists(folder + "/" + $0) })?
+            .joined(separator: " ") ?? "<your usual command>"
+        if writeMap, let map {
+            let shownMap = ApprovalText.tilde(mapPath, home: NSHomeDirectory())
+            if writeNew(mapPath, map) {
+                print("wrote \(shownMap): \(names.count) variable\(names.count == 1 ? "" : "s"), no values; safe to commit")
+            } else {
+                let mapped = Set(((try? ProjectMap.parse(smallFile(mapPath) ?? "")) ?? []).map(\.name))
+                let new = entries.filter { !mapped.contains($0.name) }
+                print("\(shownMap) is already there and was left as it is." + (new.isEmpty ? "" : " Under its [env], add:"))
+                new.forEach { print("  " + ProjectMap.line(name: $0.name, ref: $0.ref)) }
+                let old = names.filter(mapped.contains)
+                if !old.isEmpty { print("It already maps \(old.joined(separator: ", ")); check that they name what you want.") }
+            }
+            print("Next: keynod allow, then: keynod run -- \(command)")
+        } else {
+            print("Use them through Keynod, e.g.:")
+            print("  keynod run --env \(names[0])=\"\(name)/\(names[0])\" -- \(command)")
+            print("or name them all in a \(ProjectMap.fileName) (see `keynod help`).")
+        }
         print("")
-        print("The values are still in plain text in \(shown). Once nothing reads the file, delete it")
-        print("(rm \(shown)) or empty its values.")
+        print("The values are still in plain text in \(shown). `keynod import --check \(ApprovalText.shellPath(file, home: NSHomeDirectory()))` says")
+        print("whether every name in it is mapped; once nothing reads the file, delete it.")
         switch gitHistory(of: file) {
         case .tracked:
             print("warning: \(shown) is tracked by git, so these values are in the repository's history.")
@@ -296,6 +413,98 @@ enum CLI {
         print("A key that was ever committed, shared, or read by an AI agent is not safe just because it moved:")
         print("rotate it with its provider and store the new one.")
         exit(0)
+    }
+
+    /// `keynod import --check <file>`: compares names only, so it needs no approval and shows no value.
+    /// Exits 0 when every variable in the file is mapped to a field in the Vault, 1 when something isn't.
+    private static func importCheck(_ plan: DotEnv.Plan, file: String, shown: String, title: String) -> Never {
+        let names = plan.variables.map(\.name)
+        let list = call(CLIRequest(op: "list")).secrets ?? []
+        let secrets = list.map { secret in
+            Secret(id: UUID(uuidString: secret.id) ?? UUID(), title: secret.title,
+                   fields: secret.fields.map { SecretField(label: $0.label, concealed: $0.concealed) })
+        }
+        func inVault(_ ref: String) -> Bool { (try? CLIRef.resolve(ref, in: secrets)) != nil }
+        let map = findMap(nil, from: (file as NSString).deletingLastPathComponent).map { loadMap(at: $0, for: "import") }
+        let shownMap = map.map { ApprovalText.tilde($0.path, home: NSHomeDirectory()) }
+        // The secret an import of this file makes comes first, then any secret with a field of that name.
+        let own = secrets.first { CLIRef.normalize($0.title) == CLIRef.normalize(title) }
+        func stored(_ name: String) -> String? {
+            ([own].compactMap { $0 } + secrets).first { $0.fields.contains { CLIRef.normalize($0.label) == CLIRef.normalize(name) } }
+                .map { "\($0.title)/\(name)" }
+        }
+        let result = DotEnv.check(names, mapping: Dictionary(map?.entries.map { ($0.name, $0.ref) } ?? [], uniquingKeysWith: { a, _ in a }),
+                                  files: Set(map?.entries.filter(\.isFile).map(\.name) ?? []), leftOut: plan.leftOut,
+                                  inVault: inVault, stored: stored)
+
+        print("\(shown): \(names.count) variable\(names.count == 1 ? "" : "s") with a value (names compared, not values)")
+        if !result.ready.isEmpty {
+            print("in the Vault and in \(shownMap ?? ProjectMap.fileName):")
+            print("  " + result.ready.joined(separator: ", "))
+        }
+        if !result.unmapped.isEmpty {
+            print("in the Vault, not in \(shownMap ?? "a \(ProjectMap.fileName) (there is none)"); lines to add under [env]:")
+            result.unmapped.forEach { print("  " + ProjectMap.line(name: $0.name, ref: $0.ref)) }
+        }
+        if !result.broken.isEmpty {
+            print("in \(shownMap ?? ProjectMap.fileName), but nothing in the Vault matches:")
+            result.broken.forEach { print("  \($0.name) <- \($0.ref)") }
+        }
+        if !result.missing.isEmpty {
+            print("not in the Vault:")
+            print("  " + result.missing.joined(separator: ", "))
+        }
+        if !result.asFile.isEmpty {
+            print("under [files] in \(shownMap ?? ProjectMap.fileName), so a command gets a file's path, not the value:")
+            print("  " + result.asFile.joined(separator: ", "))
+        }
+        if !result.leftOut.isEmpty {
+            print("with text in the file that an import doesn't store (see the notes):")
+            print("  " + result.leftOut.joined(separator: ", "))
+        }
+        print("")
+        guard result.isComplete, let map else {
+            print("Keep the file for now: not everything in it reaches a command through Keynod.")
+            exit(1)
+        }
+        if (try? allowance(of: map))?.allowed != true { print("Next: keynod allow (\(shownMap ?? ProjectMap.fileName) isn't allowed yet).") }
+        print("Every name is mapped; values weren't compared. Check that \(shownMap ?? ProjectMap.fileName) names the secrets you mean.")
+        let rm = ApprovalText.pathDisplaysFaithfully(file) ? ": rm \(ApprovalText.shellPath(file, home: NSHomeDirectory()))" : "."
+        print("Once your project runs through `keynod run`, the file can go\(rm)")
+        exit(0)
+    }
+
+    /// A yes/no question to the person at the terminal; no when there is none.
+    private static func confirm(_ question: String) -> Bool {
+        guard isatty(0) != 0, isatty(1) != 0 else { return false }
+        print(question, terminator: "")
+        fflush(stdout)
+        guard let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return ["", "y", "yes"].contains(answer)
+    }
+
+    private static func fileExists(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0
+    }
+
+    /// A project file's text, or nil when it is missing, larger than 1 MB or not text.
+    private static func smallFile(_ path: String) -> String? {
+        var info = stat()
+        guard stat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size <= 1024 * 1024 else { return nil }
+        return try? String(contentsOfFile: path, encoding: .utf8)
+    }
+
+    /// Writes a new file; false when something is already there (nothing is ever overwritten).
+    private static func writeNew(_ path: String, _ text: String) -> Bool {
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard fd >= 0 else {
+            if errno == EEXIST { return false }
+            fail("import: the secret was stored, but \(path) could not be written: \(String(cString: strerror(errno)))")
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        handle.write(Data(text.utf8))
+        return true
     }
 
     /// The file `keynod import` reads: a regular file, not a symlink (so the approval names the
@@ -423,13 +632,15 @@ enum CLI {
             cleanup()
             fail("run: \(program) changed while waiting for approval; nothing was run")
         }
-        let status = spawn(program, command, env: env, mask: needles)
+        let status = spawn(program, command, env: env, mask: needles, noInput: reply.repeated == true)
         cleanup()
         exit(status)
     }
 
-    /// Runs `program` (an absolute path) with `command` as its arguments.
-    private static func spawn(_ program: String, _ command: [String], env: [String: String], mask needles: [Data]) -> Int32 {
+    /// Runs `program` (an absolute path) with `command` as its arguments. `noInput` is for a run nobody
+    /// was asked about: `sh` or `python3 -` would run whatever is piped in, under the same command line.
+    private static func spawn(_ program: String, _ command: [String], env: [String: String], mask needles: [Data],
+                              noInput: Bool) -> Int32 {
         let maskOut = isatty(1) == 0
         let maskErr = isatty(2) == 0
         var outPipe: [Int32] = [-1, -1]
@@ -443,6 +654,7 @@ enum CLI {
 
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
+        if noInput { posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0) }
         if maskOut { posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1) }
         if maskErr { posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2) }
 
@@ -524,6 +736,72 @@ enum CLI {
         }
     }
 
+    // MARK: scan
+
+    /// `keynod scan`: only reads files. It doesn't talk to the app, the Vault or the Keychain.
+    private static func scan(_ args: [String]) -> Never {
+        func stop(_ message: String) -> Never {
+            fputs("keynod: scan: \(message)\n", stderr)
+            exit(2)
+        }
+        var given: [String] = []
+        var json = false
+        for arg in args {
+            switch arg {
+            case "--help", "-h": print(usage); exit(0)
+            case "--json": json = true
+            default:
+                guard !arg.hasPrefix("-") else { stop("unknown option \(arg) (keynod scan [path]... [--json])") }
+                given.append(absolutePath(arg))
+            }
+        }
+        let home = NSHomeDirectory()
+        var skipped = Scan.Skipped()
+        var files: [String] = []
+        var transcripts: [String] = []
+        var named = Set<String>()
+        var notes: [String] = []
+        if given.isEmpty {
+            // The home folder and those above it are never walked: that would be everything, Documents included.
+            if Scan.holdsHome(cwd(), home: realPath(home) ?? home) {
+                notes.append("not in a project folder; go to one or name a path to scan it too")
+            } else {
+                files = Scan.files(under: cwd(), skipped: &skipped)
+            }
+            // An agent that scans its project is useful; a list of the keys in the person's shell
+            // profile isn't for it. A guardrail, not a boundary: it could read those files itself.
+            if ProcessInfo.processInfo.environment["CLAUDECODE"] != nil {
+                notes.append("inside Claude Code only the project is scanned; run it in your own terminal for the rest")
+            } else {
+                for (place, paths) in Scan.homePlaces {
+                    let found = paths.map { home + "/" + $0 }.filter { FileManager.default.fileExists(atPath: $0) }
+                        .flatMap { Scan.files(under: realPath($0) ?? $0, skipped: &skipped) }
+                    if place == .transcripts { transcripts = found } else { files += found }
+                }
+            }
+        } else {
+            for path in given {
+                guard FileManager.default.fileExists(atPath: path) else {
+                    stop("no such file or folder: \(ApprovalText.sanitize(path))")
+                }
+                let real = realPath(path) ?? path
+                named.insert(real)
+                files += Scan.files(under: real, skipped: &skipped)
+            }
+        }
+        var seen = Set<String>()
+        files = files.filter { seen.insert($0).inserted }
+        transcripts = transcripts.filter { seen.insert($0).inserted }
+        // Named by path, transcripts are listed one by one like any file.
+        let maxSize = given.isEmpty ? Scan.maxSize : Scan.maxTranscriptSize
+        var result = Scan.Result(reports: Scan.reports(files, maxSize: maxSize, named: named, skipped: &skipped),
+                                 files: files.count + transcripts.count, skipped: skipped)
+        result.transcripts = (transcripts.count, Scan.reports(transcripts, maxSize: Scan.maxTranscriptSize, skipped: &result.skipped))
+        if json { print(Scan.json(result)) } else { print(Scan.text(result, home: home)) }
+        for note in notes { fputs("keynod: scan: \(note)\n", stderr) }
+        exit(result.exitStatus)
+    }
+
     // MARK: Project mapping (keynod.toml)
 
     private struct LoadedMap {
@@ -574,11 +852,13 @@ enum CLI {
         }
     }
 
-    /// Whether the user allowed exactly these contents of the mapping file (asks the app; no approval).
-    private static func isAllowed(_ map: LoadedMap) throws -> Bool {
+    /// Whether the user allowed exactly these contents of the mapping file, and through which main
+    /// checkout when it is in a git worktree (asks the app; no approval).
+    private static func allowance(of map: LoadedMap) throws -> (allowed: Bool, through: String?) {
         var request = CLIRequest(op: "mapping", cwd: cwd())
         request.caller = .current(mapping: map.path, mappingDigest: map.digest)
-        return try send(request).allowed == true
+        let reply = try send(request)
+        return (reply.allowed == true, reply.allowedThrough)
     }
 
     private static let mapUsage = "keynod allow|deny|mapping [path to keynod.toml or its folder]"
@@ -603,7 +883,8 @@ enum CLI {
         for entry in map.entries {
             print("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
-        var request = CLIRequest(op: "allow", cwd: cwd(), refs: map.entries.map(\.ref))
+        var request = CLIRequest(op: "allow", cwd: cwd(),
+                                 mapped: map.entries.map { CLIMapped(name: $0.name, ref: $0.ref, isFile: $0.isFile) })
         request.caller = .current(mapping: map.path, mappingDigest: map.digest)
         let reply = call(request)
         print(reply.message ?? "allowed \(shown)")
@@ -623,7 +904,8 @@ enum CLI {
             fail("deny: no \(ProjectMap.fileName) in this folder or its parents")
         }
         var request = CLIRequest(op: "deny", cwd: cwd())
-        request.caller = .current(mapping: path)
+        // The contents only tell whether a main checkout still covers them; a file that is gone or broken has none.
+        request.caller = .current(mapping: path, mappingDigest: (try? readMap(at: path, for: "deny"))?.digest)
         let reply = call(request)
         print(reply.message ?? "denied")
         exit(0)
@@ -637,10 +919,11 @@ enum CLI {
                 ?? "no \(ProjectMap.fileName) in this folder or its parents"))
         }
         let map = loadMap(at: path, for: "mapping")
-        let allowed: Bool
-        do { allowed = try isAllowed(map) } catch { fail("\(error)") }
+        let allowed: Bool, through: String?
+        do { (allowed, through) = try allowance(of: map) } catch { fail("\(error)") }
         let shown = ApprovalText.tilde(map.path, home: NSHomeDirectory())
-        print("\(shown): " + (allowed ? "allowed" : "not allowed (or changed since it was allowed); `keynod allow` trusts it"))
+        print("\(shown): " + (allowed ? "allowed" + (through.map { " through \($0) (this is a git worktree of it)" } ?? "")
+            : "not allowed (or changed since it was allowed); `keynod allow` trusts it"))
         for entry in map.entries {
             print("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
@@ -826,16 +1109,18 @@ enum CLI {
         guard args.count == 1, ["permission", "stop", "question"].contains(args[0]) else {
             fail("usage: keynod hook permission|stop|question")
         }
-        if isatty(0) != 0 { fail("hook reads the JSON that Claude Code sends on stdin; it isn't meant to be run by hand") }
+        if isatty(0) != 0 { fail("hook reads the JSON that Claude Code (or Codex) sends on stdin; it isn't meant to be run by hand") }
         let stdin = FileHandle.standardInput.readDataToEndOfFile()
         if args[0] == "question" { questionHook(stdin) }
         let permission = args[0] == "permission"
         guard let ask = permission ? ClaudeHooks.permissionAsk(stdin: stdin) : ClaudeHooks.stopAsk(stdin: stdin) else { exit(0) }
+        let agent = ClaudeHooks.agent()
         if let dir = ask.cwd, dir.hasPrefix("/") { _ = FileManager.default.changeCurrentDirectoryPath(dir) }
         guard let reply = hookCall(CLIRequest(op: "ask", cwd: cwd(), kind: ask.kind, command: ask.command, summary: ask.summary,
                                               body: ask.body, options: ask.options, input: ask.input,
                                               images: ask.images.isEmpty ? nil : ask.images,
-                                              timeout: ClaudeHooks.askTimeout, requireRemote: true)) else { exit(0) }
+                                              timeout: ClaudeHooks.askTimeout, requireRemote: true,
+                                              agent: agent.rawValue)) else { exit(0) }
         let output = permission
             ? ClaudeHooks.permissionOutput(outcome: reply.outcome)
             : ClaudeHooks.stopOutput(outcome: reply.outcome, choice: reply.choice, text: reply.text)
@@ -996,9 +1281,13 @@ enum CLI {
 
     /// One request to the running app (started first if needed), answered or thrown with the
     /// message `call` prints. `keynod mcp` uses it as is: a failure there must not end the server.
-    private static func send(_ request: CLIRequest) throws -> CLIResponse {
+    /// `cancel` hangs up while the app is still working on the answer.
+    private static func send(_ request: CLIRequest, cancel: MCPCancel? = nil) throws -> CLIResponse {
         let fd = try connectLaunchingIfNeeded()
-        defer { close(fd) }
+        let connection = NSLock()
+        var isOpen = true
+        defer { connection.withLock { isOpen = false; close(fd) } }
+        cancel?.onCancel { connection.withLock { if isOpen { shutdown(fd, SHUT_RDWR) } } }
         let reply: CLIResponse
         do {
             reply = try CLIProtocol.exchange(fd, request)
@@ -1176,13 +1465,18 @@ extension CLI {
             }
         }
 
+        func request(_ request: SecretRequest, cancel: MCPCancel) throws -> SecretRequest.Outcome {
+            try CLI.send(request, cancel: cancel)
+        }
+
         func mapping(in directory: String?) throws -> MCPMapping? {
             let dir = try CLI.folder(directory)
             guard let path = CLI.findMap(nil, from: dir) else { return nil }
             let map = try CLI.readMap(at: path, for: "mapping_status")
+            let (allowed, through) = try CLI.allowance(of: map)
             return MCPMapping(path: map.path,
                               entries: map.entries.map { MCPMapping.Entry(name: $0.name, ref: $0.ref, isFile: $0.isFile) },
-                              allowed: try CLI.isAllowed(map))
+                              allowed: allowed, allowedThrough: through)
         }
 
         func run(_ request: MCPRunRequest, cancel: MCPCancel) throws -> MCPRunResult {
@@ -1192,8 +1486,7 @@ extension CLI {
             if let found = ApprovalText.executable(request.command[0], path: ProcessInfo.processInfo.environment["PATH"],
                                                    cwd: dir, isExecutable: CLI.isExecutableFile),
                CLI.realPath(found) == keynod {
-                throw MCPToolError("refused: this server doesn't run keynod itself. It has no way to read, add, delete "
-                    + "or import a secret or to allow a mapping; the user does those in their own terminal.")
+                throw MCPToolError(MCPServer.noKeynod)
             }
             // `keynod run` in a process of its own: the app reads its arguments and folder from the kernel,
             // so the approval shows exactly this command, and its output (a pipe) is masked.

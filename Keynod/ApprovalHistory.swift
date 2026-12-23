@@ -5,7 +5,7 @@ import LocalAuthentication
 /// It holds names only: never a value, the command's arguments, its environment or its output.
 struct ApprovalRecord: Codable, Equatable, Identifiable {
     enum Kind: String, Codable {
-        case run, inject, get, create, `import`, delete, allow
+        case run, inject, get, create, `import`, delete, allow, request
     }
 
     enum Decision: String, Codable {
@@ -14,7 +14,7 @@ struct ApprovalRecord: Codable, Equatable, Identifiable {
         case denied
         /// The command stopped (a timeout, Ctrl-C) while the dialog was up.
         case withdrawn
-        /// The iPhone request ran out of time.
+        /// The iPhone request, or the window for a requested key, ran out of time.
         case expired
         /// The dialog ended another way (the system cancelled it, Touch ID unavailable, an error).
         case failed
@@ -35,9 +35,13 @@ struct ApprovalRecord: Codable, Equatable, Identifiable {
     var agent: Bool
     /// The caller's working directory, home shortened to "~".
     var folder: String?
-    /// What it named: "Secret/Field" for run, inject and get, the new secret for create and import,
-    /// titles for delete, references for allow.
+    /// What it named: "Secret/Field" for run, inject, get and request, the new secret for create and
+    /// import, titles for delete, references for allow.
     var items: [String]
+    /// It ran under a repeat approval: nobody was asked this time.
+    var repeated: Bool? = nil
+    /// One line more about it, e.g. why a repeat was asked again.
+    var detail: String? = nil
 }
 
 extension ApprovalRecord.Decision {
@@ -62,12 +66,14 @@ struct ApprovalNote {
     static let itemLength = 120
     static let callerLength = 80
     static let folderLength = 200
+    static let detailLength = 160
 
     let kind: ApprovalRecord.Kind
     let caller: String?
     let agent: Bool
     let folder: String?
     let items: [String]
+    var detail: String?
 
     /// Everything is flattened to one line (no control, invisible or bidi characters) and shortened.
     init(kind: ApprovalRecord.Kind, caller: String?, agent: Bool, folder: String?, items: [String]) {
@@ -86,7 +92,15 @@ struct ApprovalNote {
     func record(_ decision: ApprovalRecord.Decision, on device: ApprovalRecord.Device?,
                 at date: Date = Date()) -> ApprovalRecord {
         ApprovalRecord(id: UUID(), date: date, kind: kind, decision: decision, device: device,
-                       caller: caller, agent: agent, folder: folder, items: items)
+                       caller: caller, agent: agent, folder: folder, items: items,
+                       detail: detail.map { Self.clean($0, Self.detailLength) })
+    }
+
+    /// A run a repeat approval let through.
+    func repeated(at date: Date = Date()) -> ApprovalRecord {
+        var record = self.record(.approved, on: nil, at: date)
+        record.repeated = true
+        return record
     }
 
     /// The caller only when it can be told reliably: not for a detached process (launchd adopted

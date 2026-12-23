@@ -4,6 +4,7 @@ import Foundation
 /// and finished turns to the paired iPhone while Remote Mode is on.
 /// `keynod hook permission|stop|question` is invoked by Claude Code; this file
 /// shapes what those hooks ask and print, and manages `~/.claude/settings.json`.
+/// Codex runs the same plugin, so the same hooks (see `Agent`).
 /// Foundation only, so unit tests compile it directly.
 enum ClaudeHooks {
     struct Ask {
@@ -20,6 +21,25 @@ enum ClaudeHooks {
         var cwd: String?
         /// Absolute paths of picture files mentioned in the text (at most four).
         var images: [String] = []
+    }
+
+    /// Whose hook this is. The phone's card names it.
+    enum Agent: String {
+        case claude, codex
+
+        var name: String {
+            switch self {
+            case .claude: return "Claude"
+            case .codex: return "Codex"
+            }
+        }
+    }
+
+    /// Set by the plugin's script when Codex runs it (an older `keynod` ignores it).
+    static let agentVariable = "KEYNOD_HOOK_AGENT"
+
+    static func agent(environment: [String: String] = ProcessInfo.processInfo.environment) -> Agent {
+        environment[agentVariable].flatMap(Agent.init(rawValue:)) ?? .claude
     }
 
     // MARK: Pictures mentioned in text
@@ -95,7 +115,9 @@ enum ClaudeHooks {
     /// covers the whole call, so the phone must show all of it.
     static func permissionAsk(stdin: Data) -> Ask? {
         guard let json = object(stdin), let tool = json["tool_name"] as? String, !tool.isEmpty else { return nil }
-        let input = json["tool_input"] as? [String: Any] ?? [:]
+        // Input in a form this can't show in full (not an object) isn't sent either.
+        let raw = json["tool_input"] ?? [String: Any]()
+        guard let input = raw as? [String: Any] else { return nil }
         let summary = summary(tool: tool, input: input, limit: .max)
         let body = readable(input, limit: .max)
         guard summary.count <= permissionSummaryLimit, (body?.count ?? 0) <= permissionBodyLimit else { return nil }

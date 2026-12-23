@@ -12,7 +12,8 @@ enum ApprovalText {
     /// dialog never cuts the reason itself.
     static let phoneHint = " \u{2014} or approve on your iPhone"
     static let reasonLimit = 260 - phoneHint.count - (DevMode.isOn ? DevMode.approvalLabel.count : 0)
-    /// Maximum rendered command length on the iPhone approval card.
+    /// Maximum rendered command length on the iPhone approval card, for a request that also fits
+    /// the Touch ID text. One that doesn't is sent whole: the card shows any length.
     static let phoneCommandLimit = 160
 
     static let ellipsis = "\u{2026}"
@@ -85,6 +86,16 @@ enum ApprovalText {
     static func tilde(_ path: String, home: String) -> String {
         guard !home.isEmpty, path == home || path.hasPrefix(home + "/") else { return path }
         return "~" + path.dropFirst(home.count)
+    }
+
+    /// `path` as it can be pasted into a shell, with the home folder as "~" (outside the quotes, where it still expands).
+    static func shellPath(_ path: String, home: String) -> String {
+        let short = tilde(path, home: home)
+        let lead = short.hasPrefix("~/") ? "~/" : ""
+        let rest = String(short.dropFirst(lead.count))
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+@%:,")
+        if rest.unicodeScalars.allSatisfy({ safe.contains($0) }) { return lead + rest }
+        return lead + "'" + rest.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     // MARK: Paths and programs (shared by the command and the app)
@@ -183,8 +194,8 @@ enum ApprovalText {
 
     /// The file a `keynod import` command line names, resolved like a destination
     /// (see `destination`): the one argument after `import` that isn't a flag,
-    /// where `--title` takes a value and `--dry-run` takes none. Nil when there
-    /// isn't exactly one, or another flag appears. The command parses its
+    /// where `--title` and `--plain` take a value and `--map`, `--check` and
+    /// `--dry-run` take none. Nil when there isn't exactly one, or another flag appears. The command parses its
     /// arguments the same way, so the approval names the file it read.
     static func importSource(argv: [String], cwd: String, home: String, realpath: (String) -> String?) -> String? {
         guard argv.count >= 3, argv[1] == "import" else { return nil }
@@ -192,12 +203,12 @@ enum ApprovalText {
         var i = 2
         while i < argv.count {
             let argument = argv[i]
-            if argument == "--title" {
+            if argument == "--title" || argument == "--plain" {
                 guard i + 1 < argv.count else { return nil }
                 i += 2
                 continue
             }
-            if argument == "--dry-run" {
+            if ["--dry-run", "--map", "--check"].contains(argument) {
                 i += 1
                 continue
             }
@@ -223,7 +234,7 @@ enum ApprovalText {
         var text = "\(tool) \(purpose)"
         if purpose == "run", let dd = runSeparator(argv), dd + 1 < argv.count {
             return CommandText(lead: flatten(text + " --"), program: displayArgument(exec ?? argv[dd + 1]),
-                               arguments: argv[(dd + 2)...].map(displayArgument).joined(separator: " "))
+                               arguments: argv[(dd + 2)...].map { displayArgument($0) }.joined(separator: " "))
         } else if purpose == "inject" {
             if let target { text += " --to " + tilde(target, home: home) }
             if argv.dropFirst(2).contains("--force") { text += " --force" }
@@ -238,11 +249,12 @@ enum ApprovalText {
     /// backslash or line break, so `sh -c "a b"` and `sh -c a b` look different.
     /// Arguments with other invisible characters are refused before this
     /// (`argumentsDisplayFaithfully`).
-    static func displayArgument(_ argument: String) -> String {
+    /// `lineBreak` is what a line break shows as (Keynod's own window also starts a new line).
+    static func displayArgument(_ argument: String, lineBreak: String = "\\n") -> String {
         var shown = ""
         for s in argument.unicodeScalars {
             switch s {
-            case "\n": shown += "\\n"
+            case "\n": shown += lineBreak
             case "\r": shown += "\\r"
             case "\t": shown += "\\t"
             case "'": shown += "'\\''"
@@ -284,13 +296,15 @@ enum ApprovalText {
 
     /// The iPhone's copy of an approval command: from the uncut text, redacted
     /// first, shortened last (so a secret can't straddle the cut).
-    static func phoneCommand(_ command: CommandText, redact: (String) -> String) -> String {
-        command.mapped(redact).render(phoneCommandLimit)
+    static func phoneCommand(_ command: CommandText, whole: Bool = false, redact: (String) -> String) -> String {
+        let shown = command.mapped(redact)
+        return whole ? shown.full : shown.render(phoneCommandLimit)
     }
 
     /// The iPhone's copy of an approval summary, in the same order.
-    static func phoneSummary(_ summary: String, redact: (String) -> String) -> String {
-        elideEnd(flatten(redact(sanitize(summary))), 400)
+    static func phoneSummary(_ summary: String, whole: Bool = false, redact: (String) -> String) -> String {
+        let shown = flatten(redact(sanitize(summary)))
+        return whole ? shown : elideEnd(shown, 400)
     }
 
     /// How a parent process is named in "who": this program's own MCP server (`keynod mcp`: the
@@ -325,11 +339,108 @@ enum ApprovalText {
     /// A field name longer than this is shortened in the middle.
     static let fieldNameLimit = 60
 
+    /// A field as an approval names it: the title of its secret and its label.
+    struct FieldName: Hashable {
+        let secret: String
+        let label: String
+
+        init(secret: String, label: String) {
+            self.secret = secret
+            self.label = label
+        }
+
+        /// A `<secret>/<field>` reference as a mapping file writes it, split at its last slash.
+        init(reference: String) {
+            guard let slash = reference.lastIndex(of: "/") else {
+                secret = ""
+                label = reference
+                return
+            }
+            secret = String(reference[..<slash])
+            label = String(reference[reference.index(after: slash)...])
+        }
+
+        /// "OpenAI/Key".
+        var full: String { secret.isEmpty ? label : secret + "/" + label }
+    }
+
+    /// `fields` with those of one secret next to each other, in the order the secrets first appear.
+    private static func grouped(_ fields: [FieldName]) -> [(secret: String, labels: [String])] {
+        var order: [String] = []
+        var labels: [String: [String]] = [:]
+        for field in fields {
+            if labels[field.secret] == nil { order.append(field.secret) }
+            labels[field.secret, default: []].append(field.label)
+        }
+        return order.map { ($0, labels[$0] ?? []) }
+    }
+
+    /// The fields as an approval names them. Several fields of one secret say its title once
+    /// ("my-app .env: AUTH_SECRET, POSTGRES_URL"); a field on its own stays "OpenAI/Key". Groups are
+    /// set apart by "; ", so a label can't be read as belonging to the next secret.
+    static func fieldText(_ fields: [FieldName]) -> String {
+        let groups = grouped(fields)
+        func short(_ text: String) -> String { elideMiddle(flatten(text), fieldNameLimit) }
+        let parts = groups.map { group in
+            group.labels.count == 1
+                ? short(FieldName(secret: group.secret, label: group.labels[0]).full)
+                : short(group.secret) + ": " + group.labels.map(short).joined(separator: ", ")
+        }
+        return parts.joined(separator: groups.contains { $0.labels.count > 1 } ? "; " : ", ")
+    }
+
+    /// True when every field shows in full in the dialog (no name shortened, no "+N more").
+    static func fieldsFit(_ fields: [FieldName]) -> Bool {
+        let whole = grouped(fields).allSatisfy { group in
+            guard group.labels.count > 1 else {
+                return flatten(FieldName(secret: group.secret, label: group.labels[0]).full).count <= fieldNameLimit
+            }
+            return ([group.secret] + group.labels).allSatisfy { flatten($0).count <= fieldNameLimit }
+        }
+        return whole && fieldText(fields).count <= fieldBudget
+    }
+
+    /// The fields as `fieldText` names them, as many as fit in `budget`, then "+N more".
+    static func fieldList(_ fields: [FieldName], budget: Int) -> String {
+        let ordered = grouped(fields).flatMap { group in group.labels.map { FieldName(secret: group.secret, label: $0) } }
+        func more(_ shown: Int) -> String { shown < ordered.count ? " +\(ordered.count - shown) more" : "" }
+        var best: String?
+        for count in ordered.indices.map({ $0 + 1 }) {
+            let text = fieldText(Array(ordered.prefix(count)))
+            if text.count > budget { break }
+            if text.count + more(count).count <= budget { best = text + more(count) }
+        }
+        if let best { return best }
+        guard let first = ordered.first else { return "" }
+        return elideEnd(fieldText([first]), max(budget - more(1).count, 8)) + more(1)
+    }
+
+    /// What a `keynod run` through a mapping file names when its keys don't all fit: how many there
+    /// are, the file, then as many names as fit. Only for a file whose whole list the user looked
+    /// through when allowing it (see `MapGrants.covers`).
+    static func reviewedFields(_ fields: [FieldName], mapping: String) -> String {
+        let lead = "\(fields.count) keys you allowed in \(elideStart(flatten(mapping), 40)): "
+        return lead + fieldList(fields, budget: max(fieldBudget - lead.count, 20))
+    }
+
     /// True when every name shows in full in the dialog (none shortened, no "+N more").
     /// Requests that don't fit are refused rather than shown in part.
     static func fieldsFit(_ fields: [String]) -> Bool {
         let names = fields.map(flatten)
         return names.allSatisfy { $0.count <= fieldNameLimit } && names.joined(separator: ", ").count <= fieldBudget
+    }
+
+    /// What the approval of a `keynod import --plain` names: first the variables that will be readable
+    /// without an approval, each in full, then the new secret (a long title is shortened in the middle).
+    /// Nil when that doesn't fit: Keynod's own window then lists them all, never "+N more".
+    static func importNames(title: String, count: Int, readable: [String]) -> [String]? {
+        guard let first = readable.first else { return nil }
+        var names = ["readable without approval: \(first)"] + readable.dropFirst()
+        let title = flatten(title), tail = " with \(count) field\(count == 1 ? "" : "s")"
+        let room = fieldBudget - names.joined(separator: ", ").count - 2 - tail.count
+        guard room >= min(title.count, 12) else { return nil }
+        names.append(elideMiddle(title, min(room, fieldNameLimit - tail.count)) + tail)
+        return fieldsFit(names) ? names : nil
     }
 
     /// Field names, as many as fit in `budget`, then "+N more". A single long
@@ -356,15 +467,19 @@ enum ApprovalText {
     /// True when `command` fits both the Touch ID dialog and the iPhone card
     /// without shortening its arguments, program file name, or `inject` path.
     /// (Only the middle of a `run` program's folder may be shortened.)
-    static func commandFits(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
+    static func commandFits(command: CommandText, who: String, cwd: String, verb: String, what: String,
                             limit: Int = reasonLimit) -> Bool {
-        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, fields: fields, limit: limit)
+        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, what: what, limit: limit)
         return command.fitsInFull(within: min(layout.room, phoneCommandLimit))
     }
 
-    private static func reasonLayout(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
-                                     limit: Int) -> (what: String, who: String, cwd: String, room: Int) {
-        let what = fieldList(fields, budget: fieldBudget)
+    static func commandFits(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
+                            limit: Int = reasonLimit) -> Bool {
+        commandFits(command: command, who: who, cwd: cwd, verb: verb, what: fieldList(fields, budget: fieldBudget), limit: limit)
+    }
+
+    private static func reasonLayout(command: CommandText, who: String, cwd: String, verb: String, what: String,
+                                     limit: Int) -> (who: String, cwd: String, room: Int) {
         let who = flatten(who), cwd = flatten(cwd)
         func overhead(_ whoBudget: Int, _ cwdBudget: Int) -> Int {
             let w = elideMiddle(who, whoBudget), c = elideStart(cwd, cwdBudget)
@@ -376,7 +491,7 @@ enum ApprovalText {
             if cwdBudget > 16 { cwdBudget -= 4 } else { whoBudget -= 4 }
         }
         let room = max(limit - overhead(whoBudget, cwdBudget), 24)
-        return (what, elideMiddle(who, whoBudget), elideStart(cwd, cwdBudget), room)
+        return (elideMiddle(who, whoBudget), elideStart(cwd, cwdBudget), room)
     }
 
     /// The Touch ID dialog text, at most `limit` characters. Field names get up
@@ -391,9 +506,15 @@ enum ApprovalText {
 
     static func reason(command: CommandText, who: String, cwd: String, verb: String, fields: [String],
                        limit: Int = reasonLimit) -> String {
-        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, fields: fields, limit: limit)
+        reason(command: command, who: who, cwd: cwd, verb: verb, what: fieldList(fields, budget: fieldBudget), limit: limit)
+    }
+
+    /// The same, with what the approval covers already worded (`fieldList`, `reviewedFields`).
+    static func reason(command: CommandText, who: String, cwd: String, verb: String, what: String,
+                       limit: Int = reasonLimit) -> String {
+        let layout = reasonLayout(command: command, who: who, cwd: cwd, verb: verb, what: what, limit: limit)
         let rendered = command.render(layout.room)
-        let full = "allow \"\(rendered)\" from \(layout.who)\(layout.cwd.isEmpty ? "" : " in " + layout.cwd) to \(verb): \(layout.what)"
+        let full = "allow \"\(rendered)\" from \(layout.who)\(layout.cwd.isEmpty ? "" : " in " + layout.cwd) to \(verb): \(what)"
         return full.count > limit ? elideEnd(full, limit) : full
     }
 
@@ -407,6 +528,28 @@ enum ApprovalText {
             data.append(0)
         }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// A digest per variable, so a repeat approval can say which one is different. The name is part
+    /// of it, so equal values don't look equal.
+    static func variableDigests(_ environment: [String: String]) -> [String: String] {
+        environment.reduce(into: [:]) { digests, variable in
+            digests[variable.key] = SHA256.hash(data: Data("\(variable.key)=\(variable.value)".utf8)).prefix(16)
+                .map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    /// What a repeat approval is tied to: for an agent, its own process (the nearest Claude Code in the
+    /// chain, else the nearest `keynod mcp`), by pid and start time, because it starts a new shell for
+    /// every command; otherwise the shell the command was typed in. Nil when that can't be told.
+    static func repeatAnchor(parentPID: pid_t?, parentStart: UInt64?, chainCut: Bool,
+                             chain: [(pid: pid_t, start: UInt64?, isClaude: Bool, isMCPServer: Bool)]) -> String? {
+        guard !chainCut else { return nil }
+        if let agent = chain.first(where: \.isClaude) ?? chain.first(where: \.isMCPServer) {
+            return agent.start.map { "agent:\(agent.pid)@\($0)" }
+        }
+        guard let pid = parentPID, pid > 1, let start = parentStart else { return nil }
+        return "parent:\(pid)@\(start)"
     }
 
     /// What the grace window is tied to: the immediate parent, by pid and start
@@ -441,7 +584,8 @@ enum ApprovalText {
                           environment: environment, extra: extra, anchor: anchor)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return (try? encoder.encode(scope)).map { String(decoding: $0, as: UTF8.self) }
+        // A digest of the bytes: as text, canonically equivalent arguments would compare equal.
+        return (try? encoder.encode(scope)).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
     }
 }
 

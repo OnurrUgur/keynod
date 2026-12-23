@@ -19,6 +19,8 @@ jobs:
         run: sh .github/scripts/test-plugin-hook.sh
       - name: Test the Homebrew cask
         run: sh .github/scripts/test-cask.sh
+      - name: Check the documentation's links and version
+        run: python3 .github/scripts/test-docs.py
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project

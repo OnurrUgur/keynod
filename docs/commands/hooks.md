@@ -15,4 +15,4 @@ keynod hooks uninstall   # removes only Keynod's entries
 
 What the hooks do, and when they stay silent: README, [Claude Code hooks and Remote Mode](../../README.md#claude-code-hooks-and-remote-mode).
 
-`keynod hook permission|stop|question` is what Claude Code runs, with its JSON on stdin; it isn't meant to be run by hand. Set `KEYNOD_HOOKS_OFF=1` to turn the hooks off for one Claude session, such as an automated run.
+`keynod hook permission|stop|question` is what Claude Code (and Codex, through the plugin) runs, with its JSON on stdin; it isn't meant to be run by hand. Set `KEYNOD_HOOKS_OFF=1` to turn the hooks off for one Claude session, such as an automated run.

@@ -56,7 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.statusBar.toggle()
         }
 
-        if Store.shared.secrets.isEmpty { openMain(select: nil) }
+        if SetupWindowController.shouldOpenAtLaunch {
+            openSetup()
+        } else if Store.shared.secrets.isEmpty {
+            openMain(select: nil)
+        }
         var notices: [Notice] = []
         if DevMode.isOn {
             notices.append(Notice(title: "This is a Keynod development build", text: """
@@ -177,7 +181,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openMain(select: nil)
+        if SetupWindowController.shared.isOpen, mainWindow?.isVisible != true {
+            openSetup()
+        } else {
+            openMain(select: nil)
+        }
         return true
     }
 
@@ -232,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         guard (notification.object as? NSWindow) === mainWindow else { return }
-        settleDockIcon()
+        settleDockIcon(windowOpen: SetupWindowController.shared.isOpen)
         VaultSession.shared.lock()
     }
 
@@ -245,6 +253,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func openSettings() {
         openMain(section: .settings)
+    }
+
+    /// In the Dock while it is open, so it is easy to come back to from a terminal.
+    @MainActor @objc func openSetup() {
+        NSApp.setActivationPolicy(.regular)
+        SetupWindowController.shared.show { [weak self] in
+            self?.settleDockIcon(windowOpen: self?.mainWindow?.isVisible == true)
+        }
     }
 
     @objc private func openApprovals() {
@@ -299,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         submenu("Keynod", [
             item("Settings\u{2026}", #selector(openSettings), ",", target: self),
+            item("Set Up Keynod\u{2026}", #selector(openSetup), "", target: self),
             item("Recent Approvals", #selector(openApprovals), "", target: self),
             item("Trust Current Vault\u{2026}", #selector(trustCurrentVault), "", target: self),
             login,
