@@ -32,9 +32,11 @@ Keynod opens a window on the Mac. It names the secret and field, who asks and fr
 - `--field "Label"`: the field's name (default `Key`). Title and field together are at most 59 characters, so later approvals can name them in full.
 - `--reason "why"`: at most 200 characters.
 
+The title and field can't contain double quotes; in the reason they become `'`.
+
 It prints `stored "Resend/Key"` and nothing else about the key. If you decline, or don't answer within 9 minutes, it exits with an error that says `declined` or `timed out`. Stopping the command closes the window. Give it that long when an agent's own command timeout is shorter.
 
-One request can be open at a time, and after three in a row that ended without a key Keynod opens none for a while. The iPhone isn't asked. A key that comes as a file (such as a `.p8`) goes in with `add --file` or in the app.
+One request can be open at a time, and after three in a row that ended without a key Keynod opens none for 10 minutes. The iPhone isn't asked. A key that comes as a file (such as a `.p8`) goes in with `add --file` or in the app.
 
 ## Delete
 

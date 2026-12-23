@@ -101,7 +101,7 @@ Paste this into the file your agent reads for instructions: `AGENTS.md` for Code
 - API keys and credentials live in Keynod. Run `keynod list` to see what exists: names, field labels and non-secret values only.
 - Use a secret without reading it: `keynod run --env VAR="<secret>/<field>" -- <command>`, or write it to a git-ignored file with `keynod inject "<secret>/<field>" --to <path>`. The user approves each use with Touch ID.
 - Never print or read secret values, never use `keynod get`, and never paste a key into the chat or a file that is committed.
-- If more than one secret could fit, ask the user which one. If none does, run `keynod secret request --title "<Service>" --reason "<why>"`: the user types the key into a Keynod window, or declines.
+- If more than one secret could fit, ask the user which one. If none does, run `keynod secret request --title "<Service>" --reason "<why>"`: the user types the key into a Keynod window, or declines. Give that command 10 minutes.
 ```
 
 The same for every agent: the approval names the exact command, and captured output is masked. Inside Claude Code every `run` and `inject` asks again, because an agent can change what an approved command reads (a script, a `Makefile`) and run it once more. Commands an agent starts through [`keynod mcp`](docs/mcp.md) are treated the same way, whichever client started the server. Outside those, the identical command from the same shell may repeat for 5 minutes without asking; other agents' shell commands aren't recognised, so they get that window too. Only Claude Code and `keynod mcp` get the guard that refuses `keynod get --reveal` and `keynod allow`; with other agents' shell commands, the instruction above is what keeps them away from `get`.

@@ -878,8 +878,12 @@ final class CLIApprovals {
 
     /// Touch ID (or the Mac password, in the system's own dialog) for what the user is doing in a
     /// Keynod window. This Mac only, every time, and not listed in Recent Approvals: the caller does that.
+    /// `abandoned` is checked once a second, also while another request's dialog is up.
     func confirmOnMac(_ reason: String, abandoned: () -> Bool) throws {
-        promptLock.lock(); defer { promptLock.unlock() }
+        while !promptLock.lock(before: Date().addingTimeInterval(1)) {
+            if abandoned() { throw WithdrawnError() }
+        }
+        defer { promptLock.unlock() }
         if abandoned() { throw WithdrawnError() }
         let race = ApprovalRace<CLIApproval>()
         let context = LAContext()

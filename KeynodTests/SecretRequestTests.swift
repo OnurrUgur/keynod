@@ -28,6 +28,15 @@ final class SecretRequestTests: XCTestCase {
         XCTAssertNoThrow(try request("Resend", "Key", String(repeating: "a", count: SecretRequest.reasonLimit)))
     }
 
+    func testNothingAskedForCanLeaveItsQuotes() throws {
+        for quote in ["\"", "\u{201C}", "\u{201D}"] {
+            XCTAssertThrowsError(try request("Resend\(quote) x"), quote)
+            XCTAssertThrowsError(try request("Resend", "Key\(quote)"), quote)
+            XCTAssertEqual(try request("Resend", "Key", "a\(quote) b").reason, "a' b")
+        }
+        XCTAssertEqual(try request("Ünal's app").title, "Ünal's app")
+    }
+
     func testAStoredKeyFitsALaterApproval() throws {
         let longest = String(repeating: "t", count: ApprovalText.fieldNameLimit - 4)
         XCTAssertTrue(ApprovalText.fieldsFit([try request(longest).reference]))
@@ -81,7 +90,21 @@ final class SecretRequestTests: XCTestCase {
             limit.close(outcome, at: at)
         }
         XCTAssertNotNil(limit.open(at: start.addingTimeInterval(180)))
-        XCTAssertNil(limit.open(at: start.addingTimeInterval(SecretRequestLimit.pause)))
+        XCTAssertNotNil(limit.open(at: start.addingTimeInterval(SecretRequestLimit.pause)))
+        XCTAssertNil(limit.open(at: start.addingTimeInterval(120 + SecretRequestLimit.pause)))
+    }
+
+    func testWindowsNobodyAnswersPauseRequestsToo() {
+        var limit = SecretRequestLimit()
+        var now = Date()
+        for _ in 0..<SecretRequestLimit.refusals {
+            XCTAssertNil(limit.open(at: now))
+            now += SecretRequest.timeout
+            limit.close(.timedOut, at: now)
+        }
+        XCTAssertNotNil(limit.open(at: now))
+        XCTAssertNotNil(limit.open(at: now + SecretRequestLimit.pause - 1))
+        XCTAssertNil(limit.open(at: now + SecretRequestLimit.pause))
     }
 
     func testAStoredKeyEndsTheCount() {

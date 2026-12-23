@@ -76,7 +76,9 @@ When a task needs a key you haven't stored, Claude calls `request_secret` with, 
 { "title": "Resend", "field": "Key", "reason": "send the welcome email" }
 ```
 
-A Keynod window opens on your Mac: what is asked for, who asks and from which folder, and the reason in the agent's own words. Paste the key and confirm with Touch ID, or decline; saying no is fine. Claude can then use `"Resend/Key"` with `run_with_secrets`, which asks you as always. The window closes after 9 minutes, or when the call is cancelled. After three requests in a row without a key, Keynod opens no more for a while.
+A Keynod window opens on your Mac: what is asked for, who asks and from which folder, and the reason in the agent's own words. Paste the key and confirm with Touch ID, or decline; saying no is fine. Claude can then use `"Resend/Key"` with `run_with_secrets`, which asks you as always. The window closes after 9 minutes, or when the call is cancelled. After three requests in a row without a key, Keynod opens no more for 10 minutes.
+
+If your MCP client limits how long a tool call may take, allow this server 10 minutes. A client that gives up sooner closes the window while you are still fetching the key, and that counts as a request without one.
 
 ## Limits
 

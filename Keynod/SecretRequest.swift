@@ -40,11 +40,13 @@ struct SecretRequest: Equatable {
                 throw Problem("a title or field name can't hold line breaks, repeated spaces or invisible characters")
             }
             guard !name.contains("/") else { throw Problem("a title or field name can't contain \"/\"") }
+            // The window quotes these names: one with a quote in it could go on in Keynod's voice.
+            guard !name.contains(where: Self.isQuote) else { throw Problem("a title or field name can't contain double quotes") }
         }
         guard ApprovalText.fieldsFit(["\(title)/\(field)"]) else {
             throw Problem("the title and field name are too long: together at most \(ApprovalText.fieldNameLimit - 1) characters")
         }
-        let reason = ApprovalText.flatten(reason ?? "")
+        let reason = String(ApprovalText.flatten(reason ?? "").map { Self.isQuote($0) ? "'" : $0 })
         guard reason.count <= Self.reasonLimit else {
             throw Problem("the reason is too long: at most \(Self.reasonLimit) characters")
         }
@@ -52,6 +54,8 @@ struct SecretRequest: Equatable {
         self.field = field
         self.reason = reason.isEmpty ? nil : reason
     }
+
+    private static func isQuote(_ c: Character) -> Bool { "\"\u{201C}\u{201D}\u{201E}\u{201F}\u{2033}\u{FF02}".contains(c) }
 
     /// All that the asker hears.
     func answer(_ outcome: Outcome) -> String {
@@ -99,15 +103,20 @@ struct SecretRequestLimit {
     static let pause: TimeInterval = 10 * 60
 
     private var isOpen = false
-    private var refused: [Date] = []
+    /// Requests in a row that ended without a key, and when the last one did.
+    private var refused = 0
+    private var lastRefused = Date.distantPast
 
     /// Why no window may open now, or nil: then it counts as open until `close`.
     mutating func open(at now: Date) -> String? {
         if isOpen { return "refused: another request for a key is waiting on the user's Mac; wait for its answer" }
-        refused.removeAll { now.timeIntervalSince($0) >= Self.pause || $0 > now }
-        if refused.count >= Self.refusals {
-            return "refused: the last \(Self.refusals) requests for a key ended without one; talk to the user "
-                + "before you ask again (possible \(Int(Self.pause / 60)) minutes after the first of them)"
+        if refused >= Self.refusals {
+            // A clock set back ends the pause instead of stretching it.
+            if (0..<Self.pause).contains(now.timeIntervalSince(lastRefused)) {
+                return "refused: the last \(Self.refusals) requests for a key ended without one; talk to the user "
+                    + "before you ask again (possible \(Int(Self.pause / 60)) minutes after the last of them)"
+            }
+            refused = 0
         }
         isOpen = true
         return nil
@@ -116,6 +125,11 @@ struct SecretRequestLimit {
     /// `nil`: it ended in an error.
     mutating func close(_ outcome: SecretRequest.Outcome?, at now: Date) {
         isOpen = false
-        if outcome == .stored { refused = [] } else { refused.append(now) }
+        if outcome == .stored {
+            refused = 0
+        } else {
+            refused += 1
+            lastRefused = now
+        }
     }
 }
