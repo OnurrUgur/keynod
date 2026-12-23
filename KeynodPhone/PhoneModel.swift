@@ -358,7 +358,10 @@ final class PhoneModel: ObservableObject {
 
     // MARK: Approving, denying, and answering
 
-    func approve(_ id: RequestKey) async { await respond(id, .approve) }
+    /// `fromNotification`: only the notification was on screen, not the card.
+    func approve(_ id: RequestKey, fromNotification: Bool = false) async {
+        await respond(id, .approve, fromNotification: fromNotification)
+    }
     func deny(_ id: RequestKey) async { await respond(id, .deny) }
 
     func answer(_ id: RequestKey, choice: String?, text: String?) async {
@@ -388,7 +391,7 @@ final class PhoneModel: ObservableObject {
         case notOpen, alreadyAnswered, changed, notActive
     }
 
-    private func respond(_ id: RequestKey, _ reply: Reply) async {
+    private func respond(_ id: RequestKey, _ reply: Reply, fromNotification: Bool = false) async {
         guard let mac = macs.first(where: { $0.zoneName == id.zone }), !busy.contains(id) else { return }
         busy.insert(id)
         defer { busy.remove(id) }
@@ -402,6 +405,11 @@ final class PhoneModel: ObservableObject {
             switch reply {
             case .approve:
                 guard open.request.needsFaceID else { focus(id); return }
+                if fromNotification, open.request.isCardOnly {
+                    focus(id)
+                    show("Read the whole request, then approve it here")
+                    return
+                }
                 signed = try await approval(for: open)
             case .deny:
                 signed = try signedWithDenyKey(for: mac) { try LinkFlow.deny(open.request, payload: open.payload, denyKey: $0) }

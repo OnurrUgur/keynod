@@ -97,6 +97,7 @@ targets:
       - Keynod/ProjectMap.swift
       - Keynod/GitWorktree.swift
       - Keynod/MapReview.swift
+      - Keynod/ApprovalDetails.swift
       - Keynod/ClaudeHooks.swift
       - Keynod/QuestionImages.swift
       - Keynod/KeyCatcher.swift

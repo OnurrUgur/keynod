@@ -29,6 +29,10 @@ struct ApprovalAsk {
     var review: MapReview? = nil
     /// Only this Mac can answer, because the iPhone's card couldn't show everything.
     var macOnly = false
+    /// The whole request, for Keynod's own window.
+    var details: ApprovalDetails? = nil
+    /// The Touch ID text has no room for all of it, so the window shows it (and the iPhone's card gets it whole).
+    var needsWindow = false
 }
 
 /// A request that is waiting on the iPhone. `close()` withdraws it.
@@ -828,11 +832,15 @@ final class PhoneLink {
         // This copy goes to iCloud and a push notification. Built from the uncut texts:
         // sanitized, then secrets replaced, then shortened, so none can straddle a cut
         // (the Touch ID text on the Mac keeps the command as it is).
+        let summary = ApprovalText.phoneSummary(ask.fullSummary, whole: ask.needsWindow, redact: KeyCatcher.redact)
         return try LinkFlow.makeRequest(macName: Self.macName, kind: ask.kind, who: ask.who,
-                                        command: ApprovalText.phoneCommand(ask.fullCommand, redact: { CLIServer.redacted($0) }),
+                                        command: ApprovalText.phoneCommand(ask.fullCommand, whole: ask.needsWindow,
+                                                                           redact: { CLIServer.redacted($0) }),
                                         cwd: ask.cwd,
-                                        summary: ApprovalText.phoneSummary(ask.fullSummary, redact: KeyCatcher.redact),
-                                        items: items, signer: try macSigner())
+                                        summary: summary, items: items,
+                                        shortened: summary != ApprovalText.phoneSummary(ask.fullSummary, whole: true,
+                                                                                        redact: KeyCatcher.redact),
+                                        signer: try macSigner())
     }
 
     func write(_ waiting: LinkWaiting, images: [Data] = [], to cloud: LinkCloud, giveUp: () -> Bool) async throws {
@@ -844,7 +852,9 @@ final class PhoneLink {
         record[Link.Field.signature] = waiting.signature
         record[Link.Field.title] = request.pushTitle
         record[Link.Field.subtitle] = request.pushSubtitle
-        record[Link.Field.body] = request.pushBody
+        // The card reads the signed payload, which is whole. A request cut here is `isCardOnly`.
+        record[Link.Field.body] = request.isQuestion ? request.pushBody
+            : ApprovalText.elideEnd(request.pushBody, Link.notificationLimit)
         record[Link.Field.expires] = request.expires
         for (n, data) in images.prefix(Link.maxImages).enumerated() {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("keynod-img-\(UUID().uuidString).jpg")

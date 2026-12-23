@@ -234,11 +234,12 @@ enum LinkVerdict {
 enum LinkFlow {
     // MARK: Mac
 
-    /// A signed request and what to keep while waiting for its answer.
+    /// A signed request and what to keep while waiting for its answer. `shortened`: its command or summary
+    /// leaves something out, so the notification can't show the request whole.
     static func makeRequest(id: UUID = UUID(), macName: String, kind: String, who: String, command: String,
                             cwd: String, summary: String, items: [LinkRequest.Item], now: Date = Date(),
                             ttl: TimeInterval? = nil, body: String? = nil, options: [String]? = nil,
-                            input: String? = nil, images: [Data] = [], agent: String? = nil,
+                            input: String? = nil, images: [Data] = [], agent: String? = nil, shortened: Bool = false,
                             signer: LinkSigner) throws -> LinkWaiting {
         let replyKey = P256.KeyAgreement.PrivateKey()
         // One key per field: `--env A=X/Key --env B=X/Key` names the same field twice.
@@ -246,12 +247,15 @@ enum LinkFlow {
         let unique = items.filter { seen.insert($0.field).inserted }
         let limit = Link.maxLifetime(kind: kind)
         let cappedImages = Array(images.prefix(Link.maxImages))
-        let request = LinkRequest(id: id, macName: macName, created: now,
+        var request = LinkRequest(id: id, macName: macName, created: now,
                                   expires: now.addingTimeInterval(min(ttl ?? Link.requestTTL, limit)),
                                   kind: kind, who: who, command: command, cwd: cwd, summary: summary, items: unique,
                                   reply: replyKey.publicKey.x963Representation, body: body, options: options, input: input,
                                   imageHashes: cappedImages.isEmpty ? nil : cappedImages.map(LinkCrypto.sha256Hex),
                                   agent: agent)
+        if !request.isQuestion, shortened || request.pushBody.count > Link.notificationLimit {
+            request.v = Link.cardVersion
+        }
         let payload = try LinkCoding.encode(request)
         return LinkWaiting(request: request, payload: payload, signature: try signer.sign(payload), replyKey: replyKey)
     }
@@ -308,7 +312,7 @@ enum LinkFlow {
             throw LinkError.badSignature
         }
         let request = try LinkCoding.decode(LinkRequest.self, from: payload)
-        guard request.v == Link.version else { throw LinkError.wrongVersion }
+        guard request.v == Link.version || request.v == Link.cardVersion else { throw LinkError.wrongVersion }
         guard now < request.expires, request.created < now.addingTimeInterval(Link.clockSkew),
               request.expires.timeIntervalSince(request.created) <= Link.maxLifetime(kind: request.kind) + 1
         else { throw LinkError.expired }

@@ -197,6 +197,31 @@ final class LinkFlowTests: XCTestCase {
         XCTAssertTrue(isDenied(try verdict(answer, for: waiting)))
     }
 
+    /// A notification that leaves something out must not approve: older iPhone builds refuse the version.
+    func testARequestItsNotificationCutsIsCardOnly() throws {
+        func request(_ command: String, kind: String = "run", shortened: Bool = false) throws -> LinkWaiting {
+            try LinkFlow.makeRequest(macName: "Test Mac", kind: kind, who: "claude", command: command, cwd: "~/acme",
+                                     summary: "OpenAI: Key", items: [], now: now, shortened: shortened, signer: macKey)
+        }
+        let long = String(repeating: "x", count: Link.notificationLimit)
+        XCTAssertFalse(try seen(try request("keynod run -- make")).isCardOnly)
+        XCTAssertEqual(try request("keynod run -- make").request.v, Link.version, "older builds still answer these")
+        XCTAssertTrue(try seen(try request("keynod run -- make", shortened: true)).isCardOnly)
+        XCTAssertFalse(try request(long, kind: "permission").request.isCardOnly, "questions keep their own rules")
+
+        let cut = try request(long)
+        XCTAssertTrue(try seen(cut).isCardOnly)
+        XCTAssertNotEqual(cut.request.v, 1, "0.3.0 and earlier check for exactly 1")
+        // The card still approves it.
+        XCTAssertTrue(released(try verdict(try approval(of: cut), for: cut)).isEmpty)
+
+        var next = cut.request
+        next.v = 3
+        let payload = try LinkCoding.encode(next)
+        XCTAssertThrowsLinkError(try LinkFlow.checkRequest(payload: payload, signature: try macKey.sign(payload), mac: mac, now: now),
+                                 .wrongVersion)
+    }
+
     func testApproveStopsWhenFaceIDCancelled() throws {
         let waiting = try ask([try sampleField()])
         let req = try seen(waiting)

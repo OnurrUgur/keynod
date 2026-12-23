@@ -26,6 +26,11 @@ enum Link {
         "keynod-" + LinkCrypto.sha256(macKey).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
     static let version = 1
+    /// The version of a request its notification can't show whole: it is approved only from the card in the
+    /// app. iPhone builds that approve any request from its notification refuse this version altogether.
+    static let cardVersion = 2
+    /// The most text (command and summary) a notification that can approve a request may hold.
+    static let notificationLimit = 600
     /// How long the iPhone can answer a secret approval request.
     static let requestTTL: TimeInterval = 10 * 60
     /// Questions (a reply to Claude, a decision, a code) may wait longer.
@@ -147,6 +152,9 @@ struct LinkRequest: Codable, Equatable {
 
     /// Questions wait for an answer in words or a choice; approvals open secrets.
     var isQuestion: Bool { Link.questionKinds.contains(kind) }
+
+    /// The notification left something out, so its Approve only opens the card (see `Link.cardVersion`).
+    var isCardOnly: Bool { v == Link.cardVersion }
 
     /// The calling process, with the agent's name in front when it doesn't say so itself.
     var pushTitle: String {

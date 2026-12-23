@@ -135,8 +135,8 @@ final class CLIServer {
     private func handle(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         switch req.op {
         case "list": return list()
-        case "create": return create(req, caller: caller)
-        case "delete": return delete(req, caller: caller)
+        case "create": return create(req, caller: caller, connection: connection)
+        case "delete": return delete(req, caller: caller, connection: connection)
         case "read": return read(req, caller: caller, connection: connection)
         case "ask": return question(req, caller: caller, connection: connection)
         case "allow": return allowMap(req, caller: caller, connection: connection)
@@ -174,7 +174,7 @@ final class CLIServer {
 
     // MARK: Creating secrets
 
-    private func create(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
+    private func create(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
         // `keynod import` sends its fields here too. The dialog names the file the values came
         // from, taken from the caller's own arguments (read from the kernel), not from the request.
@@ -219,22 +219,24 @@ final class CLIServer {
         let what = "(\(labels.isEmpty ? "no fields" : labels))"
         // `keynod import --plain`: which variables will be readable without an approval comes first, in full.
         let readable = importing ? items.filter { !$0.concealed }.map(\.label) : []
-        var named = ["\(title) \(what)"], summary = "new secret \"\(title)\" \(what)"
-        if !readable.isEmpty {
-            guard let names = ApprovalText.importNames(title: title, count: items.count, readable: readable) else {
-                return .failure("refused: the approval can't name all \(readable.count) --plain variables in full; "
-                    + "name fewer, and the rest are stored concealed")
-            }
-            named = names
-            summary = names.joined(separator: ", ") + "; " + summary
-        }
+        let named = "\(title) \(what)"
+        // What the Touch ID text says; nil when it hasn't room for all of it, and Keynod's window lists every field.
+        let dialog = readable.isEmpty ? (ApprovalText.fieldsFit([named]) ? named : nil)
+            : ApprovalText.importNames(title: title, count: items.count, readable: readable)?.joined(separator: ", ")
+        let fieldNames = readable.map { "\(title)/\($0) (readable without approval)" }
+            + items.filter { readable.isEmpty || $0.concealed }.map { "\(title)/\($0.label)" }
+        let summary = (readable.isEmpty ? "" : "readable without approval: \(readable.joined(separator: ", ")); ")
+            + "new secret \"\(title)\" \(what)"
         let asker = Asker(caller: caller, purpose: importing ? "import" : "secret add", target: source)
-        let ask = Self.ask(kind: "create", reason: Self.reason(asker, verb: "create", fields: named),
-                           asker: asker, summary: summary)
-        let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: ["\(title) \(what)"])
+        guard let ask = Self.ask(kind: "create", caller: caller, asker: asker, verb: "create",
+                                 what: dialog, names: items.isEmpty ? [title] : fieldNames, summary: summary) else {
+            return .failure(ApprovalDetails.refusal(names: items.count, importing: importing))
+        }
+        let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: [named])
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil, note: note)
+            approval = try approvals.authorize(ask, graceKey: nil, note: note,
+                                               abandoned: { CLIProtocol.peerClosed(connection) })
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
@@ -265,7 +267,7 @@ final class CLIServer {
 
     private static let maxDeletes = 20
 
-    private func delete(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
+    private func delete(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
         guard vaultTrusted() else { return .failure(Self.untrustedMessage) }
         let names = (req.refs ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -283,18 +285,17 @@ final class CLIServer {
 
         let titles = targets.map(\.title).joined(separator: ", ")
         let what = targets.count == 1 ? "\"\(titles)\"" : "\(targets.count) secrets: \(titles)"
-        // The dialog must name every secret in full; nothing may hide behind a cut.
-        guard ApprovalText.fieldsFit([what]) else {
-            return .failure("refused: the approval dialog can't name all \(targets.count) secrets in full; "
-                + "delete fewer at a time")
-        }
         let asker = Asker(caller: caller, purpose: "secret delete")
-        let ask = Self.ask(kind: "delete", reason: Self.reason(asker, verb: "permanently delete", fields: [what]),
-                           asker: asker, summary: "delete \(what)")
+        guard let ask = Self.ask(kind: "delete", caller: caller, asker: asker, verb: "permanently delete",
+                                 what: ApprovalText.fieldsFit([what]) ? what : nil, names: targets.map(\.title),
+                                 summary: "delete \(what)") else {
+            return .failure(ApprovalDetails.refusal(names: targets.count))
+        }
         let note = Self.note(.delete, caller: caller, asker: asker, items: targets.map(\.title))
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil, note: note)
+            approval = try approvals.authorize(ask, graceKey: nil, note: note,
+                                               abandoned: { CLIProtocol.peerClosed(connection) })
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
@@ -471,34 +472,22 @@ final class CLIServer {
             let unique = concealed.filter { seen.insert($0.field.id).inserted }
             let release = unique.map { (id: $0.field.id, secret: $0.secret.title, label: $0.field.label) }
             let fields = unique.map { ApprovalText.FieldName(secret: $0.secret.title, label: $0.field.label) }
-            // Every field must show in full in the dialog; nothing may hide behind "+N more". One exception:
+            // Every field must show in full: in the Touch ID text, else in Keynod's own window. One exception:
             // keys of a mapping file whose whole list the user looked through when allowing exactly these contents.
-            let what: String
+            var what: String?
             if ApprovalText.fieldsFit(fields) {
                 what = ApprovalText.fieldList(fields, budget: ApprovalText.fieldBudget)
-            } else if let mapping = caller.mapping {
-                guard let reviewed = MapTrust.shared.covering(path: mapping, digest: caller.mappingDigest ?? "", fields: concealed.map {
-                    MapGrants.Reviewed(ref: $0.ref, field: $0.field.id, secret: $0.secret.title, label: $0.field.label)
-                }) else {
-                    return .failure("refused: the approval dialog can't name all \(fields.count) fields in full, and you haven't "
-                        + "looked through them for this file, or a secret changed since. Run `keynod allow` in your own terminal: "
-                        + "it lists them in Keynod's window once, and one approval then covers a run.")
-                }
+            } else if let mapping = caller.mapping,
+                      let reviewed = MapTrust.shared.covering(path: mapping, digest: caller.mappingDigest ?? "", fields: concealed.map {
+                          MapGrants.Reviewed(ref: $0.ref, field: $0.field.id, secret: $0.secret.title, label: $0.field.label)
+                      }) {
                 what = ApprovalText.reviewedFields(fields, mapping: ApprovalText.tilde(reviewed, home: NSHomeDirectory()))
-            } else {
-                return .failure("refused: the approval dialog can't name all \(fields.count) fields in full; "
-                    + "split this into several commands with fewer fields each (or shorten long titles), "
-                    + "or map them in a \(ProjectMap.fileName) and run `keynod allow`")
             }
             // Arguments (or the inject destination) must show in full too; nothing may hide behind "…".
-            guard ApprovalText.commandFits(command: asker.command, who: asker.who, cwd: asker.cwd,
-                                           verb: "read", what: what) else {
-                return .failure("refused: the command is too long to show in full in the approval dialog; "
-                    + (purpose == "inject" ? "use a shorter destination path" : "shorten its arguments or put them in a script"))
-            }
-            let ask = Self.ask(kind: purpose,
-                               reason: Self.reason(asker, verb: "read", what: what),
-                               asker: asker, summary: Self.summary(of: concealed.map { (secret: $0.secret, field: $0.field) }), fields: release)
+            guard let ask = Self.ask(kind: purpose, caller: caller, asker: asker, verb: "read", what: what,
+                                     names: fields.map(\.full),
+                                     summary: Self.summary(of: concealed.map { (secret: $0.secret, field: $0.field) }),
+                                     fields: release) else { return .failure(ApprovalDetails.refusal(names: fields.count)) }
             // "get" always prompts fresh. run and inject skip the prompt only for the very same
             // command line, environment, program or destination, directory and anchor (see graceAnchor).
             let key = ApprovalText.graceKey(purpose: purpose, cwd: caller.cwd, fields: concealed.map { $0.field.id.uuidString },
@@ -706,10 +695,6 @@ final class CLIServer {
         }
     }
 
-    private static func reason(_ asker: Asker, verb: String, fields: [String]) -> String {
-        ApprovalText.reason(command: asker.command, who: asker.who, cwd: asker.cwd, verb: verb, fields: fields)
-    }
-
     private static func reason(_ asker: Asker, verb: String, what: String) -> String {
         ApprovalText.reason(command: asker.command, who: asker.who, cwd: asker.cwd, verb: verb, what: what)
     }
@@ -725,14 +710,35 @@ final class CLIServer {
                      folder: asker.cwd, items: items)
     }
 
+    /// The approval for a request, shown in the Touch ID text when that has room for all of it, and
+    /// otherwise in Keynod's own window (or whole on the iPhone's card). `what` words what the approval
+    /// covers for the Touch ID text, nil when it can't say it in full; `names` is all of it, for the
+    /// window. Nil when it is too much to show anywhere.
+    private static func ask(kind: String, caller: CallerInfo, asker: Asker, verb: String, what: String?, names: [String],
+                            summary: String, fields: [(id: UUID, secret: String, label: String)] = []) -> ApprovalAsk? {
+        let fits = what.map {
+            ApprovalText.commandFits(command: asker.command, who: asker.who, cwd: asker.cwd, verb: verb, what: $0)
+        } ?? false
+        let details = ApprovalDetails.make(kind: kind, argv: caller.argv, command: asker.command, exec: caller.exec,
+                                           cwd: caller.cwd ?? "", who: asker.who, folder: asker.cwd, items: names)
+        guard fits || details.fits else { return nil }
+        // Only read when it fits; the window's own password button has a text of its own.
+        let reason = Self.reason(asker, verb: verb, what: what ?? details.title)
+        var request = Self.ask(kind: kind, reason: reason, asker: asker, summary: summary, fields: fields, whole: !fits)
+        request.details = details
+        request.needsWindow = !fits
+        return request
+    }
+
+    /// `whole`: the iPhone's copy isn't shortened anywhere, because the Touch ID text couldn't show everything.
     private static func ask(kind: String, reason: String, asker: Asker, summary: String,
-                            fields: [(id: UUID, secret: String, label: String)] = []) -> ApprovalAsk {
+                            fields: [(id: UUID, secret: String, label: String)] = [], whole: Bool = false) -> ApprovalAsk {
         // `fullCommand` and `fullSummary` stay uncut: the iPhone's copy is redacted before it is shortened.
-        ApprovalAsk(kind: kind, reason: reason, who: oneLine(asker.who, 80),
-                    command: asker.command.render(160),
-                    cwd: oneLine(asker.cwd, 200, keepEnd: true), summary: oneLine(summary, 400),
-                    fields: fields.map { (id: $0.id, secret: oneLine($0.secret, 80), label: oneLine($0.label, 80)) },
-                    fullCommand: asker.command, fullSummary: summary)
+        return ApprovalAsk(kind: kind, reason: reason, who: oneLine(asker.who, whole ? .max : 80),
+                           command: asker.command.render(160),
+                           cwd: oneLine(asker.cwd, whole ? .max : 200, keepEnd: true), summary: oneLine(summary, 400),
+                           fields: fields.map { (id: $0.id, secret: ApprovalText.flatten($0.secret), label: ApprovalText.flatten($0.label)) },
+                           fullCommand: asker.command, fullSummary: summary)
     }
 
     private static func oneLine(_ text: String, _ limit: Int, keepEnd: Bool = false) -> String {
@@ -801,6 +807,8 @@ final class CLIApprovals {
         defer { dialog.end() }
         var reviewWindow: MapReviewWindow?
         defer { reviewWindow?.close() }
+        var requestWindow: ApprovalWindow?
+        defer { requestWindow?.close() }
 
         func askPhone() {
             phoneTried = true
@@ -823,15 +831,34 @@ final class CLIApprovals {
             }
         }
 
+        /// A no in one of Keynod's own windows. A locked screen only takes this Mac out: the iPhone may still answer.
+        func macRefused(_ error: Error) {
+            if error is ScreenLockedError { race.stepAside(.mac, because: error) } else { race.deny(error, by: .mac) }
+        }
+
         func startMac() {
             macStarted = true
             let phoneAsked = phone != nil
+            if let details = ask.details, ask.needsWindow || Prefs.alwaysShowsApprovalWindow {
+                // The whole request in Keynod's own window, with Touch ID in it.
+                dialog.begin()
+                requestWindow = ApprovalWindow(details, phone: phoneAsked) { answer in
+                    dialog.end()
+                    switch answer {
+                    case .approved(let context):
+                        if race.isDecided { context.invalidate() }
+                        race.approve(.mac(context), by: .mac)
+                    case .denied(let error): macRefused(error)
+                    }
+                }
+                return
+            }
             guard let review = ask.review else { return touchID(phone: phoneAsked) }
             // Everything is listed in Keynod's own window first; Touch ID then confirms it.
-            reviewWindow = MapReviewWindow(review) { allowed in
+            reviewWindow = MapReviewWindow(review) { refusal in
                 // A no may also follow "Allow…", while Touch ID asks: it ends the request and with it that dialog.
                 guard !race.isDecided else { return }
-                if allowed { touchID(phone: phoneAsked) } else { race.deny(LAError(.userCancel), by: .mac) }
+                if let refusal { macRefused(refusal) } else { touchID(phone: phoneAsked) }
             }
         }
 

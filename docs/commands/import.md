@@ -17,7 +17,7 @@ keynod run -- npm run dev     # your usual command
 ```
 
 - `--map` writes a [`keynod.toml`](allow.md) next to the file, one line per variable. It holds names, never values. If there is one already, it is left alone and the lines to add are printed. Without `--map`, a terminal asks you at the end.
-- `--plain NAME` (repeatable) keeps a setting such as `PORT` as a plain field: `keynod list` shows its value and using it needs no approval. The approval names those variables first and in full, so only a few fit (about 40 characters of names); with more, the import is refused. `--dry-run` suggests which ones look like settings; nothing is stored readable without the flag.
+- `--plain NAME` (repeatable) keeps a setting such as `PORT` as a plain field: `keynod list` shows its value and using it needs no approval. The approval names those variables first and in full; when there are too many for the Touch ID dialog, Keynod's own window lists them all. `--dry-run` suggests which ones look like settings; nothing is stored readable without the flag.
 - The next step it prints names your project's own command when a `package.json`, `Makefile` or `Procfile` shows a likely one. No project file is changed.
 
 ## What it does with the file
@@ -26,6 +26,7 @@ keynod run -- npm run dev     # your usual command
 - Refuses a symlink, anything but a regular UTF-8 file of at most 1 MB, a line that isn't `NAME=value`, an unclosed quote, and two names that differ only in case. Errors name lines and variables, never a value.
 - Never prints a value, and never deletes or rewrites the file. Once nothing reads it, delete it yourself.
 - Warns when the file is tracked by git or was committed before.
+- Refuses more than 200 variables at once, since you approve them by name: split the file and import each part with its own `--title`.
 - Refuses a title that already exists: pick another with `--title`.
 
 ## Can the `.env` go?
