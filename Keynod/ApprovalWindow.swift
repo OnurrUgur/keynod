@@ -50,24 +50,17 @@ final class ApprovalWindow {
 private final class ApprovalWindowController: NSObject, NSWindowDelegate {
     private let model: ApprovalWindowModel
     private var window: NSWindow?
-    /// Who had the keyboard before, to give it back.
-    private var previous: NSRunningApplication?
 
     init(_ details: ApprovalDetails, phone: Bool, decide: @escaping (ApprovalWindow.Answer) -> Void) {
         model = ApprovalWindowModel(details, phone: phone, decide: decide)
     }
 
     func open() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 560),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.title = DevMode.isOn ? "Keynod Development Build" : "Keynod"
-        window.isReleasedWhenClosed = false
-        window.backgroundColor = Theme.nsBackground
-        window.contentMinSize = NSSize(width: 480, height: 420)
-        window.contentView = NSHostingView(rootView: ApprovalWindowView(model: model))
+        let window = RequestPanel(title: DevMode.isOn ? "Keynod Development Build" : "Keynod",
+                                  size: NSSize(width: 600, height: 560), minSize: NSSize(width: 480, height: 420),
+                                  content: ApprovalWindowView(model: model))
         window.delegate = self
         self.window = window
-        previous = NSWorkspace.shared.frontmostApplication
         RequestWindows.shared.open(window) { [weak self] in
             self?.model.refuse(ScreenLockedError())
             self?.close()
@@ -79,11 +72,9 @@ private final class ApprovalWindowController: NSObject, NSWindowDelegate {
         model.end()
         guard let window else { return }
         self.window = nil
-        let wasInFront = window.isKeyWindow
         window.delegate = nil
         RequestWindows.shared.closed(window)
         window.close()
-        if wasInFront, let previous, previous != .current, !previous.isTerminated { previous.activate() }
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
