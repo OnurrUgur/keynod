@@ -1,5 +1,5 @@
 #!/bin/sh
-# Agent hook for the Keynod plugin (Claude Code; Codex and Copilot CLI run it too): runs `keynod hook <permission|stop|question>`,
+# Agent hook for the Keynod plugin (Claude Code; Codex runs it too): runs `keynod hook <permission|stop|question>`,
 # which reads the agent's JSON on stdin and asks your paired iPhone while Remote Mode is on.
 #
 # Exits quietly (no output, status 0, so the agent carries on as usual) when:

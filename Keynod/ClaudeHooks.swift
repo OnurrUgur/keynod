@@ -4,7 +4,7 @@ import Foundation
 /// and finished turns to the paired iPhone while Remote Mode is on.
 /// `keynod hook permission|stop|question` is invoked by Claude Code; this file
 /// shapes what those hooks ask and print, and manages `~/.claude/settings.json`.
-/// Codex and GitHub Copilot CLI run the same plugin, so the same hooks (see `Agent`).
+/// Codex runs the same plugin, so the same hooks (see `Agent`).
 /// Foundation only, so unit tests compile it directly.
 enum ClaudeHooks {
     struct Ask {
@@ -23,15 +23,14 @@ enum ClaudeHooks {
         var images: [String] = []
     }
 
-    /// Whose hook this is. The phone's card names it, and Copilot wants its answer in another form.
+    /// Whose hook this is. The phone's card names it.
     enum Agent: String {
-        case claude, codex, copilot
+        case claude, codex
 
         var name: String {
             switch self {
             case .claude: return "Claude"
             case .codex: return "Codex"
-            case .copilot: return "Copilot"
             }
         }
     }
@@ -39,10 +38,8 @@ enum ClaudeHooks {
     /// Set by the plugin's script when Codex runs it (an older `keynod` ignores it).
     static let agentVariable = "KEYNOD_HOOK_AGENT"
 
-    static func agent(stdin: Data, environment: [String: String] = ProcessInfo.processInfo.environment) -> Agent {
-        // Copilot CLI sends a permission request with field names of its own.
-        if let json = object(stdin), json["tool_name"] == nil, json["toolName"] != nil { return .copilot }
-        return environment[agentVariable].flatMap(Agent.init(rawValue:)) ?? .claude
+    static func agent(environment: [String: String] = ProcessInfo.processInfo.environment) -> Agent {
+        environment[agentVariable].flatMap(Agent.init(rawValue:)) ?? .claude
     }
 
     // MARK: Pictures mentioned in text
@@ -117,12 +114,10 @@ enum ClaudeHooks {
     /// when the tool input doesn't fit the phone card whole: an Allow there
     /// covers the whole call, so the phone must show all of it.
     static func permissionAsk(stdin: Data) -> Ask? {
-        guard let json = object(stdin), let tool = (json["tool_name"] ?? json["toolName"]) as? String, !tool.isEmpty else { return nil }
+        guard let json = object(stdin), let tool = json["tool_name"] as? String, !tool.isEmpty else { return nil }
         // Input in a form this can't show in full (not an object) isn't sent either.
-        let raw = json["tool_input"] ?? json["toolInput"] ?? [String: Any]()
+        let raw = json["tool_input"] ?? [String: Any]()
         guard let input = raw as? [String: Any] else { return nil }
-        // Copilot asks at the Mac for a call that leaves its sandbox, whatever a hook answers.
-        if input["requestSandboxBypass"] as? Bool == true { return nil }
         let summary = summary(tool: tool, input: input, limit: .max)
         let body = readable(input, limit: .max)
         guard summary.count <= permissionSummaryLimit, (body?.count ?? 0) <= permissionBodyLimit else { return nil }
@@ -286,15 +281,7 @@ enum ClaudeHooks {
         return String(rest.dropFirst(2)).trimmingCharacters(in: .whitespaces)
     }
 
-    static func permissionOutput(outcome: String?, agent: Agent = .claude) -> String? {
-        switch (outcome, agent) {
-        case ("allowed", .copilot):
-            return #"{"behavior":"allow"}"#
-        case ("denied", .copilot):
-            return #"{"behavior":"deny","message":"Denied from iPhone via Keynod."}"#
-        default:
-            break
-        }
+    static func permissionOutput(outcome: String?) -> String? {
         switch outcome {
         case "allowed":
             return #"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#
@@ -350,7 +337,7 @@ enum ClaudeHooks {
 
     private static func summary(tool: String, input: [String: Any], limit: Int = 300) -> String {
         let specific: [String]
-        switch tool.prefix(1).uppercased() + tool.dropFirst() {
+        switch tool {
         case "Bash": specific = ["command"]
         case "Edit", "MultiEdit", "Write", "Read": specific = ["file_path"]
         case "NotebookEdit": specific = ["notebook_path"]

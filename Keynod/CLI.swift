@@ -831,7 +831,7 @@ enum CLI {
         if args[0] == "question" { questionHook(stdin) }
         let permission = args[0] == "permission"
         guard let ask = permission ? ClaudeHooks.permissionAsk(stdin: stdin) : ClaudeHooks.stopAsk(stdin: stdin) else { exit(0) }
-        let agent = ClaudeHooks.agent(stdin: stdin)
+        let agent = ClaudeHooks.agent()
         if let dir = ask.cwd, dir.hasPrefix("/") { _ = FileManager.default.changeCurrentDirectoryPath(dir) }
         guard let reply = hookCall(CLIRequest(op: "ask", cwd: cwd(), kind: ask.kind, command: ask.command, summary: ask.summary,
                                               body: ask.body, options: ask.options, input: ask.input,
@@ -839,7 +839,7 @@ enum CLI {
                                               timeout: ClaudeHooks.askTimeout, requireRemote: true,
                                               agent: agent.rawValue)) else { exit(0) }
         let output = permission
-            ? ClaudeHooks.permissionOutput(outcome: reply.outcome, agent: agent)
+            ? ClaudeHooks.permissionOutput(outcome: reply.outcome)
             : ClaudeHooks.stopOutput(outcome: reply.outcome, choice: reply.choice, text: reply.text)
         if let output { print(output) }
         exit(0)

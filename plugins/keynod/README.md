@@ -27,14 +27,9 @@ The plugin bundles no binary and makes no network calls. Its hooks run `~/.local
 
 If you already ran `keynod hooks install`, in Claude Code the hooks in `~/.claude/settings.json` keep handling those events and the plugin's copies stay quiet, so nothing asks twice. To keep only the plugin, run `keynod hooks uninstall`. `keynod hooks status` reports only the settings-file hooks.
 
-### GitHub Copilot CLI
+### GitHub Copilot CLI: not supported
 
-`copilot plugin marketplace add OnurrUgur/keynod` and `copilot plugin install keynod@keynod` work as well, but Copilot uses its permission hook differently. It runs the hook **before** its own rules, for calls it would have allowed without a prompt too, and an Allow or Deny from the hook replaces those rules. So while Remote Mode is on:
-
-- your iPhone is asked about every tool call except reads, not only the ones Copilot would ask you about;
-- Allow lets a call through even when one of your Copilot rules denies it. The card shows the whole call, so read it.
-
-Finished turns stay on the Mac: Copilot doesn't pass the last message to the hook. If `keynod hooks install` put hooks in `~/.claude/settings.json`, the plugin stays quiet in Copilot too; run `keynod hooks uninstall` and use the plugin in Claude Code as well.
+Copilot can install this plugin, but please don't: it runs a permission hook before its own rules, so an Allow on your iPhone would let through a call that one of your Copilot rules denies.
 
 ## Remove
 

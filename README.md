@@ -101,8 +101,6 @@ codex plugin add keynod@keynod
 
 Codex asks you once to trust the plugin's hooks (in the desktop app: **Settings → Hooks**). From then on, while [Remote Mode](#claude-code-hooks-and-remote-mode) is on, Codex's permission prompts come to your iPhone, and so does a finished turn that ends with a question. The card says "Codex", and Allow needs Face ID. Questions and plan approvals on the iPhone are for Claude Code only.
 
-GitHub Copilot CLI can install it too, with one important difference: [details](plugins/keynod/README.md#github-copilot-cli).
-
 ### Other agents
 
 Paste this into the file your agent reads for instructions: `AGENTS.md` for Codex and most others, `GEMINI.md` or Antigravity's rules for Gemini-based agents (or `CLAUDE.md` if you don't use the plugin).
