@@ -4,10 +4,16 @@ import SwiftUI
 enum Prefs {
     enum Key {
         static let keyCatcherEnabled = "keyCatcherEnabled"
+        static let alwaysShowsApprovalWindow = "alwaysShowsApprovalWindow"
     }
 
     static var keyCatcherEnabled: Bool {
         UserDefaults.standard.object(forKey: Key.keyCatcherEnabled) as? Bool ?? true
+    }
+
+    /// Off: the system's Touch ID dialog for a request it can show in full, the window for the others.
+    static var alwaysShowsApprovalWindow: Bool {
+        UserDefaults.standard.bool(forKey: Key.alwaysShowsApprovalWindow)
     }
 }
 
@@ -56,6 +62,7 @@ struct SettingsSectionView: View {
 
 struct SettingsView: View {
     @AppStorage(Prefs.Key.keyCatcherEnabled) private var keyCatcherEnabled = true
+    @AppStorage(Prefs.Key.alwaysShowsApprovalWindow) private var alwaysShowsApprovalWindow = false
     @State private var phoneName = PhoneLink.shared.phone?.name
     @State private var confirmingUnpair = false
     @State private var remote = PhoneLink.shared.isRemote
@@ -95,6 +102,13 @@ struct SettingsView: View {
             .onReceive(NotificationCenter.default.publisher(for: PhoneLink.didChange)) { _ in
                 phoneName = PhoneLink.shared.phone?.name
                 remote = PhoneLink.shared.isRemote
+            }
+
+            Section("Approvals on This Mac") {
+                Toggle("Always show requests in Keynod\u{2019}s window", isOn: $alwaysShowsApprovalWindow)
+                Text("Keynod\u{2019}s window shows the whole command, every key and the script it runs, with Touch ID in it. Off, it opens only for a request that is too long for the system\u{2019}s Touch ID dialog. keynod allow keeps its own list and dialog either way.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Claude Code Hooks") {

@@ -263,12 +263,12 @@ struct ReplyCard: View {
     }
 
     private var finishedCard: some View {
-        QuestionFrame(request: request, title: request.endingQuestion ?? "Claude finished and is waiting",
+        QuestionFrame(request: request, title: request.endingQuestion ?? "\(request.agentName.visibleText) finished and is waiting",
                       isHighlighted: isHighlighted) {
             ProjectLine(request: request)
             Button { open = true } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Claude's message")
+                    Text(verbatim: "\(request.agentName.visibleText)'s message")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Text(verbatim: preview)
@@ -436,16 +436,19 @@ struct ReplySheet: View {
     private var title: String {
         switch style {
         case .plan: return "Plan Approval"
-        case .question: return "Claude Asks"
-        case .finished: return "Claude"
+        case .question: return "\(request.agentName.visibleText) Asks"
+        case .finished: return request.agentName.visibleText
         }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) { content }
-                    .padding(16)
+                VStack(alignment: .leading, spacing: 18) {
+                    AskingMacLine()
+                    content
+                }
+                .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
@@ -492,7 +495,7 @@ struct ReplySheet: View {
             }
             ProjectLine(request: request)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Claude's message")
+                Text(verbatim: "\(request.agentName.visibleText)'s message")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
                 MarkdownText(text: request.body?.visibleBody ?? request.summary.visibleText)

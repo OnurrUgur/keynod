@@ -23,7 +23,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         show(waiting: 0)
 
         questionObserver = PendingQuestions.shared.$pending
-            .map(\.count)
+            .combineLatest(MainActor.assumeIsolated { RequestWindows.shared.$isWaiting })
+            .map { questions, window in questions.count + (window ? 1 : 0) }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] count in self?.show(waiting: count) }
@@ -123,6 +124,7 @@ struct QuickVaultPopover: View {
     @ObservedObject var state: QuickVaultState
     @ObservedObject private var store = Store.shared
     @ObservedObject private var pending = PendingQuestions.shared
+    @ObservedObject private var requests = RequestWindows.shared
     @State private var paired = PhoneLink.shared.isPaired
     @State private var remote = PhoneLink.shared.isRemote
     @FocusState private var searchFocused: Bool
@@ -148,6 +150,9 @@ struct QuickVaultPopover: View {
                 )
             } else {
                 searchBar
+                if requests.isWaiting {
+                    requestBanner
+                }
                 if !pending.pending.isEmpty {
                     pendingBanner
                 }
@@ -196,6 +201,27 @@ struct QuickVaultPopover: View {
         .frame(height: 32)
         .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
+    }
+
+    /// Brings back an approval window left on another space or hidden with the app.
+    private var requestBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "touchid")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.accent)
+            Text("A request is waiting for you")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Theme.text)
+            Spacer()
+            Button("Show") {
+                onClose()
+                requests.show()
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
     private var pendingBanner: some View {

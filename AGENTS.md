@@ -4,11 +4,11 @@ Keynod is a macOS menu-bar app (Swift, SwiftUI/AppKit) that keeps API keys in th
 
 ## Layout
 
-- `Keynod/`: the Mac app and the `keynod` command. `main.swift` picks CLI or app; `CLI.swift` is the command, `CLIServer.swift` the app side of `keynod.sock`, `CLIProtocol.swift` the sealed request and answer types. `DotEnv.swift` parses files for `keynod import`; `ProjectMap.swift` and `MapTrust.swift` are `keynod.toml` and its sealed `keynod allow` list.
+- `Keynod/`: the Mac app and the `keynod` command. `main.swift` picks CLI or app; `CLI.swift` is the command, `CLIServer.swift` the app side of `keynod.sock`, `CLIProtocol.swift` the sealed request and answer types. `DotEnv.swift` parses files for `keynod import`; `Scan.swift` is `keynod scan`; `ProjectMap.swift` and `MapTrust.swift` are `keynod.toml` and its sealed `keynod allow` list.
 - `KeynodPhone/`: the iPhone app. `Shared/`: code both apps compile (the iCloud link, its crypto, the approval race).
 - `KeynodTests/`: XCTest unit tests. They compile the Foundation-only files they test directly (listed under `KeynodTests` in `project.yml`); there's no host app.
 - `plugins/keynod/`, `.claude-plugin/marketplace.json`: the Claude Code plugin (hooks and a skill that call the installed `keynod`).
-- `site/`: the static landing page (no build step). `docs/`: the install guide, one page per command (`docs/commands/`), `RELEASING.md`, icons.
+- `docs/`: the install guide, one page per command (`docs/commands/`), the comparison with other tools, `RELEASING.md`, icons. The website is not in this repository. `.github/scripts/test-docs.py` checks links and the version these pages name.
 
 ## Build and test
 

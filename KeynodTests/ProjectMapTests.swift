@@ -102,6 +102,26 @@ final class ProjectMapTests: XCTestCase {
         XCTAssertEqual(command.full, "keynod allow ~/src/app/keynod.toml")
     }
 
+    // MARK: Writing
+
+    func testAWrittenMappingReadsBackTheSame() throws {
+        let entries = [(name: "OPENAI_API_KEY", ref: "my-app .env/OPENAI_API_KEY"),
+                       (name: "ODD", ref: #"Say "hi" \ there / x/ODD"#), (name: "_1", ref: "Ünal's app/_1")]
+        let text = try XCTUnwrap(ProjectMap.render(entries))
+        let read = try ProjectMap.parse(text)
+        XCTAssertEqual(read.map(\.name), entries.map(\.name))
+        XCTAssertEqual(read.map(\.ref), entries.map(\.ref))
+        XCTAssertTrue(read.allSatisfy { !$0.isFile })
+        XCTAssertEqual(ProjectMap.line(name: "A", ref: #"a"b\c/d"#), #"A = "a\"b\\c/d""#)
+    }
+
+    func testAMappingThatWouldntReadBackIsNotWritten() {
+        XCTAssertNil(ProjectMap.render([(name: "A", ref: "/title/A")]))
+        XCTAssertNil(ProjectMap.render([(name: "A", ref: "hid\u{200B}den/A")]))
+        XCTAssertNil(ProjectMap.render([(name: "A", ref: "two\nlines/A")]))
+        XCTAssertNil(ProjectMap.render([]))
+    }
+
     // MARK: Allowances
 
     private let key = SymmetricKey(size: .bits256)

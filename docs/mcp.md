@@ -33,7 +33,7 @@ Restart Claude Code, then check that `/mcp` lists `keynod` as connected. The ser
 | `list_secrets` | Titles, ids, tags, descriptions and field names, with a `"<secret>/<field>"` reference for each field. Optional `query` (every word must match; `#tag` matches a tag). |
 | `request_secret` | Asks you for a key that isn't in Keynod yet: `title`, optional `field` (default `Key`) and `reason`. You type it into a Keynod window on your Mac, or decline. The answer is only `stored "<title>/<field>"`, `declined` or `timed out`. |
 | `run_with_secrets` | Runs `command` (an array: program, then arguments; no shell) with `env` and `files` filled from Keynod. Optional `cwd` and `timeout_seconds` (default 300, at most 3600). |
-| `mapping_status` | Which `keynod.toml` applies to a folder, what it maps, and whether you allowed it. |
+| `mapping_status` | Which `keynod.toml` applies to a folder, what it maps, and whether you allowed it (in a git worktree, also through its main checkout). |
 
 ### What none of them do
 

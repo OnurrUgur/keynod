@@ -15,8 +15,10 @@ struct CLIRequest: Codable {
     /// (`keynod import`; the app then names the file from the caller's arguments).
     var purpose: String?
     /// For "read": `<secret>/<field label>` references. For "delete": the secrets to delete,
-    /// each by its id or its full title. For "allow": the references the mapping file names.
+    /// each by its id or its full title.
     var refs: [String]?
+    /// For "allow": the mapping file's entries, in order.
+    var mapped: [CLIMapped]?
     /// For "create": the new secret's title, description and fields. For "request": the title and
     /// one field's label, never a value.
     var title: String?
@@ -40,6 +42,8 @@ struct CLIRequest: Codable {
     var timeout: Double?
     /// For "ask": only ask while remote mode is on; otherwise answer "skipped" at once.
     var requireRemote: Bool?
+    /// For "ask": the agent whose hook asks (`ClaudeHooks.Agent`), as the hook says; nil for the rest.
+    var agent: String?
     /// Filled in by the command itself (see `CLICaller`). Only ever sent sealed.
     var caller: CLICaller?
 }
@@ -63,7 +67,7 @@ struct CLICaller: Codable {
     /// For "run" without --env or --file, "allow", "deny" and "mapping": the real path of the project
     /// mapping file (`keynod.toml`) the command read.
     var mapping: String?
-    /// For "run", "allow" and "mapping": `ProjectMap.digest` of the mapping file's bytes as the command read them.
+    /// For "run", "allow", "mapping" and (when it can be read) "deny": `ProjectMap.digest` of the mapping file's bytes as the command read them.
     var mappingDigest: String?
 
     static func current(exec: String? = nil, execFound: String? = nil, programIdentity: String? = nil,
@@ -72,6 +76,13 @@ struct CLICaller: Codable {
                   exec: exec, execFound: execFound, programIdentity: programIdentity, target: target,
                   mapping: mapping, mappingDigest: mappingDigest)
     }
+}
+
+/// One line of a mapping file (`ProjectMap.Entry`).
+struct CLIMapped: Codable {
+    var name: String
+    var ref: String
+    var isFile: Bool
 }
 
 struct CLIField: Codable {
@@ -134,6 +145,8 @@ struct CLIResponse: Codable {
     var choice: String?
     /// For "mapping": the mapping file is allowed with exactly the contents the command read.
     var allowed: Bool?
+    /// For "mapping": the main checkout whose allowance covers this git worktree's file, home shortened to "~".
+    var allowedThrough: String?
 
     static func failure(_ error: String) -> CLIResponse { CLIResponse(ok: false, error: error) }
 }
