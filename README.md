@@ -6,13 +6,32 @@
 
 Keynod is a free, open-source secret vault for macOS. Your API keys stay in the Mac's Keychain behind Touch ID, and AI coding agents (Claude Code, Codex, Cursor and others) use them through `keynod run` without reading them. You approve each use with Touch ID, or with Face ID on your iPhone. No server, no account, no subscription.
 
-[Website](https://xsphyrex.com/keynod/) · [Download](https://github.com/OnurrUgur/keynod/releases/latest) · [What's new](CHANGELOG.md) · [Commands](docs/commands/README.md) · [Security model](SECURITY.md)
+[Website](https://xsphyrex.com/keynod/) · [Download](https://github.com/OnurrUgur/keynod/releases/latest) · [What's new](CHANGELOG.md) · [Commands](docs/commands/README.md) · [Compared with others](docs/compare.md) · [Security model](SECURITY.md)
 
+<!-- A recording of 10 to 15 seconds belongs here instead of the banner: Claude runs a command, Touch ID names it, the output says <concealed>. -->
 <p align="center">
   <a href="https://xsphyrex.com/keynod/">
-    <img src="site/assets/og.png" width="760" alt="Keynod: Your AI agent uses the key. Never sees it. Touch ID / Face ID per command.">
+    <img src="docs/banner.png" width="760" alt="Keynod: Your AI agent uses the key. Never sees it. Touch ID / Face ID per command.">
   </a>
 </p>
+
+## Install
+
+You need a Mac with macOS 14 or later. Approvals use Touch ID, or your login password on a Mac without a sensor or with the lid closed. Face ID on an iPhone needs both apps built from source with your own Apple Developer team.
+
+- **Download** (Mac only): get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest), signed with Developer ID and notarized by Apple. Drag Keynod to Applications, open it, and link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. It is built from the tagged commit and signed on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](docs/RELEASING.md)).
+- **From source** (everything, including the iPhone app): Xcode 16+, XcodeGen and an Apple Developer Team ID.
+
+  ```bash
+  git clone https://github.com/OnurrUgur/keynod.git && cd keynod
+  cp Local.xcconfig.example Local.xcconfig    # set KEYNOD_TEAM_ID, KEYNOD_BUNDLE_PREFIX, KEYNOD_ENTITLEMENTS
+  make install                                # builds, copies to /Applications, links ~/.local/bin/keynod
+  keynod list                                 # "no secrets" means it works
+  ```
+
+No paid Apple Developer account? `make dev` builds a development build with a free Apple ID, with a vault of its own: see [CONTRIBUTING.md](CONTRIBUTING.md#running-it-without-a-paid-apple-developer-account).
+
+Step by step, the iPhone build, moving between builds and uninstalling: [docs/install.md](docs/install.md).
 
 ## In 30 seconds
 
@@ -34,26 +53,11 @@ Your agent writes the second line and never sees the key. In output it captures,
 - **Key Catcher**: copy an API key and a small card offers to save it to the Vault. It knows 27 key shapes (OpenAI, Anthropic, GitHub, AWS, Stripe and more). [Details](#key-catcher).
 - **Move a `.env` in one step**: [`keynod import .env`](docs/commands/import.md) stores every variable as a concealed field, with one approval.
 - **A mapping file per project**: commit a [`keynod.toml`](docs/commands/allow.md) that says which key goes into which variable (no values), allow it once with `keynod allow`, then `keynod run -- npm start`.
+- **Your vault is yours to move**: **Export Vault…** writes one encrypted file with a password you choose, and **Import Vault…** reads it on another Mac.
 - **Any agent that runs shell commands**: Claude Code, Codex, Cursor, Gemini CLI, Antigravity. [How](#with-ai-coding-agents).
 - **Ask your iPhone from a script**: [`keynod decide`](docs/commands/decide.md) for a yes/no or a choice, `keynod code` for a verification code.
 
 Masking and the Claude Code guard catch accidents; they don't stop a command you approved from using the key however it likes. [SECURITY.md](SECURITY.md) says exactly what is and isn't protected.
-
-## Install
-
-- **Download** (Mac only): get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest), signed with Developer ID and notarized by Apple. Drag Keynod to Applications, open it, and link the command: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. It is built from the tagged commit and signed on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](docs/RELEASING.md)). iPhone approvals need both apps built from source.
-- **From source** (everything, including the iPhone app): Xcode 16+, XcodeGen and an Apple Developer Team ID.
-
-  ```bash
-  git clone https://github.com/OnurrUgur/keynod.git && cd keynod
-  cp Local.xcconfig.example Local.xcconfig    # set KEYNOD_TEAM_ID, KEYNOD_BUNDLE_PREFIX, KEYNOD_ENTITLEMENTS
-  make install                                # builds, copies to /Applications, links ~/.local/bin/keynod
-  keynod list                                 # "no secrets" means it works
-  ```
-
-No paid Apple Developer account? `make dev` builds a development build with a free Apple ID, with a vault of its own: see [CONTRIBUTING.md](CONTRIBUTING.md#running-it-without-a-paid-apple-developer-account).
-
-Step by step, the iPhone build, moving between builds and uninstalling: [docs/install.md](docs/install.md).
 
 ## Commands
 
@@ -128,21 +132,9 @@ Build both apps from source with the iPhone entitlements ([docs/install.md](docs
 
 When enabled (the default), Keynod watches the pasteboard's change count, without recording any clipboard history, and shows a small card that doesn't take focus whenever you copy an API key, token, JWT or PEM private key: Anthropic, OpenAI, OpenRouter, fal.ai, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, DigitalOcean, npm, PyPI, Figma, Sentry, PostHog, Doppler and Telegram bot tokens. The shapes are listed in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json); adding a provider is one entry and a test ([how](CONTRIBUTING.md#add-a-provider-to-key-catcher)).
 
-## Compared with the 1Password CLI
+## Compared with other tools
 
-`op run` and `op inject` do the same job of handing secrets to a command (and `op run` masks them in its output), with your vault in a 1Password account. Keynod keeps the vault on your Mac, and adds:
-
-| Feature | Keynod |
-| --- | --- |
-| `run` / `inject` for environment variables and `0600` files | `keynod run`, `keynod inject` |
-| Secret values masked in command output | when the output isn't a terminal (`<concealed>`) |
-| Touch ID approval naming the program, its arguments, the directory and the caller | yes; `get` always asks, and inside Claude Code so do `run` and `inject` |
-| Refuses to print a value inside a Claude Code session (guardrail) | `keynod get --reveal` |
-| Only its own CLI may use the local socket (code signature and a keychain-held channel key, Team-signed builds) | yes |
-| iPhone Face ID approvals over your private iCloud, no server | yes |
-| Claude Code hooks (`PermissionRequest`, `Stop`, `AskUserQuestion`) to the iPhone | yes |
-| Key Catcher: notices copied API keys | yes |
-| Cost and account | free, MIT; local Keychain and your private iCloud |
+`op run`, varlock, dotenvx and fnox also keep keys out of a plain `.env`. Keynod is for one person on a Mac whose agents run commands: each approval names the exact command, on the Mac or on your iPhone, with no account and no server. On Linux or Windows, for a team, or in CI, another one fits better: [docs/compare.md](docs/compare.md) says which.
 
 ## Security
 
