@@ -2,6 +2,8 @@
 
 Two ways: a signed DMG (Mac features only), or a build from source (everything, including the iPhone app).
 
+Both need macOS 14 or later. Approvals use Touch ID; on a Mac without a sensor, or with the lid closed, macOS asks for your login password instead.
+
 ## From a release (Mac only)
 
 Since v0.2.0, each [release](https://github.com/OnurrUgur/keynod/releases/latest) has `Keynod-<version>.dmg`, signed with Developer ID and notarized by Apple. Check the download, open it, drag Keynod to Applications and open it:
@@ -25,7 +27,7 @@ The DMG gives the Vault, Touch ID, the `keynod` command, Key Catcher, `import` a
 
 ## From source
 
-You need a Mac with Touch ID (or a password), Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; the iPhone app's iCloud link needs it. With only a free Apple ID, `make dev` builds a Mac development build with its Personal Team and a vault of its own ([CONTRIBUTING.md](../CONTRIBUTING.md#running-it-without-a-paid-apple-developer-account)). Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
+You need Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple Developer Team ID. The tested path is a paid Apple Developer Program membership; the iPhone app's iCloud link needs it. With only a free Apple ID, `make dev` builds a Mac development build with its Personal Team and a vault of its own ([CONTRIBUTING.md](../CONTRIBUTING.md#running-it-without-a-paid-apple-developer-account)). Add your account in Xcode → Settings → Accounts; the Team ID is the 10-character code shown for your team (also on [developer.apple.com/account](https://developer.apple.com/account) under Membership).
 
 ```bash
 git clone https://github.com/OnurrUgur/keynod.git && cd keynod
@@ -61,6 +63,8 @@ make phone     # builds and installs KeynodPhone on your connected iPhone
 ```
 
 Then pair them: [iPhone Face ID approvals](../README.md#iphone-face-id-approvals).
+
+To pair the iPhone with another Mac too, install the same version there, signed in to the same iCloud account, and choose **⋯ → Pair Another Mac…** on the iPhone. The Macs paired before stay paired, and unpairing one leaves the others alone. A Mac paired by an older version keeps working after either app is updated. Only one Mac on an older version fits on an iPhone; the iPhone says so when you scan the code of a second one, and updating Keynod on that Mac solves it.
 
 ## Moving from a build of your own to a release
 

@@ -16,18 +16,31 @@ final class MapTrust {
     private var keyProblem: String?
     private var grants: [MapGrants.Grant] = []
 
-    /// True when the mapping file at `path` (its real path) was allowed with exactly these contents.
-    func isAllowed(path: String, digest: String) -> Bool {
+    /// How the mapping file at `path` (its real path) came to be allowed with exactly these
+    /// contents: itself, or through the main checkout of the git worktree it is in. Nil when it isn't.
+    func allowance(path: String, digest: String) -> MapGrants.Allowance? {
+        // The git files are read outside the lock: macOS may ask before the app reads in Documents.
+        MapGrants.allowance(current(), path: path, digest: digest, mainCheckout: { GitWorktree.main(of: $0) })
+    }
+
+    private func current() -> [MapGrants.Grant] {
         lock.lock(); defer { lock.unlock() }
         loadIfNeeded()
-        return MapGrants.isAllowed(grants, path: path, digest: digest)
+        return grants
+    }
+
+    /// The mapping file (this one, or its main checkout's) for which the user saw every one of `fields`
+    /// in full when allowing these contents. Nil when there is none.
+    func covering(path: String, digest: String, fields: [MapGrants.Reviewed]) -> String? {
+        MapGrants.covering(current(), path: path, digest: digest, fields: fields, mainCheckout: { GitWorktree.main(of: $0) })
     }
 
     /// Allows these contents of the mapping file at `path`, replacing an older allowance for it.
-    func allow(path: String, digest: String) throws {
+    /// `reviewed` holds the fields the user looked through, when the dialog couldn't name them all.
+    func allow(path: String, digest: String, reviewed: [MapGrants.Reviewed]?) throws {
         lock.lock(); defer { lock.unlock() }
         loadIfNeeded()
-        let updated = MapGrants.allowing(grants, path: path, digest: digest)
+        let updated = MapGrants.allowing(grants, path: path, digest: digest, reviewed: reviewed)
         try write(updated)
         grants = updated
     }

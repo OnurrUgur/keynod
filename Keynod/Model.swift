@@ -48,8 +48,8 @@ struct Secret: Identifiable, Codable, Equatable {
     var updatedAt: Date
     var fields: [SecretField] = []
 
-    init(title: String, fields: [SecretField] = [], createdAt: Date = Date()) {
-        id = UUID()
+    init(id: UUID = UUID(), title: String, fields: [SecretField] = [], createdAt: Date = Date()) {
+        self.id = id
         self.text = title
         self.createdAt = createdAt
         updatedAt = createdAt

@@ -95,6 +95,8 @@ targets:
       - Keynod/Model.swift
       - Keynod/SecretLookup.swift
       - Keynod/ProjectMap.swift
+      - Keynod/GitWorktree.swift
+      - Keynod/MapReview.swift
       - Keynod/ClaudeHooks.swift
       - Keynod/QuestionImages.swift
       - Keynod/KeyCatcher.swift
@@ -107,6 +109,7 @@ targets:
       - Keynod/VaultSeal.swift
       - Keynod/DotEnv.swift
       - Keynod/Scan.swift
+      - Keynod/ProjectCommand.swift
       - Keynod/OutputMask.swift
       - Keynod/MCPServer.swift
       - Keynod/DevMode.swift
