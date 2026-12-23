@@ -108,6 +108,7 @@ targets:
       - Keynod/SecureChannel.swift
       - Keynod/VaultSeal.swift
       - Keynod/DotEnv.swift
+      - Keynod/Scan.swift
       - Keynod/ProjectCommand.swift
       - Keynod/OutputMask.swift
       - Keynod/MCPServer.swift

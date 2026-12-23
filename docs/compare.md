@@ -8,7 +8,7 @@ Several good tools hand secrets to a command so they don't sit in a `.env` file.
 - **A team shares the secrets:** Keynod has no sharing; the vault is yours, on one Mac. The [1Password CLI](https://developer.1password.com/docs/cli/) shares vaults, dotenvx commits an encrypted `.env`, and fnox does either.
 - **CI and servers:** a runner can't touch a sensor. All four of the others work there.
 - **You already keep keys in a password manager or a cloud store:** varlock and fnox read from many of them, so nothing has to move.
-- **You want a schema for your settings, or a scan for leaked keys:** varlock checks types and required values, and `varlock scan` looks for secrets in your code. Keynod does neither today.
+- **You want a schema for your settings:** varlock checks types and required values. Keynod doesn't. (Both can look for keys that sit in files: `varlock scan` and [`keynod scan`](commands/scan.md).)
 - **An agent only calls HTTPS APIs:** fnox's [credential proxy](https://fnox.jdx.dev/guide/proxy) gives the agent a placeholder and puts the real key into requests your rules allow. The program never holds the key at all; with Keynod, the command you approve does.
 
 ## What Keynod is for
