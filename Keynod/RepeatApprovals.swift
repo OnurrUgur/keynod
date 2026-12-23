@@ -18,6 +18,9 @@ final class RepeatApprovals: ObservableObject {
 
     private let book = RepeatBook<LAContext> { $0.invalidate() }
     private var ticker: Timer?
+    /// Drops the 5-minute window of the same request (`CLIApprovals`): the limits and Stop are the
+    /// user's word on it, so no older approval may outlast them. Set once, before any request.
+    var dropWindow: (RepeatScope) -> Void = { _ in }
 
     private init() {}
 
@@ -30,23 +33,37 @@ final class RepeatApprovals: ObservableObject {
         return book.use(scope)
     }
 
-    func stop(_ id: UUID) { book.stop(id); refresh() }
+    func stop(_ id: UUID) { ended(book.stop(id)) }
+    /// The field's value is replaced or deleted: what the user approved was the old one.
+    func stop(field: UUID) { ended(book.stop(field: field.uuidString)) }
+
+    private func ended(_ scopes: [RepeatScope]) {
+        scopes.forEach(dropWindow)
+        refresh()
+    }
+
+    /// For lock and sleep, where `CLIApprovals` drops every window itself.
     func stopAll() { book.stopAll(); refresh() }
 
     /// Asks for Touch ID (or the password), then lets the run repeat. `done` gets nil, or what went wrong.
     func start(_ id: UUID, minutes: Int, runs: Int, done: @escaping (String?) -> Void) {
         guard let candidate = book.candidate(id) else { return done("Keynod no longer remembers this run.") }
         let context = LAContext()
+        let epoch = book.epoch
         let command = ApprovalText.elideMiddle(candidate.command, 120)
         let label = DevMode.isOn ? DevMode.approvalLabel : ""
         context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: label
             + "let \"\(command)\" run again without asking, for \(minutes) minutes or \(runs) runs") { ok, error in
             DispatchQueue.main.async {
                 if ok {
-                    let started = self.book.start(id, minutes: minutes, runs: runs, grant: context)
-                    if !started { context.invalidate() }
+                    // If macOS stops accepting this approval, a read fails instead of opening a dialog
+                    // that wouldn't name the command; the run then asks as usual.
+                    context.interactionNotAllowed = true
+                    let started = self.book.start(id, minutes: minutes, runs: runs, grant: context, epoch: epoch)
+                    if started { self.dropWindow(candidate.scope) } else { context.invalidate() }
                     self.refresh()
-                    return done(started ? nil : "Keynod no longer remembers this run.")
+                    return done(started ? nil : self.book.candidate(id) == nil ? "Keynod no longer remembers this run."
+                        : "The screen was locked or the Mac slept meanwhile. Try again.")
                 }
                 context.invalidate()
                 // Cancel is an answer, not a problem to report.

@@ -463,7 +463,8 @@ enum ApprovalText {
                           environment: environment, extra: extra, anchor: anchor)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return (try? encoder.encode(scope)).map { String(decoding: $0, as: UTF8.self) }
+        // A digest of the bytes: as text, canonically equivalent arguments would compare equal.
+        return (try? encoder.encode(scope)).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
     }
 }
 

@@ -246,7 +246,8 @@ private struct RepeatSheet: View {
                 .fixedSize()
                 text("Only this exact command, from the same session, folder and environment, with the same keys and program. "
                      + "The files it reads (a script, a Makefile, a test) can change meanwhile, by the agent too, and Keynod "
-                     + "won\u{2019}t ask again. It ends when you press Stop, lock the screen or put the Mac to sleep.")
+                     + "won\u{2019}t ask again. A repeated run gets no input: nothing can be piped into it. It ends when you "
+                     + "press Stop, change one of its keys, lock the screen or put the Mac to sleep.")
             } else {
                 text("Keynod no longer remembers this run. Approve it once more, then allow repeats of that one.")
             }

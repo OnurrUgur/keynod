@@ -452,6 +452,8 @@ final class CLIServer {
 
         let concealed = targets.filter { $0.field.concealed }
         var approval: CLIApproval?
+        /// Values a repeat approval already opened.
+        var opened: [UUID: Data] = [:]
         if !concealed.isEmpty {
             let asker = Asker(caller: caller, purpose: purpose)
             var seen = Set<UUID>()
@@ -480,7 +482,7 @@ final class CLIServer {
                                                     caller.mapping.map { "map:" + $0 },
                                                     caller.mappingDigest.map { "map-digest:" + $0 }].compactMap { $0 },
                                             anchor: caller.graceAnchor)
-            let note = Self.note(kind, caller: caller, asker: asker, items: names)
+            var note = Self.note(kind, caller: caller, asker: asker, items: names)
             // What a repeat approval would cover, or is checked against. Only `run` can have one.
             let repeatable = purpose != "run" ? nil : RepeatScope(
                 anchor: caller.repeatAnchor, cwd: caller.cwd, argv: caller.argv,
@@ -488,12 +490,25 @@ final class CLIServer {
                 program: [caller.exec, caller.execFound, caller.programIdentity, caller.mapping, caller.mappingDigest],
                 environment: caller.variables
             ).map { RepeatApprovals.Candidate(scope: $0, command: asker.command.full, folder: asker.cwd, who: asker.who, items: names) }
-            do {
-                // A command stopped while its dialog is up (timeout, cancel, Ctrl-C) withdraws the request.
-                approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key, repeatable: repeatable, note: note,
-                                                   abandoned: { CLIProtocol.peerClosed(connection) })
-            } catch {
-                return .failure(Self.describe(error, label: nil))
+            while true {
+                do {
+                    // A command stopped while its dialog is up (timeout, cancel, Ctrl-C) withdraws the request.
+                    approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key, repeatable: repeatable, note: note,
+                                                       abandoned: { CLIProtocol.peerClosed(connection) })
+                } catch {
+                    return .failure(Self.describe(error, label: nil))
+                }
+                guard case .repeated(_, let id)? = approval else { break }
+                do {
+                    for target in unique { opened[target.field.id] = try Self.value(of: target.field, approval: approval) }
+                    ApprovalHistory.shared.record(note.repeated())
+                    break
+                } catch {
+                    // It no longer opens the keys: it ends here, and this run asks like any other.
+                    opened = [:]
+                    RepeatApprovals.shared.stop(id)
+                    note.detail = "Asked again: the repeat approval could no longer open the keys"
+                }
             }
         }
 
@@ -502,7 +517,7 @@ final class CLIServer {
             let data: Data
             if t.field.concealed {
                 do {
-                    data = try Self.value(of: t.field, approval: approval)
+                    data = try opened[t.field.id] ?? Self.value(of: t.field, approval: approval)
                 } catch {
                     if purpose == "get" { approval?.invalidate() }
                     return .failure(Self.describe(error, label: t.field.label))
@@ -514,7 +529,9 @@ final class CLIServer {
                                    filename: t.field.filename, data: data))
         }
         if purpose == "get" { approval?.invalidate() }
-        return CLIResponse(ok: true, values: values)
+        var response = CLIResponse(ok: true, values: values)
+        if case .repeated? = approval { response.repeated = true }
+        return response
     }
 
     // MARK: Project mappings (keynod.toml)
@@ -571,7 +588,7 @@ final class CLIServer {
             return .failure("could not keep the allowance: \(error)")
         }
         return CLIResponse(ok: true, message: "allowed \(shown): `keynod run -- <command>` here may now request these "
-            + "secrets (every run still asks; a change to the file needs a new `keynod allow`)")
+            + "secrets (a run still needs its own approval; a change to the file needs a new `keynod allow`)")
     }
 
     /// `keynod deny`: takes an allowance away. No approval: it only removes trust.
@@ -602,7 +619,10 @@ final class CLIServer {
     private static func value(of field: SecretField, approval: CLIApproval?) throws -> Data {
         guard case .phone(let keys)? = approval else {
             var context: LAContext?
-            if case .mac(let approved)? = approval { context = approved }
+            switch approval {
+            case .mac(let approved)?, .repeated(let approved, _)?: context = approved
+            default: break
+            }
             return try Vault.get(field.id, reason: "read \(field.label)", context: context)
         }
         guard let key = keys[field.id] else { throw LinkError.missingKeys }
@@ -692,6 +712,8 @@ final class CLIServer {
 enum CLIApproval {
     case mac(LAContext)
     case phone([UUID: SymmetricKey])
+    /// A repeat approval, by its id in `RepeatApprovals`: nobody was asked, and its context never prompts.
+    case repeated(LAContext, id: UUID)
 
     func invalidate() { if case .mac(let context) = self { context.invalidate() } }
 }
@@ -701,7 +723,7 @@ final class CLIApprovals {
 
     private let lock = NSLock()
     private let promptLock = NSLock()
-    private var grants: [String: (approval: CLIApproval, expires: Date)] = [:]
+    private var grants: [String: (approval: CLIApproval, expires: Date, scope: RepeatScope?)] = [:]
 
     init() {
         DistributedNotificationCenter.default().addObserver(
@@ -710,6 +732,7 @@ final class CLIApprovals {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: nil
         ) { [weak self] _ in self?.dropAll() }
+        RepeatApprovals.shared.dropWindow = { [weak self] in self?.drop($0) }
     }
 
     func dropAll() {
@@ -717,6 +740,15 @@ final class CLIApprovals {
         grants.values.forEach { $0.approval.invalidate() }
         grants.removeAll()
         RepeatApprovals.shared.stopAll()
+    }
+
+    /// Ends the 5-minute window of one request, when a repeat approval of it starts or stops.
+    private func drop(_ scope: RepeatScope) {
+        lock.lock(); defer { lock.unlock() }
+        for (key, grant) in grants where grant.scope == scope {
+            grant.approval.invalidate()
+            grants[key] = nil
+        }
     }
 
     private func grant(for key: String) -> CLIApproval? {
@@ -731,7 +763,8 @@ final class CLIApprovals {
     /// `abandoned` is checked once a second while the request waits: when it turns true (the
     /// client is gone), the dialog closes and nothing is approved. Every dialog's outcome is added to
     /// Recent Approvals as `note` describes it; a repeat inside the grace window asks nothing and adds nothing.
-    /// A repeat that the user allowed in the app (`RepeatApprovals`) asks nothing either, but is added.
+    /// A repeat that the user allowed in the app (`RepeatApprovals`) asks nothing either; the caller adds
+    /// it once it has read the keys.
     func authorize(_ ask: ApprovalAsk, graceKey: String?, repeatable: RepeatApprovals.Candidate? = nil, note: ApprovalNote,
                    abandoned: (() -> Bool)? = nil) throws -> CLIApproval {
         var note = note
@@ -739,9 +772,7 @@ final class CLIApprovals {
         func repeated() -> CLIApproval? {
             guard let repeatable else { return nil }
             switch RepeatApprovals.shared.use(repeatable.scope) {
-            case .allowed(let context):
-                ApprovalHistory.shared.record(note.repeated())
-                return .mac(context)
+            case .allowed(let context, let id): return .repeated(context, id: id)
             case .changed(let variables):
                 note.detail = "Asked again: a different value in " + variables.joined(separator: ", ")
                 return nil
@@ -812,7 +843,7 @@ final class CLIApprovals {
             if side == .phone { ctx.invalidate() }
             if let graceKey {
                 lock.lock()
-                grants[graceKey] = (approval, Date().addingTimeInterval(Self.grace))
+                grants[graceKey] = (approval, Date().addingTimeInterval(Self.grace), repeatable?.scope)
                 lock.unlock()
             }
             let record = note.record(.approved, on: side == .phone ? .iPhone : .mac)

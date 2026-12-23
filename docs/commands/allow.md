@@ -27,7 +27,7 @@ keynod deny                     # take the trust back (no approval needed)
 - `keynod allow` prints what the file maps, then asks for approval. The dialog names the file and every reference in it.
 - Run it in your own terminal: it is refused inside Claude Code and under `keynod mcp`, where an agent could have just edited the file, and to a detached process.
 - The allowance covers that file's real path and its exact contents (SHA-256). Any change, including a `git pull` that adds a line, needs a new `keynod allow`.
-- Every `run` still asks as before, naming each field it releases.
+- A `run` still needs its own approval, naming each field it releases (you can [let one exact run repeat](run.md#letting-a-run-repeat)).
 
 ## Checking a mapping
 

@@ -60,7 +60,9 @@ enum Vault {
         return data
     }
 
+    /// Also the first step of `set`, so a replaced value ends the repeat approvals that release it.
     static func delete(_ id: UUID) throws {
+        RepeatApprovals.shared.stop(field: id)
         let status = SecItemDelete(baseQuery(id) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure(status: status) }
         PhoneLink.shared.didDelete(field: id)

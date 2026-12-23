@@ -26,7 +26,8 @@ An agent that runs your tests ten times asks ten times. To approve that once: op
 
 - It covers that exact command, from the same session, folder and environment, with the same keys and program file. Anything different asks again; if only an environment variable changed, Recent Approvals names it.
 - The files the command reads, such as a script or a test, can change meanwhile, by the agent too. Allow repeats only of commands where that is fine.
-- The menu bar shows the minutes left, with **Stop** in the menu. Locking the screen or sleep ends it too.
+- A repeated run gets no input (its stdin is `/dev/null`), so nothing new can be piped into a command such as `sh` or `python3 -`. A command that needs input doesn't suit this.
+- The menu bar shows the minutes left, with **Stop** in the menu. Locking the screen, sleep, or changing or deleting one of its keys ends it too. After that the next run asks, also in your own terminal.
 - Only you can start it, in the app. An agent can't ask for it.
 
 See also: [`inject`](inject.md), [SECURITY.md](../../SECURITY.md).

@@ -13,8 +13,8 @@ struct RepeatScope: Equatable {
     /// A digest for each environment variable (`ApprovalText.variableDigests`), never a value.
     let environment: [String: String]
 
-    /// Shells set these for every command they start. The folder is compared on its own.
-    static let unstableVariables: Set<String> = ["_", "SHLVL", "OLDPWD", "PWD"]
+    /// Shells set these for every command they start. PWD counts: a command may trust it over its real folder.
+    static let unstableVariables: Set<String> = ["_", "SHLVL", "OLDPWD"]
 
     init?(anchor: String?, cwd: String?, argv: [String], fields: [String], program: [String?], environment: [String: String]?) {
         guard let anchor, let cwd, !cwd.isEmpty, !argv.isEmpty, !fields.isEmpty, let environment else { return nil }
@@ -30,10 +30,17 @@ struct RepeatScope: Equatable {
     /// The variables that differ when everything else is the same (none: it is the same request);
     /// nil when something else differs.
     func changedVariables(in other: RepeatScope) -> [String]? {
-        guard anchor == other.anchor, cwd == other.cwd, argv == other.argv, fields == other.fields,
-              program == other.program else { return nil }
+        guard Self.same([anchor, cwd], [other.anchor, other.cwd]), Self.same(argv, other.argv), fields == other.fields,
+              Self.same(program, other.program) else { return nil }
         return Set(environment.keys).union(other.environment.keys)
             .filter { environment[$0] != other.environment[$0] }.sorted()
+    }
+
+    static func == (one: RepeatScope, other: RepeatScope) -> Bool { one.changedVariables(in: other) == [] }
+
+    /// Byte for byte: Swift's own `==` also takes canonically equivalent text (U+037E and ";") as equal.
+    private static func same(_ one: [String], _ other: [String]) -> Bool {
+        one.count == other.count && zip(one, other).allSatisfy { $0.utf8.elementsEqual($1.utf8) }
     }
 }
 
@@ -62,7 +69,7 @@ final class RepeatBook<Grant> {
     }
 
     enum Use {
-        case allowed(Grant)
+        case allowed(Grant, id: UUID)
         /// It would have been allowed, but these environment variables are different.
         case changed([String])
         case notCovered
@@ -73,6 +80,7 @@ final class RepeatBook<Grant> {
     private let lock = NSLock()
     private var candidates: [(id: UUID, candidate: Candidate)] = []
     private var active: [Active] = []
+    private var stops = 0
     /// Called for a grant that ended before its runs were used up (a used-up one may still be reading keys).
     private let onEnd: (Grant) -> Void
 
@@ -91,11 +99,18 @@ final class RepeatBook<Grant> {
         return candidates.first { $0.id == id }?.candidate
     }
 
-    /// Lets a remembered run repeat; one that already does starts over with the new limits.
-    @discardableResult
-    func start(_ id: UUID, minutes: Int, runs: Int, grant: Grant, now: Date = Date()) -> Bool {
+    /// Changes with every `stopAll`, so a start confirmed before the screen locked can't take effect after it.
+    var epoch: Int {
         lock.lock(); defer { lock.unlock() }
-        guard minutes > 0, runs > 0, let candidate = candidates.first(where: { $0.id == id })?.candidate else { return false }
+        return stops
+    }
+
+    /// Lets a remembered run repeat; one that already does starts over with the new limits.
+    /// False when it isn't remembered, or everything was stopped since `epoch`.
+    @discardableResult
+    func start(_ id: UUID, minutes: Int, runs: Int, grant: Grant, epoch: Int, now: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard epoch == stops, minutes > 0, runs > 0, let candidate = candidates.first(where: { $0.id == id })?.candidate else { return false }
         end { $0.candidate.scope == candidate.scope }
         active.append(Active(id: id, candidate: candidate, expires: now.addingTimeInterval(Double(minutes) * 60),
                              runs: runs, runsLeft: runs, grant: grant))
@@ -110,10 +125,10 @@ final class RepeatBook<Grant> {
         for i in active.indices {
             guard let variables = active[i].candidate.scope.changedVariables(in: scope) else { continue }
             guard variables.isEmpty else { changed = variables; continue }
-            let grant = active[i].grant
+            let grant = active[i].grant, id = active[i].id
             active[i].runsLeft -= 1
             if active[i].runsLeft == 0 { active.remove(at: i) }
-            return .allowed(grant)
+            return .allowed(grant, id: id)
         }
         return changed.map(Use.changed) ?? .notCovered
     }
@@ -124,20 +139,32 @@ final class RepeatBook<Grant> {
         return active
     }
 
-    func stop(_ id: UUID) {
+    /// Returns what it ended, here and below.
+    @discardableResult
+    func stop(_ id: UUID) -> [RepeatScope] {
         lock.lock(); defer { lock.unlock() }
-        end { $0.id == id }
+        return end { $0.id == id }
+    }
+
+    /// Ends the ones that release this field: its value is replaced or deleted.
+    @discardableResult
+    func stop(field: String) -> [RepeatScope] {
+        lock.lock(); defer { lock.unlock() }
+        return end { $0.candidate.scope.fields.contains(field) }
     }
 
     func stopAll() {
         lock.lock(); defer { lock.unlock() }
+        stops += 1
         end { _ in true }
     }
 
-    private func end(_ which: (Active) -> Bool) {
+    @discardableResult
+    private func end(_ which: (Active) -> Bool) -> [RepeatScope] {
         let ended = active.filter(which)
-        guard !ended.isEmpty else { return }
+        guard !ended.isEmpty else { return [] }
         active.removeAll(where: which)
         ended.forEach { onEnd($0.grant) }
+        return ended.map(\.candidate.scope)
     }
 }

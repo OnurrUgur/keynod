@@ -127,6 +127,8 @@ struct CLIResponse: Codable {
     var secrets: [CLISecret]?
     /// Same order as the request's refs.
     var values: [CLIValue]?
+    /// For "run": a repeat approval let it through, so the command gets no input (stdin is /dev/null).
+    var repeated: Bool?
     /// For "ask": the words or code the phone sent.
     var text: String?
     /// For "ask": "allowed", "denied", "answered", "timedOut", "skipped" or "unavailable".

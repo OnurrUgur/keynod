@@ -23,13 +23,13 @@ final class RepeatBookTests: XCTestCase {
     private func allow(minutes: Int = 15, runs: Int = 3, grant: String = "touch") throws -> UUID {
         let id = UUID()
         book.remember(candidate(try XCTUnwrap(scope())), id: id)
-        XCTAssertTrue(book.start(id, minutes: minutes, runs: runs, grant: grant, now: start))
+        XCTAssertTrue(book.start(id, minutes: minutes, runs: runs, grant: grant, epoch: book.epoch, now: start))
         return id
     }
 
     private func use(_ scope: RepeatScope?, after seconds: TimeInterval = 1) throws -> String {
         switch book.use(try XCTUnwrap(scope), now: start.addingTimeInterval(seconds)) {
-        case .allowed(let grant): "allowed by \(grant)"
+        case .allowed(let grant, _): "allowed by \(grant)"
         case .changed(let names): "changed: " + names.joined(separator: ", ")
         case .notCovered: "asks"
         }
@@ -38,7 +38,7 @@ final class RepeatBookTests: XCTestCase {
     func testNothingRepeatsUntilTheUserSaysSo() throws {
         book.remember(candidate(try XCTUnwrap(scope())), id: UUID())
         XCTAssertEqual(try use(scope()), "asks")
-        XCTAssertFalse(book.start(UUID(), minutes: 15, runs: 3, grant: "touch"), "an unknown entry can't be started")
+        XCTAssertFalse(book.start(UUID(), minutes: 15, runs: 3, grant: "touch", epoch: book.epoch), "an unknown entry can't be started")
     }
 
     func testTheSameRequestRepeatsUntilItsRunsAreUsedUp() throws {
@@ -75,13 +75,47 @@ final class RepeatBookTests: XCTestCase {
         XCTAssertEqual(try use(scope(environment: ["PATH": "/tmp/evil:/usr/bin"])), "changed: PATH")
         XCTAssertEqual(try use(scope(environment: ["NODE_OPTIONS": "--require x", "CLAUDE_CODE_SESSION_ID": "two"])),
                        "changed: CLAUDE_CODE_SESSION_ID, NODE_OPTIONS")
+        XCTAssertEqual(try use(scope(environment: ["PWD": "/tmp/evil"])), "changed: PWD", "a Makefile may trust it")
         // What a new shell sets by itself doesn't count.
         XCTAssertEqual(try use(scope(environment: ["_": "/usr/bin/env", "SHLVL": "2", "OLDPWD": "/x"])), "allowed by touch")
     }
 
+    func testTextThatOnlyComparesEqualAsks() throws {
+        let one = try XCTUnwrap(scope(argv: ["keynod", "run", "--", "sh", "-c", "a\u{37E} b"]))
+        let other = try XCTUnwrap(scope(argv: ["keynod", "run", "--", "sh", "-c", "a; b"]))
+        XCTAssertEqual(one.argv, other.argv, "Swift calls them equal")
+        XCTAssertNotEqual(one, other)
+        XCTAssertNil(one.changedVariables(in: other))
+        XCTAssertEqual(one, one)
+    }
+
+    func testAReplacedValueEndsTheRepeatsThatReleaseIt() throws {
+        try allow()
+        XCTAssertEqual(book.stop(field: "f2"), [])
+        XCTAssertEqual(try use(scope()), "allowed by touch", "another key")
+        XCTAssertEqual(book.stop(field: "f1"), [try XCTUnwrap(scope())])
+        XCTAssertEqual(try use(scope()), "asks")
+        XCTAssertEqual(ended, ["touch"])
+    }
+
+    func testAStartConfirmedBeforeTheScreenLockedDoesNothing() throws {
+        let id = UUID(), epoch = book.epoch
+        book.remember(candidate(try XCTUnwrap(scope())), id: id)
+        book.stopAll()
+        XCTAssertFalse(book.start(id, minutes: 5, runs: 5, grant: "touch", epoch: epoch, now: start))
+        XCTAssertEqual(try use(scope()), "asks")
+        XCTAssertTrue(book.start(id, minutes: 5, runs: 5, grant: "touch", epoch: book.epoch, now: start))
+    }
+
+    func testARunNamesTheRepeatThatLetItThrough() throws {
+        let id = try allow()
+        guard case .allowed(_, let used) = book.use(try XCTUnwrap(scope()), now: start) else { return XCTFail("asks") }
+        XCTAssertEqual(used, id, "so it can be ended when its grant no longer opens the keys")
+    }
+
     func testStopEndsIt() throws {
         let id = try allow()
-        book.stop(id)
+        XCTAssertEqual(book.stop(id), [try XCTUnwrap(scope())], "so its 5-minute window can be dropped too")
         XCTAssertEqual(try use(scope()), "asks")
         XCTAssertEqual(ended, ["touch"])
         try allow(grant: "again")
@@ -92,7 +126,7 @@ final class RepeatBookTests: XCTestCase {
 
     func testStartingAgainReplacesTheLimits() throws {
         let id = try allow(runs: 1)
-        XCTAssertTrue(book.start(id, minutes: 60, runs: 2, grant: "second", now: start))
+        XCTAssertTrue(book.start(id, minutes: 60, runs: 2, grant: "second", epoch: book.epoch, now: start))
         XCTAssertEqual(book.current(now: start).map(\.runsLeft), [2])
         XCTAssertEqual(ended, ["touch"])
         XCTAssertEqual(try use(scope()), "allowed by second")
