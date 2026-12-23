@@ -81,4 +81,4 @@ A Keynod you built keeps its secrets in your own team's keychain group, which a 
 
 ## Uninstalling
 
-Run `keynod hooks uninstall` if you installed the hooks (and `claude plugin uninstall keynod@keynod` if you installed the plugin), then quit Keynod and delete `/Applications/Keynod.app`, `~/.local/bin/keynod` and `~/Library/Application Support/Keynod`.
+Delete the secrets you don't want to keep in Keynod first: they are in your Keychain, and removing the app leaves them there. Run `keynod hooks uninstall` if you installed the hooks (and `claude plugin uninstall keynod@keynod` if you installed the plugin), then quit Keynod and delete `/Applications/Keynod.app`, `~/.local/bin/keynod` and `~/Library/Application Support/Keynod`.

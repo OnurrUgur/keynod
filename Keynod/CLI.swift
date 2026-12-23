@@ -1083,7 +1083,7 @@ enum CLI {
         guard args.count <= 1, ["install", "uninstall", "status"].contains(sub) else {
             fail("hooks: expected install, uninstall or status (try `keynod hooks --help`)")
         }
-        // The hooks in ~/.claude/settings.json run ~/.local/bin/keynod: they belong to the real Keynod.
+        // The hooks in ~/.claude/settings.json run the `keynod` command: they belong to the real Keynod.
         if DevMode.isOn, sub != "status" { fail("hooks: a development build doesn't install or remove Claude Code hooks") }
         do {
             if sub == "status" {
@@ -1345,17 +1345,23 @@ enum CLI {
 // MARK: - MCP server
 
 extension CLI {
-    private static let mcpHelp = """
+    private static var mcpHelp: String { """
     usage: keynod mcp
 
     A Model Context Protocol server on stdin and stdout, for Claude Code and other agents.
     Its tools list secrets by name and run commands through `keynod run` (every run asks you
     to approve it); none of them returns a value. Add it to Claude Code with:
 
-      claude mcp add --scope user \(DevMode.commandName) -- ~/.local/bin/\(DevMode.commandName) mcp
+      \(mcpAddLine)
 
     See docs/mcp.md.
-    """
+    """ }
+
+    /// The setup line, with the path of this app's own command.
+    private static var mcpAddLine: String {
+        "claude mcp add --scope user \(DevMode.commandName) -- "
+            + CommandPath.forShell(CommandPath.current ?? DevMode.commandName) + " mcp"
+    }
 
     /// Kept for the life of the server: the sources that stop it on a signal.
     private static var mcpSignalSources: [DispatchSourceSignal] = []
@@ -1370,8 +1376,7 @@ extension CLI {
         guard args.isEmpty else { fail("mcp: unexpected \"\(args[0])\" (keynod mcp takes no arguments)") }
         if isatty(0) != 0 {
             fail("mcp is a server for an agent: it reads Model Context Protocol messages on stdin. "
-                + "Add it to Claude Code with `claude mcp add --scope user \(DevMode.commandName) -- "
-                + "~/.local/bin/\(DevMode.commandName) mcp`")
+                + "Add it to Claude Code with `\(mcpAddLine)`")
         }
         let output = NSLock()
         let session = MCPSession(server: MCPServer(backend: MCPAppBackend(), version: appVersion())) { message in

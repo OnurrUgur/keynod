@@ -115,12 +115,12 @@ struct SettingsView: View {
                 LabeledContent("Status") {
                     HStack {
                         Text(hooks.text).foregroundStyle(.secondary)
-                        // The hooks run ~/.local/bin/keynod: they belong to the real Keynod, not this build.
+                        // The hooks run the `keynod` command: they belong to the real Keynod, not this build.
                         if !DevMode.isOn { Button(hooks.buttonTitle, action: hooks.toggle) }
                     }
                 }
                 if DevMode.isOn {
-                    Text("A development build doesn't install or remove hooks: they run ~/.local/bin/keynod, your real Keynod.")
+                    Text("A development build doesn't install or remove hooks: they run the keynod command, your real Keynod.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

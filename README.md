@@ -96,7 +96,7 @@ claude plugin install keynod@keynod
 
 The plugin calls the `keynod` you installed (`~/.local/bin/keynod`, else the first one on your `PATH`); it bundles no binary and makes no network calls. If you'd rather not use plugins, `keynod hooks install` adds the same hooks to `~/.claude/settings.json`; with both, the plugin's copies stay quiet so nothing asks twice. Details: [`plugins/keynod`](plugins/keynod/README.md).
 
-To give Claude proper tools instead of shell commands, add the MCP server too: `claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp` ([docs/mcp.md](docs/mcp.md)).
+To give Claude proper tools instead of shell commands, add the MCP server too: `claude mcp add --scope user keynod -- "$(command -v keynod)" mcp` ([docs/mcp.md](docs/mcp.md)).
 
 ### Codex
 

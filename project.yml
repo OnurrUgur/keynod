@@ -99,6 +99,7 @@ targets:
       - Keynod/MapReview.swift
       - Keynod/ApprovalDetails.swift
       - Keynod/ClaudeHooks.swift
+      - Keynod/CommandPath.swift
       - Keynod/QuestionImages.swift
       - Keynod/KeyCatcher.swift
       - Keynod/KeyCatcherRules.json

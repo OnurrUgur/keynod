@@ -400,33 +400,39 @@ enum ClaudeHooks {
 
     static var settingsURL: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/settings.json") }
 
-    static var keynodPath: String { NSHomeDirectory() + "/.local/bin/keynod" }
-
     static func state(settings: URL = settingsURL) -> State {
         do {
             let root = try load(settings).root
             let hooks = root["hooks"] as? [String: Any] ?? [:]
-            let present = events.filter { hasOurs(hooks[$0.event], sub: $0.sub) }.count
-            return present == 0 ? .notInstalled : present == events.count ? .installed : .partial
+            let present = events.filter { event in
+                let ours = ourCommands(hooks[event.event], sub: event.sub)
+                return !ours.isEmpty && ours.allSatisfy { isWorking($0, sub: event.sub) }
+            }.count
+            let any = events.contains { !ourCommands(hooks[$0.event], sub: $0.sub).isEmpty }
+            return !any ? .notInstalled : present == events.count ? .installed : .partial
         } catch {
             return .unreadable("\(error)")
         }
     }
 
-    /// The hooks run ~/.local/bin/keynod, the real Keynod: a development build (`make dev`)
+    /// The hooks run the `keynod` command, the real Keynod: a development build (`make dev`)
     /// neither adds nor removes them, from its command or from its Settings.
     static func refuseInDevelopmentBuild(_ isOn: Bool = DevMode.isOn) throws {
         if isOn {
             throw Failure("a development build doesn't install or remove Claude Code hooks: "
-                + "they run ~/.local/bin/keynod, which is your real Keynod")
+                + "they run the `keynod` command, which is your real Keynod")
         }
     }
 
+    /// Adds the hooks, which run `keynod`: an absolute path that leads to this app. Entries of
+    /// Keynod's whose file is gone (the command moved, say to another folder) are
+    /// pointed at it too.
     @discardableResult
-    static func install(settings: URL = settingsURL, keynod: String = keynodPath) throws -> Report {
+    static func install(settings: URL = settingsURL, keynod: String? = CommandPath.current) throws -> Report {
         try refuseInDevelopmentBuild()
-        guard FileManager.default.isExecutableFile(atPath: keynod) else {
-            throw Failure("\(keynod) doesn't exist; run `make link` first so Claude can call `keynod`")
+        guard let keynod, FileManager.default.isExecutableFile(atPath: keynod) else {
+            throw Failure("Claude Code needs a `keynod` command that runs this Keynod, and there is none; "
+                + CommandPath.howToLink(executable: AppIdentity.realExecutablePath()))
         }
         let loaded = try load(settings)
         var root = loaded.root
@@ -435,11 +441,19 @@ enum ClaudeHooks {
         var changed = false
         for (event, sub) in events {
             var entries = try eventEntries(hooks[event], event: event)
-            if hasOurs(entries, sub: sub) {
+            let command = "\(shellQuoted(keynod)) hook \(sub)"
+            let ours = ourCommands(entries, sub: sub)
+            if !ours.isEmpty, ours.allSatisfy({ isWorking($0, sub: sub) }) {
                 lines.append("\(event): already installed")
                 continue
             }
-            var entry: [String: Any] = ["hooks": [["type": "command", "command": "\(shellQuoted(keynod)) hook \(sub)", "timeout": hookTimeout]]]
+            if !ours.isEmpty {
+                hooks[event] = replacing(entries, sub: sub, with: command)
+                lines.append("\(event): now runs \(keynod) (the old path is gone)")
+                changed = true
+                continue
+            }
+            var entry: [String: Any] = ["hooks": [["type": "command", "command": command, "timeout": hookTimeout]]]
             if let matcher = matchers[sub] { entry["matcher"] = matcher }
             entries.append(entry)
             hooks[event] = entries
@@ -562,19 +576,43 @@ enum ClaudeHooks {
         json(value) ?? "null"
     }
 
-    private static func hasOurs(_ value: Any?, sub: String) -> Bool {
-        guard let entries = value as? [Any] else { return false }
-        return entries.contains { entry in
-            ((entry as? [String: Any])?["hooks"] as? [Any])?.contains {
-                isOurs(($0 as? [String: Any])?["command"] as? String, sub: sub)
-            } ?? false
+    /// Keynod's own hook commands for an event in the settings.
+    private static func ourCommands(_ value: Any?, sub: String) -> [String] {
+        (value as? [Any] ?? []).flatMap { ($0 as? [String: Any])?["hooks"] as? [Any] ?? [] }
+            .compactMap { ($0 as? [String: Any])?["command"] as? String }
+            .filter { isOurs($0, sub: sub) }
+    }
+
+    /// `entries` with every Keynod command whose file is gone replaced by `command`.
+    private static func replacing(_ entries: [Any], sub: String, with command: String) -> [Any] {
+        entries.map { entry in
+            guard var dict = entry as? [String: Any], let inner = dict["hooks"] as? [Any] else { return entry }
+            dict["hooks"] = inner.map { hook -> Any in
+                guard var one = hook as? [String: Any], let old = one["command"] as? String,
+                      isOurs(old, sub: sub), !isWorking(old, sub: sub) else { return hook }
+                one["command"] = command
+                return one
+            }
+            return dict
         }
     }
 
     private static func isOurs(_ command: String?, sub: String) -> Bool {
-        guard let command, command.hasSuffix(" hook \(sub)") else { return false }
-        let path = command.dropLast(" hook \(sub)".count).trimmingCharacters(in: CharacterSet(charactersIn: "'\" "))
+        guard let command, let path = programPath(command, sub: sub) else { return false }
         return URL(fileURLWithPath: path).lastPathComponent == "keynod"
+    }
+
+    /// Whether the file a hook command runs is still there. A path that isn't absolute is left
+    /// to Claude Code's own `PATH`.
+    private static func isWorking(_ command: String, sub: String) -> Bool {
+        guard let path = programPath(command, sub: sub) else { return false }
+        return !path.hasPrefix("/") || FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    private static func programPath(_ command: String, sub: String) -> String? {
+        guard command.hasSuffix(" hook \(sub)") else { return nil }
+        return command.dropLast(" hook \(sub)".count).trimmingCharacters(in: CharacterSet(charactersIn: "'\" "))
+            .replacingOccurrences(of: "'\\''", with: "'")
     }
 
     static func shellQuoted(_ path: String) -> String {

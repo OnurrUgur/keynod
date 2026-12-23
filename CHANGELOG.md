@@ -19,6 +19,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `keynod hooks install` no longer needs `~/.local/bin/keynod`: it uses the `keynod` link that leads to this app, wherever it is, and never another program of that name. If the hooks' old path is gone, it repairs them. ([#29](https://github.com/OnurrUgur/keynod/issues/29))
 - Approvals say a secret's title once when several of its fields are released: `my-app .env: AUTH_SECRET, POSTGRES_URL`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 - `keynod allow` is withdrawn, like `run`, when its command stops while the approval is up. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 - So are `keynod secret add`, `import` and `secret delete`. ([#26](https://github.com/OnurrUgur/keynod/issues/26))
