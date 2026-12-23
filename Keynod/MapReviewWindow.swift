@@ -56,13 +56,8 @@ private final class MapReviewController: NSObject, NSWindowDelegate {
                                  },
                                  cancel: { [weak self] in self?.refuse(LAError(.userCancel)) })
         let height = min(max(CGFloat(review.rows.count) * MapReviewView.rowHeight + 250, 360), 720)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: height),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.title = "Allow Project Mapping"
-        window.isReleasedWhenClosed = false
-        window.backgroundColor = Theme.nsBackground
-        window.contentMinSize = NSSize(width: 520, height: 320)
-        window.contentView = NSHostingView(rootView: view)
+        let window = RequestPanel(title: "Allow Project Mapping", size: NSSize(width: 620, height: height),
+                                  minSize: NSSize(width: 520, height: 320), content: view)
         window.delegate = self
         self.window = window
         RequestWindows.shared.open(window) { [weak self] in
