@@ -96,6 +96,12 @@ final class ScanTests: XCTestCase {
         XCTAssertEqual(scan(text), [], "only in .env files")
     }
 
+    func testWindowsLineEndings() {
+        let secret = key("q7Zp", "2mXv", "9LtR")
+        XCTAssertEqual(scan("PORT=3000\r\n\r\nSESSION_SECRET=\(secret)\r\nA=\(samples[0].0)\r\n", isDotEnv: true),
+                       [Scan.Hit(line: 3, kind: "SESSION_SECRET"), Scan.Hit(line: 4, kind: samples[0].1)])
+    }
+
     func testWhichFilesAreDotEnv() {
         for name in [".env", ".env.local", ".env.production", "prod.env"] { XCTAssertTrue(Scan.isDotEnv(name), name) }
         for name in [".env.example", ".env.local.example", ".env.sample", "example.env.template", "environment", ".envrc"] {
@@ -121,6 +127,37 @@ final class ScanTests: XCTestCase {
         XCTAssertEqual(found.reports.map(\.path), [dir + "/.env"])
         XCTAssertEqual(found.skipped, Scan.Skipped(binary: 1, large: 1, unreadable: 0, folders: ["node_modules", ".git"], stopped: false))
         XCTAssertTrue(result(limit: 1).skipped.stopped)
+    }
+
+    func testAScanThatMissedSomethingIsNotClean() throws {
+        let pipe = dir + "/pipe"
+        XCTAssertEqual(mkfifo(pipe, 0o600), 0)
+        var skipped = Scan.Skipped()
+        XCTAssertEqual(Scan.files(under: pipe, skipped: &skipped), [])
+        let named = Scan.Result(reports: [], files: 0, skipped: skipped)
+        XCTAssertEqual(named.exitStatus, 2, "a pipe asked for by name")
+        XCTAssertTrue(Scan.text(named, home: dir).contains("incomplete"))
+
+        try write("a.txt", "hello\n")
+        XCTAssertEqual(result().exitStatus, 0, "a pipe in a folder holds nothing")
+        let image = try write("image.png", "\u{0}")
+        XCTAssertEqual(result().exitStatus, 0)
+        skipped = Scan.Skipped()
+        XCTAssertEqual(Scan.reports([image], named: [image], skipped: &skipped), [])
+        XCTAssertEqual(skipped, Scan.Skipped(unreadable: 1))
+
+        XCTAssertEqual(result(limit: 1).exitStatus, 2)
+        try write("big.log", String(repeating: "\n", count: 500))
+        XCTAssertEqual(result(maxSize: 400).exitStatus, 2)
+        try write("key.txt", samples[0].0)
+        let found = result(maxSize: 400)
+        XCTAssertEqual(found.exitStatus, 1)
+        XCTAssertTrue(Scan.text(found, home: dir).contains("incomplete"))
+    }
+
+    func testFoldersThatHoldTheHomeFolder() {
+        for folder in ["/", "/Users", "/Users/dev"] { XCTAssertTrue(Scan.holdsHome(folder, home: "/Users/dev"), folder) }
+        for folder in ["/Users/dev/app", "/Users/de", "/tmp"] { XCTAssertFalse(Scan.holdsHome(folder, home: "/Users/dev"), folder) }
     }
 
     // MARK: What is printed
@@ -157,6 +194,16 @@ final class ScanTests: XCTestCase {
     func testAFileNameCannotDrawOnTheTerminal() throws {
         try write("bad\u{1B}[2Jname", samples[0].0)
         XCTAssertFalse(Scan.text(result(), home: dir).contains("\u{1B}"))
+        try write("dir\u{1B}[2J/.env", "A=\(samples[0].0)\n")
+        let text = Scan.text(result(), home: dir)
+        XCTAssertFalse(text.contains("\u{1B}"), "nor in the command to move it")
+        XCTAssertTrue(text.contains("keynod import"))
+    }
+
+    func testAKeyInAFileNameIsNotPrinted() throws {
+        let token = samples[0].0
+        try write("\(token)/.env", "A=\(token)\n")
+        for output in [Scan.text(result(), home: dir), Scan.json(result())] { XCTAssertFalse(output.contains(token)) }
     }
 
     func testAdviceFitsThePlace() {

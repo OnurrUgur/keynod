@@ -29,6 +29,7 @@ enum CLI {
                                                  transcripts; or only the paths). Shows what and where,
                                                  never a value; reads only, needs no approval. Exits
                                                  with 1 when it finds a key, 0 when it doesn't, 2 on error
+                                                 or when it found none but couldn't read everything
       keynod run [--env NAME=ref]... [--file NAME=ref]... -- cmd args...
                                                  run cmd with secrets in its environment / temp files
                                                  (output that isn't a terminal shows secret values, and
@@ -553,10 +554,11 @@ enum CLI {
         var skipped = Scan.Skipped()
         var files: [String] = []
         var transcripts: [String] = []
+        var named = Set<String>()
         var notes: [String] = []
         if given.isEmpty {
-            // The home folder itself is never walked: that would be everything, Documents included.
-            if cwd() == home || cwd() == "/" {
+            // The home folder and those above it are never walked: that would be everything, Documents included.
+            if Scan.holdsHome(cwd(), home: realPath(home) ?? home) {
                 notes.append("not in a project folder; go to one or name a path to scan it too")
             } else {
                 files = Scan.files(under: cwd(), skipped: &skipped)
@@ -574,8 +576,12 @@ enum CLI {
             }
         } else {
             for path in given {
-                guard FileManager.default.fileExists(atPath: path) else { stop("no such file or folder: \(path)") }
-                files += Scan.files(under: realPath(path) ?? path, skipped: &skipped)
+                guard FileManager.default.fileExists(atPath: path) else {
+                    stop("no such file or folder: \(ApprovalText.sanitize(path))")
+                }
+                let real = realPath(path) ?? path
+                named.insert(real)
+                files += Scan.files(under: real, skipped: &skipped)
             }
         }
         var seen = Set<String>()
@@ -583,12 +589,12 @@ enum CLI {
         transcripts = transcripts.filter { seen.insert($0).inserted }
         // Named by path, transcripts are listed one by one like any file.
         let maxSize = given.isEmpty ? Scan.maxSize : Scan.maxTranscriptSize
-        var result = Scan.Result(reports: Scan.reports(files, maxSize: maxSize, skipped: &skipped),
+        var result = Scan.Result(reports: Scan.reports(files, maxSize: maxSize, named: named, skipped: &skipped),
                                  files: files.count + transcripts.count, skipped: skipped)
         result.transcripts = (transcripts.count, Scan.reports(transcripts, maxSize: Scan.maxTranscriptSize, skipped: &result.skipped))
         if json { print(Scan.json(result)) } else { print(Scan.text(result, home: home)) }
         for note in notes { fputs("keynod: scan: \(note)\n", stderr) }
-        exit(result.isClean ? 0 : 1)
+        exit(result.exitStatus)
     }
 
     // MARK: Project mapping (keynod.toml)

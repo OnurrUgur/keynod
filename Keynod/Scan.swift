@@ -181,7 +181,9 @@ enum Scan {
     /// one, and addresses with a password in them. The kind of the first is the variable's name.
     private static func secretLines(_ text: String) -> [(line: Int, name: String, value: String)] {
         var result: [(Int, String, String)] = []
-        for (index, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        // "\r\n" is one Character, so splitting at "\n" alone would leave a Windows file as one line.
+        let lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+        for (index, raw) in lines.enumerated() {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("export ") { line = line.dropFirst(7).trimmingCharacters(in: .whitespaces) }
             guard !line.hasPrefix("#"), let equals = line.firstIndex(of: "=") else { continue }
@@ -230,6 +232,11 @@ enum Scan {
         var folders = Set<String>()
         /// More files than `maxFiles`: the rest wasn't looked at.
         var stopped = false
+        /// Files and folders that are only in iCloud: reading one would download it.
+        var cloud = 0
+
+        /// Something that may hold a key wasn't looked at (binary files and `skippedFolders` are left out on purpose).
+        var isIncomplete: Bool { large > 0 || unreadable > 0 || cloud > 0 || stopped }
     }
 
     static let maxFiles = 50_000
@@ -237,7 +244,10 @@ enum Scan {
     /// Transcripts are long, and each line is looked at once.
     static let maxTranscriptSize = 200 * 1024 * 1024
 
-    /// The regular files under `path` (itself, when it is a file). Links aren't followed.
+    private static func isOnlyInCloud(_ info: stat) -> Bool { info.st_flags & UInt32(SF_DATALESS) != 0 }
+
+    /// The regular files under `path` (itself, when it is a file). Links aren't followed. A `path` that is
+    /// neither a file nor a folder (a pipe, a device) can't be scanned and counts as unreadable.
     static func files(under path: String, skipped: inout Skipped, limit: Int = maxFiles) -> [String] {
         var info = stat()
         guard lstat(path, &info) == 0 else {
@@ -245,7 +255,14 @@ enum Scan {
             return []
         }
         if (info.st_mode & S_IFMT) == S_IFREG { return [path] }
-        guard (info.st_mode & S_IFMT) == S_IFDIR else { return [] }
+        guard (info.st_mode & S_IFMT) == S_IFDIR else {
+            skipped.unreadable += 1
+            return []
+        }
+        guard !isOnlyInCloud(info) else {
+            skipped.cloud += 1
+            return []
+        }
         var files: [String] = []
         var folders = [path]
         while let folder = folders.popLast() {
@@ -255,10 +272,19 @@ enum Scan {
             }
             for name in names.sorted() {
                 let full = folder == "/" ? "/" + name : folder + "/" + name
-                guard lstat(full, &info) == 0 else { continue }
+                guard lstat(full, &info) == 0 else {
+                    if errno != ENOENT { skipped.unreadable += 1 }
+                    continue
+                }
                 switch info.st_mode & S_IFMT {
                 case S_IFDIR:
-                    if skippedFolders.contains(name) { skipped.folders.insert(name) } else { folders.append(full) }
+                    if skippedFolders.contains(name) {
+                        skipped.folders.insert(name)
+                    } else if isOnlyInCloud(info) {
+                        skipped.cloud += 1
+                    } else {
+                        folders.append(full)
+                    }
                 case S_IFREG:
                     guard files.count < limit else {
                         skipped.stopped = true
@@ -272,44 +298,59 @@ enum Scan {
         return files
     }
 
+    private enum Outcome { case report(FileReport), nothing, binary, large, unreadable, cloud }
+
+    /// Held while a file over `maxSize` is read, so only one of those is in memory at a time.
+    private static let largeFile = NSLock()
+
+    private static func look(at path: String, maxSize limit: Int) -> Outcome {
+        // Not through a link, and without waiting for a writer if the file became a pipe.
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return .unreadable }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return .unreadable }
+        guard !isOnlyInCloud(info) else { return .cloud }
+        let size = Int(info.st_size)
+        do {
+            // The start is enough for most; a PDF, say, begins like text.
+            var data = try handle.read(upToCount: 8192) ?? Data()
+            if hasZero(data) { return .binary }
+            guard size <= limit else { return .large }
+            let alone = size > Scan.maxSize
+            if alone { largeFile.lock() }
+            defer { if alone { largeFile.unlock() } }
+            // Only up to the size it had: a log may be growing.
+            if size > data.count { data.append(try handle.read(upToCount: size - data.count) ?? Data()) }
+            if hasZero(data) { return .binary }
+            let (hits, keys) = scan(data, isDotEnv: isDotEnv((path as NSString).lastPathComponent))
+            return hits.isEmpty ? .nothing : .report(FileReport(path: path, hits: hits, keys: keys))
+        } catch {
+            return .unreadable
+        }
+    }
+
     /// Scans files side by side; the reports come in the files' order, only for files with a key.
-    static func reports(_ files: [String], maxSize: Int = maxSize, skipped: inout Skipped) -> [FileReport] {
-        enum Outcome { case report(FileReport), nothing, binary, large, unreadable }
+    /// A binary file is unreadable, not just left out, when it was asked for by name (`named`).
+    static func reports(_ files: [String], maxSize: Int = maxSize, named: Set<String> = [], skipped: inout Skipped) -> [FileReport] {
         var outcomes = [Outcome](repeating: .nothing, count: files.count)
         _ = rules // Loaded once, before the threads start.
         outcomes.withUnsafeMutableBufferPointer { slots in
             let base = UncheckedSlots(slots.baseAddress)
             DispatchQueue.concurrentPerform(iterations: files.count) { i in
-                let path = files[i]
-                var info = stat()
-                let outcome: Outcome
-                if lstat(path, &info) != 0 || (info.st_mode & S_IFMT) != S_IFREG {
-                    outcome = .unreadable
-                } else if info.st_size > maxSize {
-                    outcome = .large
-                } else if let handle = FileHandle(forReadingAtPath: path), let head = try? handle.read(upToCount: 8192) ?? Data() {
-                    // The start is enough for most; a PDF, say, begins like text.
-                    let data = hasZero(head) ? head : head + ((try? handle.readToEnd()) ?? Data())
-                    if hasZero(data) {
-                        outcome = .binary
-                    } else {
-                        let (hits, keys) = scan(data, isDotEnv: isDotEnv((path as NSString).lastPathComponent))
-                        outcome = hits.isEmpty ? .nothing : .report(FileReport(path: path, hits: hits, keys: keys))
-                    }
-                } else {
-                    outcome = .unreadable
-                }
+                let outcome = autoreleasepool { look(at: files[i], maxSize: maxSize) }
                 base.pointer?[i] = outcome
             }
         }
         var reports: [FileReport] = []
-        for outcome in outcomes {
+        for (path, outcome) in zip(files, outcomes) {
             switch outcome {
             case .report(let report): reports.append(report)
             case .nothing: break
-            case .binary: skipped.binary += 1
+            case .binary: if named.contains(path) { skipped.unreadable += 1 } else { skipped.binary += 1 }
             case .large: skipped.large += 1
             case .unreadable: skipped.unreadable += 1
+            case .cloud: skipped.cloud += 1
             }
         }
         return reports
@@ -343,6 +384,11 @@ enum Scan {
         (.transcripts, [".claude/projects"]),
     ]
 
+    /// True for the home folder and every folder above it: walking one would go through Desktop and Documents.
+    static func holdsHome(_ folder: String, home: String) -> Bool {
+        folder == home || folder == "/" || home.hasPrefix(folder + "/")
+    }
+
     /// Which kind of place a file is, for the advice under the list.
     static func place(of path: String, home: String) -> Place {
         for (place, paths) in homePlaces where paths.contains(where: { path == home + "/" + $0 || path.hasPrefix(home + "/" + $0 + "/") }) {
@@ -361,10 +407,15 @@ enum Scan {
         var skipped: Skipped
 
         var isClean: Bool { reports.isEmpty && transcripts.reports.isEmpty }
+        /// 1 when a key was found, 2 when none was but something wasn't looked at, 0 when it is clean.
+        var exitStatus: Int32 { !isClean ? 1 : skipped.isIncomplete ? 2 : 0 }
     }
 
+    /// A path as it may be printed: a file can be named after the key it holds.
+    private static func printable(_ path: String) -> String { KeyCatcher.redact(ApprovalText.sanitize(path)) }
+
     static func text(_ result: Result, home: String) -> String {
-        func shown(_ path: String) -> String { ApprovalText.sanitize(ApprovalText.tilde(path, home: home)) }
+        func shown(_ path: String) -> String { printable(ApprovalText.tilde(path, home: home)) }
         func keys(_ n: Int) -> String { "\(n) key\(n == 1 ? "" : "s")" }
         func files(_ n: Int) -> String { "\(n) file\(n == 1 ? "" : "s")" }
 
@@ -386,7 +437,8 @@ enum Scan {
         if !lines.isEmpty { lines.append("") }
 
         let total = (result.reports + transcripts.reports).reduce(0) { $0 + $1.keys }
-        lines.append(result.isClean ? "No keys found in \(files(result.files)). Nothing was changed or sent anywhere."
+        let clean = result.skipped.isIncomplete ? "No keys found in what could be read" : "No keys found in \(files(result.files))"
+        lines.append(result.isClean ? "\(clean). Nothing was changed or sent anywhere."
             : "\(keys(total)) in \(rows.count) place\(rows.count == 1 ? "" : "s"). Nothing was changed or sent anywhere.")
         var left: [String] = []
         if result.skipped.binary > 0 { left.append("\(result.skipped.binary) binary") }
@@ -397,6 +449,8 @@ enum Scan {
                 .appending(contentsOf: result.skipped.folders.sorted()).joined(separator: ", "))
         }
         if result.skipped.stopped { lines.append("Stopped after \(maxFiles) files; scan smaller folders to see the rest.") }
+        if result.skipped.cloud > 0 { lines.append("Left out, only in iCloud (reading would download it): \(result.skipped.cloud).") }
+        if result.skipped.isIncomplete { lines.append("This scan is incomplete: a key may be in what wasn't looked at.") }
 
         let advice = advice(result, home: home)
         if !advice.isEmpty { lines.append(contentsOf: [""] + advice) }
@@ -406,9 +460,12 @@ enum Scan {
     private static func advice(_ result: Result, home: String) -> [String] {
         var lines: [String] = []
         let env = result.reports.filter { isDotEnv(($0.path as NSString).lastPathComponent) }
-        for report in env.prefix(3) {
+        // A command is printed only for a path that shows as it is: a folder's name could draw on the terminal.
+        let plain = env.filter { printable($0.path) == $0.path }
+        for report in plain.prefix(3) {
             lines.append("Move the .env:  keynod import \(ClaudeHooks.shellQuoted(report.path))")
         }
+        if plain.isEmpty, !env.isEmpty { lines.append("Move the .env with `keynod import`.") }
         let others = result.reports.filter { report in !env.contains(report) }.map { place(of: $0.path, home: home) }
         if others.contains(.profile) {
             lines.append("In a shell profile:  store the key with `keynod secret add`, hand it over with `keynod run --env`, delete the line.")
@@ -425,12 +482,13 @@ enum Scan {
     /// For scripts: every hit with its file and line, and what was skipped.
     static func json(_ result: Result) -> String {
         let hits = (result.reports + result.transcripts.reports).flatMap { report in
-            report.hits.map { ["file": report.path, "line": $0.line, "kind": $0.kind] as [String: Any] }
+            report.hits.map { ["file": KeyCatcher.redact(report.path), "line": $0.line, "kind": $0.kind] as [String: Any] }
         }
         let object: [String: Any] = [
-            "found": hits, "files": result.files,
+            "found": hits, "files": result.files, "incomplete": result.skipped.isIncomplete,
             "skipped": ["binary": result.skipped.binary, "large": result.skipped.large, "unreadable": result.skipped.unreadable,
-                        "folders": result.skipped.folders.sorted(), "stopped": result.skipped.stopped] as [String: Any],
+                        "folders": result.skipped.folders.sorted(), "stopped": result.skipped.stopped,
+                        "cloud": result.skipped.cloud] as [String: Any],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         else { return "{}" }

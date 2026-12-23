@@ -1,6 +1,6 @@
 # `keynod scan`
 
-Finds keys that sit in files in plain text: `.env` files, shell profiles, agent settings, transcripts. It says what kind of key and where, never a value, not even a part of one. It only reads, asks for no approval and sends nothing anywhere. Keynod doesn't have to be running.
+Finds keys that sit in files in plain text: `.env` files, shell profiles, agent settings, transcripts. It says what kind of key and where, never a value, not even a part of one. A key that Key Catcher recognises in a file's name is replaced too. It only reads, asks for no approval and sends nothing anywhere. Keynod doesn't have to be running.
 
 ```bash
 keynod scan                    # this folder, and the usual places in your home folder
@@ -22,12 +22,12 @@ Under the list it says what to do with each kind of place. A key that was in a t
 
 ## Where it looks
 
-- **This folder** and everything under it, except other people's code and build leftovers (`node_modules`, `.git`, `.venv`, `Pods`, `DerivedData` and the like). In your home folder itself it looks only at the places below.
+- **This folder** and everything under it, except other people's code and build leftovers (`node_modules`, `.git`, `.venv`, `Pods`, `DerivedData` and the like). In your home folder itself, and in the folders above it, it looks only at the places below.
 - **Shell profiles and history**: zsh, bash and fish.
 - **Agent settings and MCP configuration**: Claude Code and the Claude app, Codex, Cursor, Gemini CLI, Copilot CLI, Windsurf, VS Code.
 - **Claude Code's transcripts**, in `~/.claude/projects`.
 
-With paths, only those. It never goes to Desktop, Documents or Downloads by itself, so macOS doesn't ask for access. Links aren't followed; binary files and files over 10 MB (200 MB for transcripts and with paths) are skipped and counted.
+With paths, only those. It never goes to Desktop, Documents or Downloads by itself, so macOS doesn't ask for access. Links aren't followed; binary files and files over 10 MB (200 MB for transcripts and with paths) are skipped and counted, and so is what is only in iCloud, since reading it would download it.
 
 Inside Claude Code, `keynod scan` without a path looks at the project only.
 
@@ -40,6 +40,10 @@ A secret without a known shape, in another kind of file, isn't found: a clean re
 
 ## Exit status
 
-`0` when it finds nothing, `1` when it finds a key, `2` on an error such as a missing path.
+- `0`: no key found, and everything was looked at.
+- `1`: a key found. If the scan was incomplete too, the text says so and the JSON has `"incomplete": true`.
+- `2`: an error such as a missing path, or no key found in an incomplete scan: a path you named can't be scanned (a pipe, a device, a binary file), or a file was unreadable, too large, only in iCloud or past the first 50,000.
+
+Binary files in a folder and the skipped folders above don't make a scan incomplete.
 
 See also: [`import`](import.md), which moves a `.env` into the Vault, and [`run`](run.md).
