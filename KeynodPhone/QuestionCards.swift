@@ -241,6 +241,7 @@ struct QuestionFrame<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            AskingMacLine()
             HStack {
                 KindBadge(kind: request.kind)
                 Spacer()

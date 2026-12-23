@@ -6,10 +6,12 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Added
 
+- One iPhone can be paired with several Macs. On the iPhone choose **⋯ → Pair Another Mac…**: each Mac has its own keys, its own Remote Mode switch and its own place in iCloud, and every request names the Mac it came from. Macs paired before stay paired after an update of either app. ([#43](https://github.com/OnurrUgur/keynod/issues/43))
 - Codex: the Claude Code plugin runs there unchanged, and now its permission prompts and end-of-turn questions reach the iPhone on a card that says "Codex", also when `keynod hooks install` is in place for Claude Code. ([#41](https://github.com/OnurrUgur/keynod/issues/41))
 
 ### Changed
 
+- The iPhone notification for a request also names the Mac. ([#43](https://github.com/OnurrUgur/keynod/issues/43))
 - The README says up front what Keynod needs (macOS 14, Touch ID or your login password) and puts installing first. A new page, [`docs/compare.md`](docs/compare.md), says when 1Password's CLI, varlock, dotenvx or fnox fits better. ([#39](https://github.com/OnurrUgur/keynod/issues/39))
 
 ## [0.3.0] - 2026-12-21

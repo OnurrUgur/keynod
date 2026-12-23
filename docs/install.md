@@ -64,6 +64,8 @@ make phone     # builds and installs KeynodPhone on your connected iPhone
 
 Then pair them: [iPhone Face ID approvals](../README.md#iphone-face-id-approvals).
 
+To pair the iPhone with another Mac too, install the same version there, signed in to the same iCloud account, and choose **⋯ → Pair Another Mac…** on the iPhone. The Macs paired before stay paired, and unpairing one leaves the others alone. A Mac paired by an older version keeps working after either app is updated. Only one Mac on an older version fits on an iPhone; the iPhone says so when you scan the code of a second one, and updating Keynod on that Mac solves it.
+
 ## Moving from a build of your own to a release
 
 A Keynod you built keeps its secrets in your own team's keychain group, which a release can't read. In your build, choose **Export Vault…** and quit it; rename `~/Library/Application Support/Keynod` to `Keynod-old`; install the release and choose **Import Vault…**.

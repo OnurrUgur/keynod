@@ -444,8 +444,11 @@ struct ReplySheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) { content }
-                    .padding(16)
+                VStack(alignment: .leading, spacing: 18) {
+                    AskingMacLine()
+                    content
+                }
+                .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
