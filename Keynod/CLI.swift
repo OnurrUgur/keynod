@@ -467,7 +467,7 @@ enum CLI {
             print("Keep the file for now: not everything in it reaches a command through Keynod.")
             exit(1)
         }
-        if (try? isAllowed(map)) != true { print("Next: keynod allow (\(shownMap ?? ProjectMap.fileName) isn't allowed yet).") }
+        if (try? allowance(of: map))?.allowed != true { print("Next: keynod allow (\(shownMap ?? ProjectMap.fileName) isn't allowed yet).") }
         print("Every name is mapped; values weren't compared. Check that \(shownMap ?? ProjectMap.fileName) names the secrets you mean.")
         let rm = ApprovalText.pathDisplaysFaithfully(file) ? ": rm \(ApprovalText.shellPath(file, home: NSHomeDirectory()))" : "."
         print("Once your project runs through `keynod run`, the file can go\(rm)")
