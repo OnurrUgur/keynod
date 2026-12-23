@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Set Up Keynod: a checklist on first launch that links the `keynod` command, lets you try a request with a throwaway test secret, and shows how to import a `.env` file and how to tell Claude Code or another agent about Keynod. Each step shows what is really set up on your Mac. Open it again from the Keynod menu. ([#30](https://github.com/OnurrUgur/keynod/issues/30))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
