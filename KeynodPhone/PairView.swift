@@ -1,7 +1,11 @@
 import SwiftUI
 
 struct PairView: View {
+    /// Shown over the list, to pair one more Mac.
+    var isAddingMac = false
+
     @EnvironmentObject private var model: PhoneModel
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var cameraFailed = false
     @State private var cameraCheck = 0
@@ -15,7 +19,15 @@ struct PairView: View {
                     .frame(maxWidth: .infinity)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Pair with your Mac")
+            .navigationTitle(isAddingMac ? "Pair Another Mac" : "Pair with your Mac")
+            .toolbar {
+                if isAddingMac {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                }
+            }
+        }
+        .onChange(of: model.pairing) { _, pairing in
+            if isAddingMac, pairing == .done { dismiss() }
         }
         .animation(.default, value: model.pairing)
         .onChange(of: scenePhase) { _, phase in
@@ -34,7 +46,9 @@ struct PairView: View {
 
     private var start: some View {
         VStack(spacing: 20) {
-            Text("On your Mac open Keynod Settings → Pair iPhone…, then scan the QR code.")
+            Text(isAddingMac
+                 ? "On the other Mac, signed in to the same iCloud account, open Keynod Settings → Pair iPhone…, then scan the QR code. The Macs you paired before stay paired."
+                 : "On your Mac open Keynod Settings → Pair iPhone…, then scan the QR code.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 

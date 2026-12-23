@@ -3,17 +3,28 @@ import Foundation
 import LocalAuthentication
 import Security
 
-/// The iPhone's three Secure Enclave keys (`approve`, `field`, `deny`) and its record of the paired Mac.
+/// The iPhone's three Secure Enclave keys (`approve`, `field`, `deny`) for each paired Mac, and its
+/// record of those Macs. Every pairing has keys of its own, so unpairing one leaves the others alone.
 ///
 /// On a real device the keys live in the Secure Enclave: `approve` and `field` require Face ID
 /// (`.biometryCurrentSet`), while `deny` needs no Face ID so a notification action can deny quickly.
 /// In the iOS Simulator, software keys stand in so the flow can still be tested.
-enum PhoneKeys {
+struct PhoneKeys {
     private static let service = Bundle.main.bundleIdentifier ?? "dev.keynod.phone"
 
     private enum Account: String, CaseIterable {
-        case approve, field, deny, mac
+        case approve, field, deny
     }
+
+    /// The one Mac an older version paired, with its keys under the plain account names.
+    private static let firstMac = "mac"
+    /// Every Mac paired since, as one list.
+    private static let laterMacs = "macs"
+
+    /// Which pairing's keys (`PairedMac.slot`).
+    let slot: String?
+
+    private func name(_ account: Account) -> String { slot.map { "\(account.rawValue).\($0)" } ?? account.rawValue }
 
     private enum Storage: UInt8 {
         case enclave = 0x01
@@ -40,7 +51,7 @@ enum PhoneKeys {
             "This iPhone's keys can't be used any more, probably because Face ID changed. Unpair and pair again.")
     }
 
-    static func createKeys() throws -> PublicKeys {
+    func createKeys() throws -> PublicKeys {
         deleteKeys()
         do {
             #if targetEnvironment(simulator)
@@ -54,13 +65,13 @@ enum PhoneKeys {
         }
     }
 
-    private static func createEnclaveKeys() throws -> PublicKeys {
+    private func createEnclaveKeys() throws -> PublicKeys {
         guard SecureEnclave.isAvailable else {
             throw Failure("This iPhone has no Secure Enclave, which Keynod needs to keep its keys safe.")
         }
-        let guarded = try accessControl(kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+        let guarded = try Self.accessControl(kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
                                         [.privateKeyUsage, .biometryCurrentSet])
-        let open = try accessControl(kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage)
+        let open = try Self.accessControl(kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage)
         let approve = try SecureEnclave.P256.Signing.PrivateKey(accessControl: guarded)
         let field = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: guarded)
         let deny = try SecureEnclave.P256.Signing.PrivateKey(accessControl: open)
@@ -73,7 +84,7 @@ enum PhoneKeys {
     }
 
     #if targetEnvironment(simulator)
-    private static func createSoftwareKeys() throws -> PublicKeys {
+    private func createSoftwareKeys() throws -> PublicKeys {
         let approve = P256.Signing.PrivateKey()
         let field = P256.KeyAgreement.PrivateKey()
         let deny = P256.Signing.PrivateKey()
@@ -95,33 +106,33 @@ enum PhoneKeys {
         return access
     }
 
-    static func approveKey(context: LAContext) throws -> LinkSigner {
+    func approveKey(context: LAContext) throws -> LinkSigner {
         let (storage, bytes) = try loadKey(.approve)
         switch storage {
         case .enclave:
             return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: bytes, authenticationContext: context)
         case .software:
-            return try softwareSigner(bytes)
+            return try Self.softwareSigner(bytes)
         }
     }
 
-    static func fieldKey(context: LAContext) throws -> LinkAgreer {
+    func fieldKey(context: LAContext) throws -> LinkAgreer {
         let (storage, bytes) = try loadKey(.field)
         switch storage {
         case .enclave:
             return try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: bytes, authenticationContext: context)
         case .software:
-            return try softwareAgreer(bytes)
+            return try Self.softwareAgreer(bytes)
         }
     }
 
-    static func denyKey() throws -> LinkSigner {
+    func denyKey() throws -> LinkSigner {
         let (storage, bytes) = try loadKey(.deny)
         switch storage {
         case .enclave:
             return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: bytes)
         case .software:
-            return try softwareSigner(bytes)
+            return try Self.softwareSigner(bytes)
         }
     }
 
@@ -141,44 +152,46 @@ enum PhoneKeys {
         #endif
     }
 
-    private static func loadKey(_ account: Account) throws -> (Storage, Data) {
-        guard let blob = try read(account), let tag = blob.first, let storage = Storage(rawValue: tag) else {
+    private func loadKey(_ account: Account) throws -> (Storage, Data) {
+        guard let blob = try Self.read(name(account)), let tag = blob.first, let storage = Storage(rawValue: tag) else {
             throw Failure("This iPhone's keys are missing. Unpair and pair again.")
         }
         return (storage, Data(blob.dropFirst()))
     }
 
-    static func saveMac(_ mac: PairedMac) throws {
-        try store(try LinkCoding.encode(mac), as: .mac)
+    func deleteKeys() {
+        for account in Account.allCases { Self.remove(name(account)) }
     }
 
-    static func loadMac() throws -> PairedMac? {
-        guard let data = try read(.mac) else { return nil }
-        return try? LinkCoding.decode(PairedMac.self, from: data)
+    // MARK: The paired Macs
+
+    /// Throws while the keychain can't be read (before the first unlock), so a part of the list is
+    /// never taken for all of it.
+    static func loadMacs() throws -> [PairedMac] {
+        let first = try read(firstMac).flatMap { try? LinkCoding.decode(PairedMac.self, from: $0) }
+        let later = try read(laterMacs).flatMap { try? LinkCoding.decode([PairedMac].self, from: $0) }
+        return (first.map { [$0] } ?? []) + (later ?? [])
     }
 
-    static func deleteKeys() {
-        for account in [Account.approve, .field, .deny] { remove(account) }
+    static func saveMacs(_ macs: [PairedMac]) throws {
+        try store(try LinkCoding.encode(macs.filter { $0.slot != nil }), as: laterMacs)
+        if !macs.contains(where: { $0.slot == nil }) { remove(firstMac) }
     }
 
-    static func deleteAll() {
-        for account in Account.allCases { remove(account) }
-    }
-
-    private static func query(_ account: Account) -> [String: Any] {
+    private static func query(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account.rawValue,
+            kSecAttrAccount as String: account,
             kSecUseDataProtectionKeychain as String: true,
         ]
     }
 
-    private static func save(_ storage: Storage, _ representation: Data, as account: Account) throws {
-        try store(Data([storage.rawValue]) + representation, as: account)
+    private func save(_ storage: Storage, _ representation: Data, as account: Account) throws {
+        try Self.store(Data([storage.rawValue]) + representation, as: name(account))
     }
 
-    private static func store(_ data: Data, as account: Account) throws {
+    private static func store(_ data: Data, as account: String) throws {
         var attributes = query(account)
         SecItemDelete(attributes as CFDictionary)
         attributes[kSecValueData as String] = data
@@ -187,7 +200,7 @@ enum PhoneKeys {
         guard status == errSecSuccess else { throw Failure(status: status) }
     }
 
-    private static func read(_ account: Account) throws -> Data? {
+    private static func read(_ account: String) throws -> Data? {
         var attributes = query(account)
         attributes[kSecReturnData as String] = true
         attributes[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -198,10 +211,10 @@ enum PhoneKeys {
         return data
     }
 
-    private static func remove(_ account: Account) {
+    private static func remove(_ account: String) {
         let status = SecItemDelete(query(account) as CFDictionary)
         if status != errSecSuccess, status != errSecItemNotFound {
-            phoneLog("couldn't remove \(account.rawValue) from the keychain (\(status))")
+            phoneLog("couldn't remove \(account) from the keychain (\(status))")
         }
     }
 }

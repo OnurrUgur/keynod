@@ -426,7 +426,7 @@ enum LinkFlow {
     static func makePairReply(_ offer: PairOffer, phoneName: String, approveKey: Data, fieldKey: Data,
                               denyKey: Data) throws -> (payload: Data, mac: Data, code: String) {
         let reply = PairReply(pairing: offer.id, phoneName: phoneName, approveKey: approveKey,
-                              fieldKey: fieldKey, denyKey: denyKey)
+                              fieldKey: fieldKey, denyKey: denyKey, ownZone: offer.ownZone)
         let payload = try LinkCoding.encode(reply)
         return (payload, LinkCrypto.pairingMAC(payload, secret: offer.secret),
                 LinkCrypto.pairingCode(macKey: offer.macKey, reply: payload))

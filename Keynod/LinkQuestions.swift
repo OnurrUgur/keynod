@@ -34,6 +34,7 @@ extension PhoneLink {
             return .unavailable("could not sign the request")
         }
         let request = waiting.request
+        let cloud = self.cloud(for: phone)
         let names = [Link.requestName(request.id), Link.responseName(request.id)]
 
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
@@ -41,9 +42,9 @@ extension PhoneLink {
         defer { ProcessInfo.processInfo.endActivity(activity) }
 
         do {
-            try await write(waiting, images: images, giveUp: { Task.isCancelled })
+            try await write(waiting, images: images, to: cloud, giveUp: { Task.isCancelled })
         } catch {
-            await withdraw(names)
+            await withdraw(names, from: cloud)
             return .unavailable(Self.cliMessage(for: error))
         }
 
@@ -51,7 +52,7 @@ extension PhoneLink {
         open.register(request)
         func end(_ result: QuestionResult, byMac: Bool = false, taking down: [String]) async -> QuestionResult {
             open.finish(request.id, result: result, byMac: byMac)
-            await withdraw(down)
+            await withdraw(down, from: cloud)
             return result
         }
 
@@ -61,7 +62,7 @@ extension PhoneLink {
             if let fromMac { return await end(fromMac, byMac: true, taking: names) }
             guard self.phone == phone else { return await end(.unavailable("the iPhone was unpaired"), taking: names) }
             guard Date() < request.expires else { return await end(.timedOut, taking: names) }
-            guard let response = try? await LinkCloud.shared.fetch(Link.responseName(request.id)),
+            guard let response = try? await cloud.fetch(Link.responseName(request.id)),
                   let payload = response.data(Link.Field.payload),
                   let signature = response.data(Link.Field.signature) else { continue }
             do {
@@ -74,7 +75,7 @@ extension PhoneLink {
                 return await end(result, taking: names)
             } catch {
                 NSLog("%@", "Keynod iPhone: ignored an answer that didn't verify: \(error)")
-                await withdraw([Link.responseName(request.id)])
+                await withdraw([Link.responseName(request.id)], from: cloud)
             }
         }
     }

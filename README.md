@@ -124,6 +124,8 @@ Build both apps from source with the iPhone entitlements ([docs/install.md](docs
 2. Scan the QR code with Keynod on your iPhone, check that the 6-digit pairing code matches on both screens, and confirm with Touch ID.
 3. Turn on **Remote Mode** from the Mac's menu bar or the iPhone app when you step away.
 
+One iPhone can approve for several Macs signed in to the same iCloud account: on the iPhone choose **⋯ → Pair Another Mac…** and scan the other Mac's code. Each Mac has its own Remote Mode switch there, and every request names the Mac it came from.
+
 ## Key Catcher
 
 When enabled (the default), Keynod watches the pasteboard's change count, without recording any clipboard history, and shows a small card that doesn't take focus whenever you copy an API key, token, JWT or PEM private key: Anthropic, OpenAI, OpenRouter, fal.ai, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, DigitalOcean, npm, PyPI, Figma, Sentry, PostHog, Doppler and Telegram bot tokens. The shapes are listed in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json); adding a provider is one entry and a test ([how](CONTRIBUTING.md#add-a-provider-to-key-catcher)).
