@@ -192,11 +192,15 @@ struct PhoneKeys {
     }
 
     private static func store(_ data: Data, as account: String) throws {
-        var attributes = query(account)
-        SecItemDelete(attributes as CFDictionary)
-        attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        // Updated in place, so what was stored is never gone when the new value can't be written.
+        let values: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        var status = SecItemUpdate(query(account) as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query(account).merging(values) { $1 } as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw Failure(status: status) }
     }
 

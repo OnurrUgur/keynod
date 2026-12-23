@@ -168,30 +168,42 @@ final class PhoneModel: ObservableObject {
         }
         let startedAt = Date()
         var zones: [(mac: PairedMac, records: [CKRecord])] = []
-        do {
-            for mac in macs { zones.append((mac, try await Self.readZone(mac.cloud))) }
-        } catch {
-            noteReadFailure(error)
-            return
+        // Zones that couldn't be read now. What is known about them stays; the other Macs go on.
+        var unread: Set<String> = []
+        var failure: Error?
+        for mac in macs {
+            do {
+                zones.append((mac, try await Self.readZone(mac.cloud)))
+            } catch {
+                unread.insert(mac.zoneName)
+                failure = failure ?? error
+            }
         }
         guard self.macs == macs else { return }
-        refreshFailures = 0
-        syncProblem = nil
+        if let failure {
+            noteReadFailure(failure)
+            guard !zones.isEmpty else { return }
+        } else {
+            refreshFailures = 0
+            syncProblem = nil
+        }
 
-        var open: [PendingRequest] = []
+        var open = requests.filter { unread.contains($0.id.zone) && $0.request.expires > startedAt }
         var present: Set<RequestKey> = []
         for (mac, records) in zones {
             adoptMode(from: records, mac: mac)
             adoptAwake(from: records, mac: mac)
             await readRequests(in: records, of: mac, open: &open, present: &present)
         }
-        answered.formIntersection(present)
-        imageCache = imageCache.filter { present.contains($0.key) }
-        badImages.formIntersection(present)
+        let isKept = { (key: RequestKey) in present.contains(key) || unread.contains(key.zone) }
+        answered = answered.filter(isKept)
+        imageCache = imageCache.filter { isKept($0.key) }
+        badImages = badImages.filter(isKept)
         guard self.macs == macs else { return }
+        open.removeAll { answered.contains($0.id) }
         open.sort { ($0.request.created, $0.request.id.uuidString) > ($1.request.created, $1.request.id.uuidString) }
         if open != requests { requests = open }
-        await removeStaleNotifications(open: Set(open.map(\.id)), deliveredBefore: startedAt)
+        await removeStaleNotifications(open: Set(open.map(\.id)), unread: unread, deliveredBefore: startedAt)
     }
 
     /// One Mac's open requests. Only that Mac's key counts for what is in its zone.
@@ -316,12 +328,12 @@ final class PhoneModel: ObservableObject {
         if refreshFailures >= 2 { syncProblem = Self.describe(error) }
     }
 
-    private func removeStaleNotifications(open: Set<RequestKey>, deliveredBefore cutoff: Date) async {
+    private func removeStaleNotifications(open: Set<RequestKey>, unread: Set<String>, deliveredBefore cutoff: Date) async {
         let center = UNUserNotificationCenter.current()
         let stale = await center.deliveredNotifications().compactMap { note -> String? in
             guard note.date < cutoff,
                   let id = Self.requestKey(from: note.request.content.userInfo),
-                  !open.contains(id) else { return nil }
+                  !open.contains(id), !unread.contains(id.zone) else { return nil }
             return note.request.identifier
         }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
@@ -438,7 +450,7 @@ final class PhoneModel: ObservableObject {
             reason = command.isEmpty ? "Approve this request" : "Approve \(command)"
         }
         // The notification's Approve button leads straight here, so with several Macs this names the one.
-        let asking = hasSeveralMacs ? "\(open.mac.name.visibleText.prefix(40)): \(reason)" : reason
+        let asking = hasSeveralMacs ? "\(PairedMacs.short(open.mac.name.visibleText)): \(reason)" : reason
         let context = LAContext()
         context.localizedFallbackTitle = ""
         defer { context.invalidate() }
@@ -662,7 +674,8 @@ final class PhoneModel: ObservableObject {
             if let problem = PairedMacs.problem(adding: parsed, to: try PhoneKeys.loadMacs()) { throw Message(problem) }
             pairingMacName = parsed.macName
 
-            let slot = parsed.id.uuidString
+            // Not the code's own id: the same code scanned again must not touch a working pairing's keys.
+            let slot = UUID().uuidString
             let created = PhoneKeys(slot: slot)
             keys = created
             let publicKeys = try created.createKeys()
@@ -694,7 +707,8 @@ final class PhoneModel: ObservableObject {
             if let replaced { await forget(replaced) }
             pairing = .done
             if hasSeveralMacs { show("Paired with \(mac.name.visibleText)") }
-            await finishSetup()
+            // On its own: `.done` closes the pairing sheet, which cancels this task.
+            Task { await self.finishSetup() }
         } catch {
             if let offer { await LinkCloud.shared.delete([Link.pairingName(offer.id), Link.pairingAckName(offer.id)]) }
             // Only this attempt's keys: the Macs already paired keep theirs.
@@ -821,7 +835,11 @@ final class PhoneModel: ObservableObject {
         defer { subscribing = false }
         do {
             try await Self.createSchemaIfNeeded()
-            for mac in macs { try await Self.installSubscriptions(for: mac) }
+            var failure: Error?
+            for mac in macs {
+                do { try await Self.installSubscriptions(for: mac) } catch { failure = failure ?? error }
+            }
+            if let failure { throw failure }
             notificationProblem = nil
         } catch {
             phoneLog("couldn't set up notifications: \(error)")

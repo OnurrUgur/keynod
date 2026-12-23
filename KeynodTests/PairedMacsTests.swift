@@ -66,6 +66,16 @@ final class PairedMacsTests: XCTestCase {
         XCTAssertEqual(PairedMacs.name(for: offer(2, " "), among: []), "Mac")
     }
 
+    func testALongNameKeepsItsNumber() {
+        let long = String(repeating: "Studio ", count: 10)
+        let first = PairedMacs.name(for: offer(1, long), among: [])
+        let second = PairedMacs.name(for: offer(2, long), among: [mac(1, first)])
+        XCTAssertNotEqual(PairedMacs.short(first), PairedMacs.short(second))
+        XCTAssertTrue(PairedMacs.short(second).hasSuffix(" 2"))
+        XCTAssertEqual(PairedMacs.short(second).count, 40)
+        XCTAssertEqual(PairedMacs.short("Studio"), "Studio")
+    }
+
     func testARequestIsShownUnderThePairedName() {
         func label(_ claimed: String, _ mac: PairedMac) -> String {
             let request = LinkRequest(id: UUID(), macName: claimed, created: Date(), expires: Date(), kind: "run", who: "", command: "",

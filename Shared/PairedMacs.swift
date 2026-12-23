@@ -26,6 +26,12 @@ enum PairedMacs {
         return (2...).lazy.map { "\(base) \($0)" }.first { !taken.contains($0.lowercased()) }!
     }
 
+    /// A long name cut in the middle: its end may be the number that sets two Macs apart.
+    static func short(_ name: String, limit: Int = 40) -> String {
+        guard name.count > limit else { return name }
+        return name.prefix(limit - 13) + "\u{2026}" + name.suffix(12)
+    }
+
     /// The name a request is shown under: always the one the iPhone gave the Mac whose key signed it.
     /// What the Mac calls itself now follows only when it differs, as its own claim.
     static func label(_ request: LinkRequest, from mac: PairedMac) -> String {
