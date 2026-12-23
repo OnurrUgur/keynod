@@ -17,6 +17,8 @@ jobs:
           persist-credentials: false
       - name: Test the Claude Code plugin's hook wrapper
         run: sh .github/scripts/test-plugin-hook.sh
+      - name: Test the Homebrew cask
+        run: sh .github/scripts/test-cask.sh
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project

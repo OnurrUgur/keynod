@@ -6,13 +6,15 @@ It adds no new way to get a value. Every command it runs goes through `keynod ru
 
 ## Set it up
 
-You need Keynod installed with `keynod` on your PATH (`make install` links it at `~/.local/bin/keynod`).
+You need Keynod installed with `keynod` on your PATH: Homebrew puts it there, `make install` links it at `~/.local/bin/keynod` ([install guide](install.md)).
 
 For all your projects:
 
 ```bash
-claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp
+claude mcp add --scope user keynod -- "$(command -v keynod)" mcp
 ```
+
+Your shell fills in the full path of your `keynod`; Claude Code may start with a shorter `PATH` than your terminal's. `keynod mcp --help` prints the same line with the path written out.
 
 For one project, shared with everyone who clones it, add a `.mcp.json` at its root:
 
@@ -75,7 +77,7 @@ These are the same as for `keynod run` (see [SECURITY.md](../SECURITY.md)):
 
 ## Troubleshooting
 
-- **`/mcp` shows keynod as failed:** run `~/.local/bin/keynod mcp --help`. If that works, check the path in `claude mcp get keynod`.
+- **`/mcp` shows keynod as failed:** run `keynod mcp --help`. If that works, compare the path it prints with the one in `claude mcp get keynod`.
 - **"Keynod isn't running":** open Keynod once; the server starts it on demand like any `keynod` command.
 - **A run is refused because a mapping isn't allowed:** read the `keynod.toml`, then run `keynod allow` yourself.
 - **Remove it:** `claude mcp remove --scope user keynod`.

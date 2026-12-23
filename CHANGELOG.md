@@ -4,6 +4,14 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Install with Homebrew: `brew install --cask onurrugur/keynod/keynod` puts the signed app in Applications and `keynod` on your `PATH`. The release script prints the cask for the DMG it just made. ([#29](https://github.com/OnurrUgur/keynod/issues/29))
+
+### Changed
+
+- `keynod hooks install` no longer needs `~/.local/bin/keynod`: it uses the `keynod` link that leads to this app, wherever it is (Homebrew's too), and never another program of that name. If the hooks' old path is gone, it repairs them. ([#29](https://github.com/OnurrUgur/keynod/issues/29))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

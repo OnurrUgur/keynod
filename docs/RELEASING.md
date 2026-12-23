@@ -13,7 +13,7 @@ A release is built and signed on the maintainer's Mac by [`scripts/release.sh`](
 3. Loads the Developer ID certificate into a temporary keychain with a random password, and the Developer ID profile into Xcode's profile folder, for this run only.
 4. Archives and exports `Keynod.app` (Release, Developer ID, hardened runtime, secure timestamp), then checks the signature: Developer ID for the team, `application-identifier` and `keychain-access-groups` = `<TEAM>.<prefix>.app`, not debuggable, no iCloud entitlements.
 5. Notarizes and staples the app, builds `Keynod-<version>.dmg` (with an Applications link), signs, notarizes and staples it, and checks both with `spctl`.
-6. Writes the DMG and its SHA-256 to `build/release/`. With `--upload`, attaches both to a **draft** GitHub release for the tag (notes from [`release-notes.md`](release-notes.md) plus GitHub's change list). It never publishes.
+6. Writes the DMG, its SHA-256 and the Homebrew cask for it (`keynod.rb`, from [`packaging/keynod.rb.in`](../packaging/keynod.rb.in)) to `build/release/`, and prints the cask. With `--upload`, attaches the first two to a **draft** GitHub release for the tag (notes from [`release-notes.md`](release-notes.md) plus GitHub's change list). It never publishes.
 7. On exit, success or not, removes the temporary keychain, the profile it added, and the clone, and restores the keychain search list.
 
 ## Why the release is Mac only
@@ -35,6 +35,7 @@ You need the Account Holder role in a paid Apple Developer Program membership (o
 3. **Developer ID profile:** Profiles → **+** → Distribution → Developer ID → Mac → the App ID → the certificate.
 4. **App Store Connect API key for notarization:** App Store Connect → Users and Access → Integrations → Team Keys → **+**, access **Developer** (the lowest role that can notarize), used for nothing else.
 5. Store the `.p12`, its password, the profile and the `.p8` in a secret manager that asks for Touch ID per use (Keynod itself, or another), then delete every other copy. Don't put them in GitHub secrets, CI, or plain files.
+6. **Homebrew tap:** a public repository named `homebrew-keynod` with a `Casks` folder. `brew install --cask onurrugur/keynod/keynod` looks there.
 
 ## Making a release
 
@@ -64,10 +65,20 @@ You need the Account Holder role in a paid Apple Developer Program membership (o
 
 5. Open **Releases** on GitHub: a draft `Keynod 0.2.0` holds the DMG, its SHA-256, the install notes and the merged pull requests. Read it and publish. Published releases are immutable.
 
+6. Update the cask, once the release is published (before that, its download link doesn't work):
+
+   ```bash
+   cp build/release/keynod.rb "$(brew --repository onurrugur/keynod)/Casks/keynod.rb"    # after `brew tap onurrugur/keynod`
+   brew style onurrugur/keynod && brew audit --cask --online onurrugur/keynod/keynod
+   ```
+
+   Then commit and push it in the tap, and check it with `brew update && brew upgrade --cask keynod`.
+
 ## What protects a release
 
 - The certificate and the notarization key never leave the maintainer's Mac and secret manager; each run needs Touch ID.
 - The build comes from a fresh clone of a public tag that is on `main`, not from the working copy.
 - Only repository admins can create, move or delete `v*` tags (tag ruleset), and published releases are immutable.
+- The Homebrew cask carries the SHA-256 of the DMG that the same run of the script made, so Homebrew refuses any other file. Whoever can push to the tap can change what `brew install` gives people, so protect it like this repository.
 - Each DMG has a SHA-256 next to it, and `spctl` shows it is notarized and signed with the maintainer's Developer ID.
 - If the certificate or the API key is ever in doubt: revoke it at Apple first (Certificates, or Users and Access → Integrations), then make new ones. Revoking the certificate also stops already-downloaded copies from launching on Macs that check online.

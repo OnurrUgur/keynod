@@ -96,6 +96,7 @@ targets:
       - Keynod/SecretLookup.swift
       - Keynod/ProjectMap.swift
       - Keynod/ClaudeHooks.swift
+      - Keynod/CommandPath.swift
       - Keynod/QuestionImages.swift
       - Keynod/KeyCatcher.swift
       - Keynod/KeyCatcherRules.json

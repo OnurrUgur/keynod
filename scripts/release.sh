@@ -178,6 +178,9 @@ cp "$dmg" "$out/"
 (cd "$out" && shasum -a 256 "Keynod-$version.dmg" > "Keynod-$version.dmg.sha256")
 step "Built $out/Keynod-$version.dmg"
 cat "$out/Keynod-$version.dmg.sha256"
+"$src/scripts/cask.sh" "$version" "$(cut -d' ' -f1 "$out/Keynod-$version.dmg.sha256")" "$KEYNOD_BUNDLE_PREFIX.app" > "$out/keynod.rb"
+step "Homebrew cask for this DMG: $out/keynod.rb"
+cat "$out/keynod.rb"
 
 # --- Draft release (never published here) -------------------------------------------------------
 if $upload; then
@@ -192,5 +195,6 @@ if $upload; then
     gh release create "$tag" "${files[@]}" --repo "$repo" --draft --verify-tag \
       --title "Keynod $version" --notes-file "$work/notes.md" --generate-notes
   fi
-  echo "Draft ready: read it on GitHub, then publish it there."
+  echo "Draft ready: read it on GitHub, then publish it there. After that, copy $out/keynod.rb"
+  echo "to Casks/keynod.rb in the homebrew-keynod tap (docs/RELEASING.md)."
 fi
