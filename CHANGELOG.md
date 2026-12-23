@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Codex: the Claude Code plugin runs there unchanged, and now its permission prompts and end-of-turn questions reach the iPhone on a card that says "Codex", also when `keynod hooks install` is in place for Claude Code. ([#41](https://github.com/OnurrUgur/keynod/issues/41))
+
 ### Changed
 
 - The README says up front what Keynod needs (macOS 14, Touch ID or your login password) and puts installing first. A new page, [`docs/compare.md`](docs/compare.md), says when 1Password's CLI, varlock, dotenvx or fnox fits better. ([#39](https://github.com/OnurrUgur/keynod/issues/39))

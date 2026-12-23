@@ -94,6 +94,17 @@ The plugin calls the `keynod` you installed (`~/.local/bin/keynod`, else the fir
 
 To give Claude proper tools instead of shell commands, add the MCP server too: `claude mcp add --scope user keynod -- ~/.local/bin/keynod mcp` ([docs/mcp.md](docs/mcp.md)).
 
+### Codex
+
+The same plugin runs in Codex (CLI and desktop app), unchanged:
+
+```bash
+codex plugin marketplace add OnurrUgur/keynod
+codex plugin add keynod@keynod
+```
+
+Codex asks you once to trust the plugin's hooks (in the desktop app: **Settings → Hooks**). From then on, while [Remote Mode](#claude-code-hooks-and-remote-mode) is on, Codex's permission prompts come to your iPhone, and so does a finished turn that ends with a question. The card says "Codex", and Allow needs Face ID. Questions and plan approvals on the iPhone are for Claude Code only.
+
 ### Other agents
 
 Paste this into the file your agent reads for instructions: `AGENTS.md` for Codex and most others, `GEMINI.md` or Antigravity's rules for Gemini-based agents (or `CLAUDE.md` if you don't use the plugin).
@@ -110,9 +121,9 @@ The same for every agent: the approval names the exact command, and captured out
 
 ## Claude Code hooks and Remote Mode
 
-The hooks (from the plugin or `keynod hooks install`) stay quiet until you turn on **Remote Mode**. Then:
+The hooks (from the plugin, also in [Codex](#codex), or from `keynod hooks install`) stay quiet until you turn on **Remote Mode**. Then:
 
-- **`PermissionRequest`**: tool approval prompts (e.g. `Bash`, `Write`) go to your iPhone with Face ID Allow / Deny, but only when the whole tool call fits the card (summary up to 300 characters, details up to 1,500). A longer one, such as most `Write` and `Edit` calls, stays on the Mac as Claude Code's own prompt, because Allow would cover text the phone never showed.
+- **`PermissionRequest`**: tool approval prompts (e.g. `Bash`, `Write`) go to your iPhone with Face ID Allow / Deny, but only when the whole tool call fits the card (summary up to 300 characters, details up to 1,500). A longer one, such as most `Write` and `Edit` calls, stays on the Mac as the agent's own prompt, because Allow would cover text the phone never showed.
 - **`PreToolUse` (`AskUserQuestion`, `ExitPlanMode`)**: multiple-choice questions and plan approvals become cards on your iPhone.
 - **`Stop`**: when Claude finishes a turn with a question, you reply from your iPhone and the session carries on.
 
