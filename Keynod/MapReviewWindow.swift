@@ -3,14 +3,15 @@ import SwiftUI
 
 /// `keynod allow` for a mapping the Touch ID text can't name in full: Keynod's own window lists every
 /// variable and the field it gets. "Allow…" can be pressed once the end of the list has been on screen,
-/// and Touch ID then confirms it. Closing the window or Cancel is a no.
+/// and Touch ID then confirms it. Closing the window or Cancel is a no, also while Touch ID is asking.
 ///
 /// Used from the CLI server's threads; everything happens on the main one.
 final class MapReviewWindow {
     private var controller: MapReviewController?
     private var closed = false
 
-    /// Opens the window. `decide` gets the answer once, on the main thread, unless `close()` came first.
+    /// Opens the window. `decide` gets the answers on the main thread, until `close()`: true once, when
+    /// "Allow…" is pressed, and false once, which may also come after it.
     init(_ review: MapReview, decide: @escaping (Bool) -> Void) {
         DispatchQueue.main.async {
             // The request may have ended before the window could open.
@@ -50,9 +51,9 @@ private final class MapReviewController: NSObject, NSWindowDelegate {
         let view = MapReviewView(review: review, state: state,
                                  allow: { [weak self] in
                                      self?.state.confirming = true
-                                     self?.answer(true)
+                                     self?.decide?(true)
                                  },
-                                 cancel: { [weak self] in self?.answer(false) })
+                                 cancel: { [weak self] in self?.refuse() })
         let height = min(max(CGFloat(review.rows.count) * MapReviewView.rowHeight + 250, 360), 720)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: height),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -76,13 +77,13 @@ private final class MapReviewController: NSObject, NSWindowDelegate {
         window = nil
     }
 
-    private func answer(_ allowed: Bool) {
+    private func refuse() {
         let decide = self.decide
         self.decide = nil
-        decide?(allowed)
+        decide?(false)
     }
 
-    func windowWillClose(_ notification: Notification) { answer(false) }
+    func windowWillClose(_ notification: Notification) { refuse() }
 }
 
 private final class MapReviewState: ObservableObject {
@@ -97,7 +98,7 @@ private struct MapReviewView: View {
     @ObservedObject var state: MapReviewState
     var allow: () -> Void
     var cancel: () -> Void
-    /// The last line has been on screen.
+    /// The end of the list has been on screen.
     @State private var sawEnd = false
 
     var body: some View {
@@ -124,14 +125,17 @@ private struct MapReviewView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 6)
             line
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(review.rows) { row in
-                        MapReviewRow(row: row)
-                            .onAppear { if row.id == review.rows.last?.id { sawEnd = true } }
-                        line.padding(.leading, 20)
+            GeometryReader { area in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(review.rows) { row in
+                            MapReviewRow(row: row)
+                            line.padding(.leading, 20)
+                        }
+                        EndMarker(viewHeight: area.size.height) { sawEnd = true }
                     }
                 }
+                .coordinateSpace(name: EndMarker.space)
             }
             line
             HStack(spacing: 10) {
@@ -161,6 +165,25 @@ private struct MapReviewView: View {
             Text(secret).frame(maxWidth: .infinity, alignment: .leading)
             Text(field).frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// Goes after the last thing to read in a scroll view that is its own coordinate space (`space`), and
+/// calls `seen` once it is really in view: a lazy stack makes its views a little before they show.
+struct EndMarker: View {
+    static let space = "review"
+
+    let viewHeight: CGFloat
+    let seen: () -> Void
+
+    var body: some View {
+        GeometryReader { marker in
+            let shows = MapReview.endShows(at: marker.frame(in: .named(Self.space)).maxY, viewHeight: viewHeight)
+            Color.clear
+                .onAppear { if shows { seen() } }
+                .onChange(of: shows) { _, now in if now { seen() } }
+        }
+        .frame(height: 1)
     }
 }
 

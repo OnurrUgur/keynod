@@ -53,6 +53,14 @@ final class MapReviewTests: XCTestCase {
         XCTAssertFalse(review(rows).needsWindow)
     }
 
+    func testTheEndCountsOnlyOnceItIsInView() {
+        XCTAssertFalse(MapReview.endShows(at: 430, viewHeight: 400), "made ahead by the lazy stack, still below the edge")
+        XCTAssertTrue(MapReview.endShows(at: 400, viewHeight: 400))
+        XCTAssertTrue(MapReview.endShows(at: 120, viewHeight: 400), "a short list")
+        XCTAssertTrue(MapReview.endShows(at: -50, viewHeight: 400), "scrolled past")
+        XCTAssertFalse(MapReview.endShows(at: 0, viewHeight: 0), "not laid out yet")
+    }
+
     // MARK: What was seen
 
     func testOnlyFieldsThatWereSeenAreCovered() throws {
