@@ -49,7 +49,7 @@ Your agent writes the second line and never sees the key. In output it captures,
 - **Keys go to commands, not to the chat**: [`keynod run`](docs/commands/run.md) puts them in environment variables or `0600` temporary files, [`keynod inject`](docs/commands/inject.md) writes a file you can git-ignore, and captured output is masked.
 - **Face ID on your iPhone**: approve from the phone over your private iCloud, signed end to end. There is no Keynod server. [Set it up](#iphone-face-id-approvals).
 - **A missing key, without the chat**: an agent can ask for a key you haven't stored. You type it into Keynod's own window or decline, and the agent hears only `stored`, `declined` or `timed out`.
-- **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name, ask you for a missing one and run commands with them. No tool returns a value, and every run asks.
+- **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name, ask you for a missing one and run commands with them. No tool returns a value, and every run asks unless you let that one repeat.
 - **Claude Code plugin and hooks**: Claude's permission prompts, questions and plan approvals come to your iPhone while you're away (Remote Mode), and a skill teaches Claude to use Keynod. [Install it](#claude-code).
 - **Key Catcher**: copy an API key and a small card offers to save it to the Vault. It knows 27 key shapes (OpenAI, Anthropic, GitHub, AWS, Stripe and more). [Details](#key-catcher).
 - **Find the keys already lying around**: [`keynod scan`](docs/commands/scan.md) looks through your project, shell profiles, agent settings and Claude's transcripts, and shows what and where, never a value.
@@ -121,7 +121,7 @@ Paste this into the file your agent reads for instructions: `AGENTS.md` for Code
 - If more than one secret could fit, ask the user which one. If none does, run `keynod secret request --title "<Service>" --reason "<why>"`: the user types the key into a Keynod window, or declines. Give that command 10 minutes.
 ```
 
-The same for every agent: the approval names the exact command, and captured output is masked. Inside Claude Code every `run` and `inject` asks again, because an agent can change what an approved command reads (a script, a `Makefile`) and run it once more. Commands an agent starts through [`keynod mcp`](docs/mcp.md) are treated the same way, whichever client started the server. Outside those, the identical command from the same shell may repeat for 5 minutes without asking; other agents' shell commands aren't recognised, so they get that window too. Only Claude Code and `keynod mcp` get the guard that refuses `keynod get --reveal` and `keynod allow`; with other agents' shell commands, the instruction above is what keeps them away from `get`.
+The same for every agent: the approval names the exact command, and captured output is masked. Inside Claude Code every `run` and `inject` asks again, because an agent can change what an approved command reads (a script, a `Makefile`) and run it once more. When that gets tiring, for a test suite say, choose **Allow Repeats…** on the run in Recent Approvals: that exact command then runs without asking for 5 to 60 minutes. Commands an agent starts through [`keynod mcp`](docs/mcp.md) are treated the same way, whichever client started the server. Outside those, the identical command from the same shell may repeat for 5 minutes without asking; other agents' shell commands aren't recognised, so they get that window too. Only Claude Code and `keynod mcp` get the guard that refuses `keynod get --reveal` and `keynod allow`; with other agents' shell commands, the instruction above is what keeps them away from `get`.
 
 ## Claude Code hooks and Remote Mode
 
@@ -150,6 +150,7 @@ One iPhone can approve for several Macs signed in to the same iCloud account: on
 When enabled (the default), Keynod watches the pasteboard's change count, without recording any clipboard history, and shows a small card that doesn't take focus whenever you copy an API key, token, JWT or PEM private key: Anthropic, OpenAI, OpenRouter, fal.ai, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, DigitalOcean, npm, PyPI, Figma, Sentry, PostHog, Doppler and Telegram bot tokens. The shapes are listed in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json); adding a provider is one entry and a test ([how](CONTRIBUTING.md#add-a-provider-to-key-catcher)).
 
 ## Compared with other tools
+
 
 `op run`, varlock, dotenvx and fnox also keep keys out of a plain `.env`. Keynod is for one person on a Mac whose agents run commands: each approval names the exact command, on the Mac or on your iPhone, with no account and no server. On Linux or Windows, for a team, or in CI, another one fits better: [docs/compare.md](docs/compare.md) says which.
 

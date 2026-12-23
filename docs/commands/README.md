@@ -18,7 +18,7 @@
 | [`hooks`](hooks.md) | Install, remove or check the Claude Code hooks | no |
 | [`mcp`](../mcp.md) | MCP server for agents: list secrets, ask you for a missing one, run commands, never a value | each run it starts¹ |
 
-¹ Every time inside Claude Code and under `keynod mcp`. Elsewhere, the identical command from the same shell may repeat for 5 minutes without asking.
+¹ Every time inside Claude Code and under `keynod mcp`. Elsewhere, the identical command from the same shell may repeat for 5 minutes without asking. You can [let one exact `run` repeat](run.md#letting-a-run-repeat) for longer, or inside an agent.
 
 ## References
 

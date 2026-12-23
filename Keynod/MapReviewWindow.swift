@@ -109,7 +109,7 @@ private struct MapReviewView: View {
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
-                Text(verbatim: "Asked by \(review.who). Every keynod run still asks you first, but its dialog can then say how many "
+                Text(verbatim: "Asked by \(review.who). A keynod run still needs its own approval, but its dialog can then say how many "
                      + "of these keys it uses without naming each one. A change to the file needs a new keynod allow.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)

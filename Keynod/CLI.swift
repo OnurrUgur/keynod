@@ -632,13 +632,15 @@ enum CLI {
             cleanup()
             fail("run: \(program) changed while waiting for approval; nothing was run")
         }
-        let status = spawn(program, command, env: env, mask: needles)
+        let status = spawn(program, command, env: env, mask: needles, noInput: reply.repeated == true)
         cleanup()
         exit(status)
     }
 
-    /// Runs `program` (an absolute path) with `command` as its arguments.
-    private static func spawn(_ program: String, _ command: [String], env: [String: String], mask needles: [Data]) -> Int32 {
+    /// Runs `program` (an absolute path) with `command` as its arguments. `noInput` is for a run nobody
+    /// was asked about: `sh` or `python3 -` would run whatever is piped in, under the same command line.
+    private static func spawn(_ program: String, _ command: [String], env: [String: String], mask needles: [Data],
+                              noInput: Bool) -> Int32 {
         let maskOut = isatty(1) == 0
         let maskErr = isatty(2) == 0
         var outPipe: [Int32] = [-1, -1]
@@ -652,6 +654,7 @@ enum CLI {
 
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
+        if noInput { posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0) }
         if maskOut { posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1) }
         if maskErr { posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2) }
 

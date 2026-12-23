@@ -58,7 +58,7 @@ The server starts this in its own process:
 keynod run --env OPENAI_API_KEY=OpenAI/Key -- npm test
 ```
 
-1. Keynod asks you to approve it, with Touch ID on your Mac or Face ID on your iPhone (Remote Mode). The dialog shows the real program, its arguments, the folder, the fields, and who is asking: `claude ← keynod mcp`. Because Claude Code is in the chain, every run asks; there is no 5-minute repeat window.
+1. Keynod asks you to approve it, with Touch ID on your Mac or Face ID on your iPhone (Remote Mode). The dialog shows the real program, its arguments, the folder, the fields, and who is asking: `claude ← keynod mcp`. Because Claude Code is in the chain, every run asks; there is no 5-minute repeat window. You can let one exact run repeat for some minutes, from Recent Approvals in the app ([how](commands/run.md#letting-a-run-repeat)).
 2. The command runs with the values in its environment (or, for `files`, in `0600` temporary files whose paths are in the variables).
 3. Its output goes back to Claude with each value, and its base64, base64url, URL-encoded, hex and JSON-string forms, replaced with `<concealed>`. Keys that Key Catcher recognises are replaced too. Long output is cut in the middle (the first and last 32 KB are kept).
 

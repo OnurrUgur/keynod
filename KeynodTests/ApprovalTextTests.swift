@@ -506,6 +506,7 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertNotEqual(key(argv: ["keynod", "run", "--env", "K=a/b", "--", "sh", "-c", "echo $K | base64"]), base)
         XCTAssertNotEqual(key(argv: ["keynod", "run", "--env", "K=a/b", "--", "make", "deploy", "extra"]), base)
         XCTAssertNotEqual(key(extra: ["/tmp/evil/make"]), base, "another program")
+        XCTAssertNotEqual(key(argv: ["sh", "-c", "a\u{37E} b"]), key(argv: ["sh", "-c", "a; b"]), "bytes count, not how text compares")
         XCTAssertNotEqual(key(anchor: "parent:501@42"), base)
         XCTAssertNotEqual(key(anchor: "parent:500@43"), base, "a recycled parent pid is another parent")
     }

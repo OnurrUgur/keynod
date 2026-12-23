@@ -411,7 +411,7 @@ final class MCPServer {
             lines.append("  \(entry.name) <- \(entry.ref)" + (entry.isFile ? " (as a file)" : ""))
         }
         if mapping.allowed {
-            lines.append("run_with_secrets without env or files uses it here; every run still asks the user to approve.")
+            lines.append("run_with_secrets without env or files uses it here; a run still needs the user's approval.")
         } else {
             lines.append("It isn't allowed, or it changed since it was allowed, so run_with_secrets without env or "
                 + "files is refused here. Ask the user to read it and run `keynod allow` in their own terminal: "

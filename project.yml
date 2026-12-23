@@ -115,6 +115,7 @@ targets:
       - Keynod/MCPServer.swift
       - Keynod/SecretRequest.swift
       - Keynod/DevMode.swift
+      - Keynod/RepeatBook.swift
       - Keynod/SetupChecks.swift
     settings:
       base:
