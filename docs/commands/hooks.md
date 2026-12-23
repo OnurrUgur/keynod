@@ -9,7 +9,7 @@ keynod hooks uninstall   # removes only Keynod's entries
 ```
 
 - `install` and `uninstall` keep a timestamped backup of `~/.claude/settings.json` and leave every other entry alone.
-- `install` writes the full path of your `keynod`: `~/.local/bin/keynod` (`make install`, `make link` or the DMG steps), the one on your `PATH`, or Homebrew's. Only a link that leads to this Keynod.app counts; another program called `keynod` is never written.
+- `install` writes the full path of your `keynod`: `~/.local/bin/keynod` (`make install`, `make link` or the DMG steps), the one on your `PATH`, or one in `/opt/homebrew/bin` or `/usr/local/bin`. Only a link that leads to this Keynod.app counts; another program called `keynod` is never written.
 - Moved from one way of installing to another? If the old path is gone, `status` says "partly installed", and `install` points the hooks at the new one.
 - The [Claude Code plugin](../../README.md#claude-code) installs the same hooks without editing your settings. When both are present, the settings-file hooks handle the events and the plugin's copies stay quiet. `keynod hooks status` reports only the settings file.
 

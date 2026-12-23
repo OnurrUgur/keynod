@@ -2,14 +2,13 @@ import Foundation
 
 /// Where the `keynod` command (a link to this app's binary) is, for what keeps running after
 /// this process ends: the hooks in Claude's settings and the `claude mcp add` line. It is in
-/// `~/.local/bin` after `make install`, in Homebrew's bin after `brew install --cask`, or
-/// wherever the person put it.
+/// `~/.local/bin` after `make install`, or wherever the person put it.
 ///
 /// Only a link that leads to this very app is ever named: another program called `keynod`
 /// earlier on `PATH` can't get into Claude's settings this way.
 enum CommandPath {
     /// Where a `keynod` link is looked for, in order. An app started from the Dock has a
-    /// `PATH` without Homebrew, so its two folders are always included.
+    /// short `PATH`, so the two folders where people often put links are always included.
     static func folders(home: String, path: String?) -> [String] {
         var seen = Set<String>()
         return ([home + "/.local/bin"] + (path ?? "").split(separator: ":").map(String.init)

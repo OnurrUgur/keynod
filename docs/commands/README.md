@@ -1,6 +1,6 @@
 # `keynod` commands
 
-`keynod` is the Mac app's own binary, run through a symlink named `keynod` (`make install` puts it at `~/.local/bin/keynod`, Homebrew in its own `bin`). It talks to the running app over a private socket and never touches the Vault or the Keychain itself; the app asks you, then answers. (`scan` only reads files and needs no app.) `keynod help` prints the same summary.
+`keynod` is the Mac app's own binary, run through a symlink named `keynod` (`make install` puts it at `~/.local/bin/keynod`). It talks to the running app over a private socket and never touches the Vault or the Keychain itself; the app asks you, then answers. (`scan` only reads files and needs no app.) `keynod help` prints the same summary.
 
 | Command | What it does | Asks for approval |
 | --- | --- | --- |

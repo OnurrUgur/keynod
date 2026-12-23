@@ -1,21 +1,8 @@
 # Installing Keynod
 
-Three ways: Homebrew or the signed DMG (the same app, Mac features only), or a build from source (everything, including the iPhone app).
+Two ways: a signed DMG (Mac features only), or a build from source (everything, including the iPhone app).
 
-All need macOS 14 or later. Approvals use Touch ID; on a Mac without a sensor, or with the lid closed, macOS asks for your login password instead.
-
-## With Homebrew (Mac only)
-
-```bash
-brew install --cask onurrugur/keynod/keynod
-keynod list    # "no secrets" means the command reaches the app
-```
-
-This downloads the release's DMG, checks it against the SHA-256 in the [cask](https://github.com/OnurrUgur/homebrew-keynod), puts Keynod in Applications and links the `keynod` command. The first launch shows macOS's usual question about an app from the internet: open Keynod once from Applications before you use the command.
-
-- **Write the name in full**, as above. Homebrew 6 asks you to trust a tap that isn't its own, and the full name trusts this one cask, not everything a tap could add.
-- **Update:** `brew upgrade --cask keynod`. It quits Keynod first; the next `keynod` command starts the new one. The Vault stays, and so do the Claude Code hooks, because the command's path doesn't change.
-- **Already have Keynod in Applications?** Homebrew won't replace an app it didn't install. From the DMG: quit Keynod, delete it from Applications, then install it with Homebrew; your secrets stay. Built from source: its secrets belong to your own Apple team, so see [Moving from a build of your own](#moving-from-a-build-of-your-own-to-a-release) first.
+Both need macOS 14 or later. Approvals use Touch ID; on a Mac without a sensor, or with the lid closed, macOS asks for your login password instead.
 
 ## From a release (Mac only)
 
@@ -94,8 +81,4 @@ A Keynod you built keeps its secrets in your own team's keychain group, which a 
 
 ## Uninstalling
 
-Delete the secrets you don't want to keep in Keynod first: they are in your Keychain, and removing the app leaves them there. Run `keynod hooks uninstall` if you installed the hooks (and `claude plugin uninstall keynod@keynod` if you installed the plugin).
-
-With Homebrew: `brew uninstall --cask keynod`, or with `--zap` to put Keynod's data folder and preferences in the Trash too. `--zap` doesn't remove Keychain items either.
-
-Otherwise quit Keynod and delete `/Applications/Keynod.app`, `~/.local/bin/keynod` and `~/Library/Application Support/Keynod`.
+Delete the secrets you don't want to keep in Keynod first: they are in your Keychain, and removing the app leaves them there. Run `keynod hooks uninstall` if you installed the hooks (and `claude plugin uninstall keynod@keynod` if you installed the plugin), then quit Keynod and delete `/Applications/Keynod.app`, `~/.local/bin/keynod` and `~/Library/Application Support/Keynod`.

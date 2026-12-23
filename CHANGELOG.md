@@ -6,7 +6,6 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Added
 
-- Install with Homebrew: `brew install --cask onurrugur/keynod/keynod` puts the signed app in Applications and `keynod` on your `PATH`. The release script prints the cask for the DMG it just made. ([#29](https://github.com/OnurrUgur/keynod/issues/29))
 - Allow Repeats: in Recent Approvals, let one exact `keynod run` run again without asking for 5, 15 or 60 minutes and a number of runs, also inside Claude Code. You start it in the app with Touch ID; an agent can't. A repeated run gets no input (stdin is `/dev/null`). The menu bar shows the time left, with Stop, and each repeat is listed. ([#27](https://github.com/OnurrUgur/keynod/issues/27))
 - An agent can ask for a key that isn't in the Vault: `keynod secret request --title "Resend" --reason "…"`, or the MCP tool `request_secret`. Keynod opens its own window, where you type the key and confirm with Touch ID, or decline. The agent hears only `stored`, `declined` or `timed out`. ([#32](https://github.com/OnurrUgur/keynod/issues/32))
 - One approval for a whole project's keys. `keynod allow` lists a `keynod.toml` that is too long for the Touch ID dialog in Keynod's own window; look through it once, and every `keynod run` through that exact file then asks once for all of them ("15 keys you allowed in ~/acme/keynod.toml"). A secret renamed, replaced or added since needs a new `keynod allow`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
@@ -20,7 +19,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- `keynod hooks install` no longer needs `~/.local/bin/keynod`: it uses the `keynod` link that leads to this app, wherever it is (Homebrew's too), and never another program of that name. If the hooks' old path is gone, it repairs them. ([#29](https://github.com/OnurrUgur/keynod/issues/29))
+- `keynod hooks install` no longer needs `~/.local/bin/keynod`: it uses the `keynod` link that leads to this app, wherever it is, and never another program of that name. If the hooks' old path is gone, it repairs them. ([#29](https://github.com/OnurrUgur/keynod/issues/29))
 - Approvals say a secret's title once when several of its fields are released: `my-app .env: AUTH_SECRET, POSTGRES_URL`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 - `keynod allow` is withdrawn, like `run`, when its command stops while the approval is up. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 - So are `keynod secret add`, `import` and `secret delete`. ([#26](https://github.com/OnurrUgur/keynod/issues/26))

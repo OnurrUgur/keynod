@@ -425,7 +425,7 @@ enum ClaudeHooks {
     }
 
     /// Adds the hooks, which run `keynod`: an absolute path that leads to this app. Entries of
-    /// Keynod's whose file is gone (the command moved, say from `make install` to Homebrew) are
+    /// Keynod's whose file is gone (the command moved, say to another folder) are
     /// pointed at it too.
     @discardableResult
     static func install(settings: URL = settingsURL, keynod: String? = CommandPath.current) throws -> Report {

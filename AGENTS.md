@@ -8,7 +8,6 @@ Keynod is a macOS menu-bar app (Swift, SwiftUI/AppKit) that keeps API keys in th
 - `KeynodPhone/`: the iPhone app. `Shared/`: code both apps compile (the iCloud link, its crypto, the approval race).
 - `KeynodTests/`: XCTest unit tests. They compile the Foundation-only files they test directly (listed under `KeynodTests` in `project.yml`); there's no host app.
 - `plugins/keynod/`, `.claude-plugin/marketplace.json`: the Claude Code plugin (hooks and a skill that call the installed `keynod`).
-- `scripts/release.sh`, `scripts/cask.sh`, `packaging/`: the signed release and its Homebrew cask, run on the maintainer's Mac (`docs/RELEASING.md`).
 - `docs/`: the install guide, one page per command (`docs/commands/`), the comparison with other tools, `RELEASING.md`, icons. The website is not in this repository. `.github/scripts/test-docs.py` checks links and the version these pages name.
 
 ## Build and test

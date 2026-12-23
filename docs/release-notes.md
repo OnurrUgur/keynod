@@ -1,8 +1,6 @@
 Keynod @VERSION@ for macOS 14 or later, signed with Developer ID and notarized by Apple.
 
-**Install** with Homebrew: `brew install --cask onurrugur/keynod/keynod`
-
-**Or by hand:** open `Keynod-@VERSION@.dmg`, drag Keynod to Applications and open it. Then put the `keynod` command on your `PATH`:
+**Install:** open `Keynod-@VERSION@.dmg`, drag Keynod to Applications and open it. Then put the `keynod` command on your `PATH`:
 
 ```bash
 mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod

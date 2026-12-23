@@ -6,7 +6,7 @@ It adds no new way to get a value. Every command it runs goes through `keynod ru
 
 ## Set it up
 
-You need Keynod installed with `keynod` on your PATH: Homebrew puts it there, `make install` links it at `~/.local/bin/keynod` ([install guide](install.md)).
+You need Keynod installed with `keynod` on your PATH (`make install` links it at `~/.local/bin/keynod`; see the [install guide](install.md)).
 
 For all your projects:
 
