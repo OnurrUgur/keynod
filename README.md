@@ -32,6 +32,7 @@ Your agent writes the second line and never sees the key. In output it captures,
 - **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name and run commands with them. No tool returns a value, and every run asks.
 - **Claude Code plugin and hooks**: Claude's permission prompts, questions and plan approvals come to your iPhone while you're away (Remote Mode), and a skill teaches Claude to use Keynod. [Install it](#claude-code).
 - **Key Catcher**: copy an API key and a small card offers to save it to the Vault. It knows 27 key shapes (OpenAI, Anthropic, GitHub, AWS, Stripe and more). [Details](#key-catcher).
+- **Find the keys already lying around**: [`keynod scan`](docs/commands/scan.md) looks through your project, shell profiles, agent settings and Claude's transcripts, and shows what and where, never a value.
 - **Move a `.env` in one step**: [`keynod import .env`](docs/commands/import.md) stores every variable as a concealed field, with one approval.
 - **A mapping file per project**: commit a [`keynod.toml`](docs/commands/allow.md) that says which key goes into which variable (no values), allow it once with `keynod allow`, then `keynod run -- npm start`.
 - **Any agent that runs shell commands**: Claude Code, Codex, Cursor, Gemini CLI, Antigravity. [How](#with-ai-coding-agents).
@@ -62,6 +63,7 @@ Step by step, the iPhone build, moving between builds and uninstalling: [docs/in
 | [`keynod list`](docs/commands/list.md) | Secrets and their field labels; never a concealed value |
 | [`keynod secret add` / `delete`](docs/commands/secret.md) | Create a secret (the key typed without echo), or delete one |
 | [`keynod import .env`](docs/commands/import.md) | Store a `.env` file's variables as one new secret |
+| [`keynod scan`](docs/commands/scan.md) | Find keys that sit in files in plain text: what and where, never a value |
 | [`keynod run`](docs/commands/run.md) | Run a command with secrets in its environment or in temporary files |
 | [`keynod allow` / `deny`](docs/commands/allow.md) | Trust a project's `keynod.toml`, or take that trust back |
 | [`keynod inject`](docs/commands/inject.md) | Write one secret to a `0600` file |

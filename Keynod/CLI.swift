@@ -24,6 +24,11 @@ enum CLI {
                                                  store the variables of a .env file as one new secret,
                                                  one concealed field per variable (asks for approval;
                                                  never prints a value; the file itself is left as it is)
+      keynod scan [path]... [--json]             find keys that sit in files in plain text (this folder,
+                                                 shell profiles and history, agent settings, Claude's
+                                                 transcripts; or only the paths). Shows what and where,
+                                                 never a value; reads only, needs no approval. Exits
+                                                 with 1 when it finds a key, 0 when it doesn't, 2 on error
       keynod run [--env NAME=ref]... [--file NAME=ref]... -- cmd args...
                                                  run cmd with secrets in its environment / temp files
                                                  (output that isn't a terminal shows secret values, and
@@ -70,6 +75,7 @@ enum CLI {
         case "list": list(args)
         case "secret": secret(args)
         case "import": importFile(args)
+        case "scan": scan(args)
         case "run": runCommand(args)
         case "inject": inject(args)
         case "get": get(args)
@@ -522,6 +528,67 @@ enum CLI {
             }
             if !pending.isEmpty { emit(pending) }
         }
+    }
+
+    // MARK: scan
+
+    /// `keynod scan`: only reads files. It doesn't talk to the app, the Vault or the Keychain.
+    private static func scan(_ args: [String]) -> Never {
+        func stop(_ message: String) -> Never {
+            fputs("keynod: scan: \(message)\n", stderr)
+            exit(2)
+        }
+        var given: [String] = []
+        var json = false
+        for arg in args {
+            switch arg {
+            case "--help", "-h": print(usage); exit(0)
+            case "--json": json = true
+            default:
+                guard !arg.hasPrefix("-") else { stop("unknown option \(arg) (keynod scan [path]... [--json])") }
+                given.append(absolutePath(arg))
+            }
+        }
+        let home = NSHomeDirectory()
+        var skipped = Scan.Skipped()
+        var files: [String] = []
+        var transcripts: [String] = []
+        var notes: [String] = []
+        if given.isEmpty {
+            // The home folder itself is never walked: that would be everything, Documents included.
+            if cwd() == home || cwd() == "/" {
+                notes.append("not in a project folder; go to one or name a path to scan it too")
+            } else {
+                files = Scan.files(under: cwd(), skipped: &skipped)
+            }
+            // An agent that scans its project is useful; a list of the keys in the person's shell
+            // profile isn't for it. A guardrail, not a boundary: it could read those files itself.
+            if ProcessInfo.processInfo.environment["CLAUDECODE"] != nil {
+                notes.append("inside Claude Code only the project is scanned; run it in your own terminal for the rest")
+            } else {
+                for (place, paths) in Scan.homePlaces {
+                    let found = paths.map { home + "/" + $0 }.filter { FileManager.default.fileExists(atPath: $0) }
+                        .flatMap { Scan.files(under: realPath($0) ?? $0, skipped: &skipped) }
+                    if place == .transcripts { transcripts = found } else { files += found }
+                }
+            }
+        } else {
+            for path in given {
+                guard FileManager.default.fileExists(atPath: path) else { stop("no such file or folder: \(path)") }
+                files += Scan.files(under: realPath(path) ?? path, skipped: &skipped)
+            }
+        }
+        var seen = Set<String>()
+        files = files.filter { seen.insert($0).inserted }
+        transcripts = transcripts.filter { seen.insert($0).inserted }
+        // Named by path, transcripts are listed one by one like any file.
+        let maxSize = given.isEmpty ? Scan.maxSize : Scan.maxTranscriptSize
+        var result = Scan.Result(reports: Scan.reports(files, maxSize: maxSize, skipped: &skipped),
+                                 files: files.count + transcripts.count, skipped: skipped)
+        result.transcripts = (transcripts.count, Scan.reports(transcripts, maxSize: Scan.maxTranscriptSize, skipped: &result.skipped))
+        if json { print(Scan.json(result)) } else { print(Scan.text(result, home: home)) }
+        for note in notes { fputs("keynod: scan: \(note)\n", stderr) }
+        exit(result.isClean ? 0 : 1)
     }
 
     // MARK: Project mapping (keynod.toml)

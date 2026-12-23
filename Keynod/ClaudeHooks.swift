@@ -555,7 +555,7 @@ enum ClaudeHooks {
         return URL(fileURLWithPath: path).lastPathComponent == "keynod"
     }
 
-    private static func shellQuoted(_ path: String) -> String {
+    static func shellQuoted(_ path: String) -> String {
         let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+@%:,=")
         if path.unicodeScalars.allSatisfy({ safe.contains($0) }) { return path }
         return "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"

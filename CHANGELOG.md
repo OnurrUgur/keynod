@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- [`keynod scan`](docs/commands/scan.md): finds keys that sit in files in plain text, in the project, shell profiles, agent settings and Claude Code's transcripts. It shows what kind and where, never a value, changes nothing and sends nothing. ([#33](https://github.com/OnurrUgur/keynod/issues/33))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

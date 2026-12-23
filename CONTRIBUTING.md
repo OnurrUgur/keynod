@@ -58,7 +58,7 @@ Key Catcher's key shapes live in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatch
 - `pattern` is an ICU regular expression (as `NSRegularExpression` reads it), escaped for JSON (`\\.` for a literal dot). Use the provider's documented prefix and length, and start with a lookbehind such as `(?<![A-Za-z0-9_])` so it doesn't fire inside a longer word.
 - `"needsDigit": true` skips a match without a digit, for prefixes that also start ordinary dashed words (like `sk-`).
 - Order matters: the first rule that matches names the key, so a more specific prefix goes above a general one (`sk-ant-` before `sk-`).
-- Add a fixture to `aiSamples` or `cloudSamples` in `KeynodTests/KeyCatcherTests.swift`, built from pieces (`key("exk", "_", "...")`) so no line looks like a live key. `make test` fails until every rule matches one of its fixtures whole, and checks that ordinary text stays as it is.
+- Add a fixture to `aiSamples` or `cloudSamples` in `KeynodTests/KeyCatcherTests.swift`, built from pieces (`key("exk", "_", "...")`) so no line looks like a live key. `make test` fails until every rule matches one of its fixtures whole, and checks that ordinary text stays as it is. `keynod scan` uses the same rules and the same fixtures; it looks at runs of letters, digits and `_-.:+=`, so a shape with another character needs it added to `Scan.wordBytes` (its test says so).
 - Only distinctive, documented shapes belong here: a rule that matches ordinary text would redact it from questions sent to the iPhone.
 
 The file ships inside the signed app and is read only from there. Private keys (`-----BEGIN … PRIVATE KEY-----`) are matched in `KeyCatcher.swift`.
