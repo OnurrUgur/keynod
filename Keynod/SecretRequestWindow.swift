@@ -83,17 +83,9 @@ private final class SecretRequestController: NSObject, NSWindowDelegate {
         let view = SecretRequestView(request: request, askedBy: askedBy, state: state,
                                      add: { [weak self] in self?.add() },
                                      decline: { [weak self] in self?.decline() })
-        let host = NSHostingView(rootView: view)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = DevMode.isOn ? "Keynod Development Build" : "Keynod"
-        window.isReleasedWhenClosed = false
-        window.backgroundColor = Theme.nsBackground
-        window.contentView = host
+        // Above the terminal that asked and the browser the key is copied from, on every space.
+        let window = RequestPanel(title: DevMode.isOn ? "Keynod Development Build" : "Keynod", content: view)
         window.delegate = self
-        // Above the terminal that asked and the browser the key is copied from, on their space.
-        window.level = .floating
-        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.center()
         self.window = window
         window.orderFrontRegardless()
