@@ -15,11 +15,11 @@ enum QuestionResult {
 }
 
 extension PhoneLink {
-    /// Asks the paired iPhone a question (Claude permission, reply, decision, or verification code)
+    /// Asks the paired iPhone a question (an agent's permission prompt, a reply, decision, or verification code)
     /// and waits for the signed answer. Cancelling the task withdraws the request.
     func question(kind: String, who: String, command: String, cwd: String, summary: String,
                   body: String?, options: [String]?, input: String?, images: [Data] = [],
-                  timeout: TimeInterval) async -> QuestionResult {
+                  agent: String? = nil, timeout: TimeInterval) async -> QuestionResult {
         guard Link.questionKinds.contains(kind) else { return .unavailable("unknown question kind") }
         guard LinkCloud.shared.isConfigured else { return .unavailable("iCloud isn't configured for this build") }
         guard let phone = self.phone else { return .unavailable("no iPhone is paired") }
@@ -29,7 +29,7 @@ extension PhoneLink {
         do {
             waiting = try LinkFlow.makeRequest(macName: Self.macName, kind: kind, who: who, command: command, cwd: cwd,
                                                summary: summary, items: [], ttl: timeout, body: body, options: options,
-                                               input: input, images: images, signer: try macSigner())
+                                               input: input, images: images, agent: agent, signer: try macSigner())
         } catch {
             return .unavailable("could not sign the request")
         }

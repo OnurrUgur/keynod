@@ -23,7 +23,7 @@ struct RequestsView: View {
                             ContentUnavailableView(
                                 "Nothing to approve",
                                 systemImage: "checkmark.shield",
-                                description: Text("When \(model.hasSeveralMacs ? "a" : "your") Mac asks for a secret or Claude Code needs approval, it shows up here and as a notification."))
+                                description: Text("When \(model.hasSeveralMacs ? "a" : "your") Mac asks for a secret or a coding agent needs approval, it shows up here and as a notification."))
                                 .containerRelativeFrame(.vertical) { height, _ in height * 0.5 }
                         } else {
                             ForEach(model.requests) { item in

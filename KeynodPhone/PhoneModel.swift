@@ -445,7 +445,8 @@ final class PhoneModel: ObservableObject {
         let reason: String
         if open.request.kind == "permission" {
             let tool = command.hasPrefix("Permission: ") ? String(command.dropFirst("Permission: ".count)) : command
-            reason = tool.isEmpty ? "Allow Claude tool" : "Allow Claude: \(tool)"
+            let agent = open.request.agentName.visibleText
+            reason = tool.isEmpty ? "Allow \(agent) tool" : "Allow \(agent): \(tool)"
         } else {
             reason = command.isEmpty ? "Approve this request" : "Approve \(command)"
         }
@@ -498,7 +499,7 @@ final class PhoneModel: ObservableObject {
         let request = open.request
         switch reply {
         case .approve:
-            return request.kind == "permission" ? "Allowed — Claude continues" : "Approved — \(callName(open.mac)) continues"
+            return request.kind == "permission" ? "Allowed — \(request.agentName.visibleText) continues" : "Approved — \(callName(open.mac)) continues"
         case .deny:
             return request.kind == "reply" ? "Session stopped" : "Denied"
         case .answer(let choice, _):
