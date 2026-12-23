@@ -61,7 +61,7 @@ struct CLICaller: Codable {
     /// For "run" without --env or --file, "allow", "deny" and "mapping": the real path of the project
     /// mapping file (`keynod.toml`) the command read.
     var mapping: String?
-    /// For "run", "allow" and "mapping": `ProjectMap.digest` of the mapping file's bytes as the command read them.
+    /// For "run", "allow", "mapping" and (when it can be read) "deny": `ProjectMap.digest` of the mapping file's bytes as the command read them.
     var mappingDigest: String?
 
     static func current(exec: String? = nil, execFound: String? = nil, programIdentity: String? = nil,

@@ -66,6 +66,27 @@ final class GitWorktreeTests: XCTestCase {
                                                                                     path: main + "/keynod.toml")))
     }
 
+    func testAWorktreeAllowedByItselfIsDeniedByItself() {
+        let own = MapGrants.Grant(path: worktree + "/keynod.toml", digest: digest)
+        let both = [MapGrants.Grant(path: main + "/keynod.toml", digest: digest), own]
+        XCTAssertEqual(allowance(worktree + "/keynod.toml", grants: MapGrants.removing(both, path: main + "/keynod.toml")), .itself)
+        // What `keynod deny` in the worktree says is left: the main checkout, only for the same contents.
+        let left = MapGrants.removing(both, path: own.path)
+        XCTAssertEqual(allowance(own.path, grants: left), .mainCheckout(main))
+        XCTAssertNil(allowance(own.path, digest: String(repeating: "b", count: 64), grants: left))
+        XCTAssertNil(allowance(own.path, digest: "", grants: left), "a file that is gone")
+    }
+
+    func testAFolderRegisteredInTheRepositoryIsAWorktree() throws {
+        // Accepted: only a process that can write to the repository's .git can do this, as `git worktree add` does.
+        let folder = dir + "/registered", entry = main + "/.git/worktrees/registered"
+        try write(folder + "/keynod.toml", "[env]\n")
+        try write(folder + "/.git", "gitdir: \(entry)\n")
+        try write(entry + "/gitdir", folder + "/.git\n")
+        XCTAssertEqual(allowance(folder + "/keynod.toml"), .mainCheckout(main))
+        XCTAssertNil(allowance(folder + "/keynod.toml", digest: String(repeating: "b", count: 64)), "never other contents")
+    }
+
     func testACopyOfAWorktreeIsRefused() throws {
         try FileManager.default.copyItem(atPath: worktree, toPath: dir + "/copy")
         XCTAssertNil(allowance(dir + "/copy/keynod.toml"), "the repository names the original, not the copy")

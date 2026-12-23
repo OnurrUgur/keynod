@@ -8,6 +8,8 @@ import Foundation
 /// A worktree's `.git` is a small file that names `<repository>/.git/worktrees/<name>`, and that
 /// folder's `gitdir` file names the worktree's `.git` back. Both must agree: a folder that only
 /// says it belongs to a repository (a copy of a worktree, a hand-written `.git` file) doesn't.
+/// Whoever can write to the repository's own `.git` can register any folder, as `git worktree add`
+/// does. That gains nothing: the contents must be the allowed ones, and a run needs its approval.
 enum GitWorktree {
     /// What the check reads, passed in so tests don't need a disk.
     struct Files {

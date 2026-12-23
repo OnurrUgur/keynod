@@ -23,12 +23,6 @@ final class MapTrust {
         MapGrants.allowance(current(), path: path, digest: digest, mainCheckout: { GitWorktree.main(of: $0) })
     }
 
-    /// The main checkout whose allowance also covers the file at `path`, whatever it holds now.
-    func mainCheckout(covering path: String) -> String? {
-        guard let main = GitWorktree.main(of: path), current().contains(where: { $0.path == main.path }) else { return nil }
-        return main.folder
-    }
-
     private func current() -> [MapGrants.Grant] {
         lock.lock(); defer { lock.unlock() }
         loadIfNeeded()

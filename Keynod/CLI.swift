@@ -625,7 +625,8 @@ enum CLI {
             fail("deny: no \(ProjectMap.fileName) in this folder or its parents")
         }
         var request = CLIRequest(op: "deny", cwd: cwd())
-        request.caller = .current(mapping: path)
+        // The contents only tell whether a main checkout still covers them; a file that is gone or broken has none.
+        request.caller = .current(mapping: path, mappingDigest: (try? readMap(at: path, for: "deny"))?.digest)
         let reply = call(request)
         print(reply.message ?? "denied")
         exit(0)

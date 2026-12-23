@@ -573,10 +573,10 @@ final class CLIServer {
         let shown = ApprovalText.tilde(path, home: NSHomeDirectory())
         do {
             let removed = try MapTrust.shared.deny(path: path)
-            if let folder = MapTrust.shared.mainCheckout(covering: path) {
+            if case .mainCheckout(let folder)? = MapTrust.shared.allowance(path: path, digest: caller.mappingDigest ?? "") {
                 return CLIResponse(ok: true, message: (removed ? "denied \(shown) itself" : "\(shown) wasn't allowed itself")
                     + ", but the main checkout of this git worktree, \(ApprovalText.tilde(folder, home: NSHomeDirectory())), "
-                    + "is allowed, and that covers the same file here; run `keynod deny` there to deny both")
+                    + "is allowed with the same contents, and that covers this file; run `keynod deny` there to deny both")
             }
             return CLIResponse(ok: true, message: removed ? "denied \(shown): `keynod run` won't use it until it is allowed again"
                                                           : "\(shown) wasn't allowed")

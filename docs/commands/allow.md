@@ -41,8 +41,8 @@ $ keynod mapping
 
 - It has to be the same file, byte for byte, at the same place in the repository. A worktree whose branch changes it needs its own `keynod allow`.
 - The folder has to be a real worktree of that repository. A copy or a clone needs its own `keynod allow`.
-- `keynod deny` in the main checkout covers its worktrees.
-- Every `run` still asks, and the approval shows the worktree's folder.
+- `keynod deny` in the main checkout covers its worktrees, except one you also allowed by itself: run `keynod deny` there too.
+- A `run` still needs its own approval, which shows the folder it runs in.
 
 Keynod itself reads git's small `.git` files for this. If the project is in Documents or on the Desktop, macOS may ask once whether Keynod may read there; if you say no, allow each worktree by hand.
 
