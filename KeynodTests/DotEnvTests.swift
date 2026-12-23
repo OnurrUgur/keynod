@@ -185,6 +185,11 @@ final class DotEnvTests: XCTestCase {
             SESSION_SECRET=test
             CLIENT_ID=123456
             WORD=hello
+            DBPASS=12345
+            PASSCODE=1234
+            UNLOCK_CODE=1234
+            DB_PW=test
+            VITE_DATABASE_URL=postgres://app:abc@db.example.com/app
             """), [])
     }
 
@@ -204,6 +209,20 @@ final class DotEnvTests: XCTestCase {
 
         let done = DotEnv.check(["AUTH_SECRET"], mapping: ["AUTH_SECRET": "acme .env/AUTH_SECRET"], inVault: vault.contains, stored: { _ in nil })
         XCTAssertTrue(done.isComplete)
+    }
+
+    func testCheckIsNotCompleteWithAPathOrAValueThatIsNotStored() throws {
+        let file = DotEnv.check(["CERT"], mapping: ["CERT": "acme/CERT"], files: ["CERT"], inVault: { _ in true }, stored: { _ in nil })
+        XCTAssertEqual(file.asFile, ["CERT"])
+        XCTAssertFalse(file.isComplete)
+
+        let plan = try DotEnv.plan(try DotEnv.parse("A=1\nCOLOR=#abc\nTWICE=old\nTWICE=new\nSAME=x\nSAME=x\nGONE=x\nGONE=\nEMPTY=\n"))
+        XCTAssertEqual(plan.leftOut, ["COLOR", "TWICE", "GONE"])
+        let names = plan.variables.map(\.name)
+        let check = DotEnv.check(names, mapping: Dictionary(uniqueKeysWithValues: names.map { ($0, "acme/\($0)") }),
+                                 leftOut: plan.leftOut, inVault: { _ in true }, stored: { _ in nil })
+        XCTAssertEqual(check.ready, names)
+        XCTAssertFalse(check.isComplete)
     }
 
     // MARK: Title

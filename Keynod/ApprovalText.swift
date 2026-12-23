@@ -87,6 +87,16 @@ enum ApprovalText {
         return "~" + path.dropFirst(home.count)
     }
 
+    /// `path` as it can be pasted into a shell, with the home folder as "~" (outside the quotes, where it still expands).
+    static func shellPath(_ path: String, home: String) -> String {
+        let short = tilde(path, home: home)
+        let lead = short.hasPrefix("~/") ? "~/" : ""
+        let rest = String(short.dropFirst(lead.count))
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+@%:,")
+        if rest.unicodeScalars.allSatisfy({ safe.contains($0) }) { return lead + rest }
+        return lead + "'" + rest.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
     // MARK: Paths and programs (shared by the command and the app)
 
     /// The absolute file a destination argument (`inject --to`) names: "~" and "~/" are the home folder, a relative path is
@@ -330,6 +340,19 @@ enum ApprovalText {
     static func fieldsFit(_ fields: [String]) -> Bool {
         let names = fields.map(flatten)
         return names.allSatisfy { $0.count <= fieldNameLimit } && names.joined(separator: ", ").count <= fieldBudget
+    }
+
+    /// What the approval of a `keynod import --plain` names: first the variables that will be readable
+    /// without an approval, each in full, then the new secret (a long title is shortened in the middle).
+    /// Nil when that doesn't fit: such an import is refused, never shown with "+N more".
+    static func importNames(title: String, count: Int, readable: [String]) -> [String]? {
+        guard let first = readable.first else { return nil }
+        var names = ["readable without approval: \(first)"] + readable.dropFirst()
+        let title = flatten(title), tail = " with \(count) field\(count == 1 ? "" : "s")"
+        let room = fieldBudget - names.joined(separator: ", ").count - 2 - tail.count
+        guard room >= min(title.count, 12) else { return nil }
+        names.append(elideMiddle(title, min(room, fieldNameLimit - tail.count)) + tail)
+        return fieldsFit(names) ? names : nil
     }
 
     /// Field names, as many as fit in `budget`, then "+N more". A single long

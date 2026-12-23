@@ -17,7 +17,7 @@ keynod run -- npm run dev     # your usual command
 ```
 
 - `--map` writes a [`keynod.toml`](allow.md) next to the file, one line per variable. It holds names, never values. If there is one already, it is left alone and the lines to add are printed. Without `--map`, a terminal asks you at the end.
-- `--plain NAME` (repeatable) keeps a setting such as `PORT` as a plain field: `keynod list` shows its value and using it needs no approval. The approval names those variables. `--dry-run` suggests which ones look like settings; nothing is stored readable without the flag.
+- `--plain NAME` (repeatable) keeps a setting such as `PORT` as a plain field: `keynod list` shows its value and using it needs no approval. The approval names those variables first and in full, so only a few fit (about 40 characters of names); with more, the import is refused. `--dry-run` suggests which ones look like settings; nothing is stored readable without the flag.
 - The next step it prints names your project's own command when a `package.json`, `Makefile` or `Procfile` shows a likely one. No project file is changed.
 
 ## What it does with the file
@@ -34,7 +34,7 @@ keynod run -- npm run dev     # your usual command
 keynod import --check .env
 ```
 
-It lists which of the file's variables are in the Vault and in the project's `keynod.toml`, and prints the missing lines. When nothing is missing it says the file can go, and exits 0 (otherwise 1). It compares names only, so it needs no approval, and it doesn't notice a value that changed in the file since you imported it. Keynod never deletes the file.
+It lists which of the file's variables are in the Vault and in the project's `keynod.toml`, and prints the missing lines. When every name is mapped it says the file can go, and exits 0. It exits 1 when something is missing, when a variable is mapped under `[files]` (a command then gets a path, not the value), or when the file has text an import doesn't store (`KEY=#abc`, or an earlier value of a name set twice). It compares names only, so it needs no approval, and it can't tell whether the mapped secret holds the same value: check that the `keynod.toml` names the ones you mean. Keynod never deletes the file.
 
 A key that was ever committed, shared or read by an AI agent isn't safe just because it moved into Keynod: rotate it with its provider.
 

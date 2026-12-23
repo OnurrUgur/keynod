@@ -39,6 +39,8 @@ enum DotEnv {
         var variables: [Entry]
         /// Things the user should know (never a value).
         var notes: [String]
+        /// Variables with text in the file that isn't stored: `KEY=#abc`, or an earlier, different value.
+        var leftOut: [String] = []
     }
 
     /// The most variables one import stores.
@@ -167,8 +169,12 @@ enum DotEnv {
         var order: [String] = []
         var latest: [String: Entry] = [:]
         var lines: [String: [Int]] = [:]
+        var passedOver = Set<String>()
         for entry in entries {
-            if latest[entry.name] == nil { order.append(entry.name) }
+            let earlier = latest[entry.name]
+            if earlier == nil { order.append(entry.name) }
+            if entry.startsWithHash { passedOver.insert(entry.name) }
+            if let earlier, !earlier.value.isEmpty, earlier.value != entry.value { passedOver.insert(entry.name) }
             latest[entry.name] = entry
             lines[entry.name, default: []].append(entry.line)
         }
@@ -210,14 +216,14 @@ enum DotEnv {
             throw Failure(line: nil, reason: "\(variables.count) variables is more than one import takes (\(limit)); "
                 + "split the file")
         }
-        return Plan(variables: variables, notes: notes)
+        return Plan(variables: variables, notes: notes, leftOut: order.filter(passedOver.contains))
     }
 
     // MARK: Settings and secrets
 
     /// Words that mark a variable as a secret, whatever its value looks like.
     private static let secretWords: Set<String> = [
-        "KEY", "KEYS", "APIKEY", "SECRET", "SECRETS", "TOKEN", "TOKENS", "PASSWORD", "PASSWD", "PASS", "PASSPHRASE", "PWD",
+        "KEY", "KEYS", "APIKEY", "SECRET", "SECRETS", "TOKEN", "TOKENS", "PASSWORD", "PASSWD", "PASS", "PASSPHRASE", "PWD", "PW", "CODE",
         "PRIVATE", "CREDENTIAL", "CREDENTIALS", "CREDS", "AUTH", "DSN", "SALT", "PIN", "OTP", "SEED", "MNEMONIC", "SIGNATURE",
         "SIGNING", "CERT", "WEBHOOK", "COOKIE", "SESSION", "LICENSE",
     ]
@@ -233,7 +239,9 @@ enum DotEnv {
     static func looksLikeSetting(_ entry: Entry) -> Bool {
         let name = entry.name.uppercased()
         guard Set(name.split(separator: "_").map(String.init)).isDisjoint(with: secretWords),
-              !secretWords.contains(where: { $0.count >= 5 && name.contains($0) }) else { return false }
+              !secretWords.contains(where: { ($0.count >= 5 || $0 == "PASS" || $0 == "PWD") && name.contains($0) }) else { return false }
+        // An address with a login in it (`postgres://app:...@db`).
+        if let scheme = entry.value.range(of: "://"), entry.value[scheme.upperBound...].contains("@") { return false }
         if publicPrefixes.contains(where: name.hasPrefix) { return true }
         let value = entry.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return settingValues.contains(value) || (value.count <= 5 && !value.isEmpty && value.allSatisfy { ("0"..."9").contains($0) })
@@ -251,24 +259,36 @@ enum DotEnv {
         var broken: [(name: String, ref: String)] = []
         /// Neither.
         var missing: [String] = []
+        /// Mapped under `[files]`: a command gets the path of a file, not the value the `.env` gives it.
+        var asFile: [String] = []
+        /// Text in the file that an import doesn't store (`Plan.leftOut`).
+        var leftOut: [String] = []
 
-        /// Every variable reaches a command through Keynod.
-        var isComplete: Bool { unmapped.isEmpty && broken.isEmpty && missing.isEmpty }
+        /// Every variable is mapped to a field that exists, and nothing in the file was passed over.
+        var isComplete: Bool { unmapped.isEmpty && broken.isEmpty && missing.isEmpty && asFile.isEmpty && leftOut.isEmpty }
 
         static func == (a: Check, b: Check) -> Bool {
-            a.ready == b.ready && a.missing == b.missing && a.unmapped.elementsEqual(b.unmapped, by: ==)
+            a.ready == b.ready && a.missing == b.missing && a.asFile == b.asFile && a.leftOut == b.leftOut
+                && a.unmapped.elementsEqual(b.unmapped, by: ==)
                 && a.broken.elementsEqual(b.broken, by: ==)
         }
     }
 
     /// `mapping` is the project's mapping by variable; `inVault` says whether a reference names a field;
-    /// `stored` is the reference of a field the Vault has under that variable's name.
-    static func check(_ names: [String], mapping: [String: String], inVault: (String) -> Bool,
-                      stored: (String) -> String?) -> Check {
-        var check = Check()
+    /// `stored` is the reference of a field the Vault has under that variable's name; `files` are the
+    /// variables mapped under `[files]`.
+    static func check(_ names: [String], mapping: [String: String], files: Set<String> = [], leftOut: [String] = [],
+                      inVault: (String) -> Bool, stored: (String) -> String?) -> Check {
+        var check = Check(leftOut: leftOut)
         for name in names {
             if let ref = mapping[name] {
-                if inVault(ref) { check.ready.append(name) } else { check.broken.append((name, ref)) }
+                if !inVault(ref) {
+                    check.broken.append((name, ref))
+                } else if files.contains(name) {
+                    check.asFile.append(name)
+                } else {
+                    check.ready.append(name)
+                }
             } else if let ref = stored(name) {
                 check.unmapped.append((name, ref))
             } else {

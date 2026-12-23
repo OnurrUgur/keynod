@@ -275,8 +275,8 @@ enum CLI {
         let name = (title ?? DotEnv.defaultTitle(for: file)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !name.contains("\n") else { fail("import: the title must be one non-empty line") }
         let names = plan.variables.map(\.name)
-        if check { importCheck(names, file: file, shown: shown, title: name) }
         plan.notes.forEach { fputs("keynod: note: \($0)\n", stderr) }
+        if check { importCheck(plan, file: file, shown: shown, title: name) }
         if let unknown = plain.first(where: { !names.contains($0) }) {
             fail("import: --plain \(unknown): \(shown) has no variable of that name with a value")
         }
@@ -347,8 +347,8 @@ enum CLI {
             print("or name them all in a \(ProjectMap.fileName) (see `keynod help`).")
         }
         print("")
-        print("The values are still in plain text in \(shown). `keynod import --check \(shown)` says")
-        print("when Keynod has everything in it; once nothing reads the file, delete it.")
+        print("The values are still in plain text in \(shown). `keynod import --check \(ApprovalText.shellPath(file, home: NSHomeDirectory()))` says")
+        print("whether every name in it is mapped; once nothing reads the file, delete it.")
         switch gitHistory(of: file) {
         case .tracked:
             print("warning: \(shown) is tracked by git, so these values are in the repository's history.")
@@ -363,8 +363,9 @@ enum CLI {
     }
 
     /// `keynod import --check <file>`: compares names only, so it needs no approval and shows no value.
-    /// Exits 0 when everything in the file reaches a command through Keynod, 1 when something doesn't.
-    private static func importCheck(_ names: [String], file: String, shown: String, title: String) -> Never {
+    /// Exits 0 when every variable in the file is mapped to a field in the Vault, 1 when something isn't.
+    private static func importCheck(_ plan: DotEnv.Plan, file: String, shown: String, title: String) -> Never {
+        let names = plan.variables.map(\.name)
         let list = call(CLIRequest(op: "list")).secrets ?? []
         let secrets = list.map { secret in
             Secret(id: UUID(uuidString: secret.id) ?? UUID(), title: secret.title,
@@ -380,6 +381,7 @@ enum CLI {
                 .map { "\($0.title)/\(name)" }
         }
         let result = DotEnv.check(names, mapping: Dictionary(map?.entries.map { ($0.name, $0.ref) } ?? [], uniquingKeysWith: { a, _ in a }),
+                                  files: Set(map?.entries.filter(\.isFile).map(\.name) ?? []), leftOut: plan.leftOut,
                                   inVault: inVault, stored: stored)
 
         print("\(shown): \(names.count) variable\(names.count == 1 ? "" : "s") with a value (names compared, not values)")
@@ -399,14 +401,23 @@ enum CLI {
             print("not in the Vault:")
             print("  " + result.missing.joined(separator: ", "))
         }
+        if !result.asFile.isEmpty {
+            print("under [files] in \(shownMap ?? ProjectMap.fileName), so a command gets a file's path, not the value:")
+            print("  " + result.asFile.joined(separator: ", "))
+        }
+        if !result.leftOut.isEmpty {
+            print("with text in the file that an import doesn't store (see the notes):")
+            print("  " + result.leftOut.joined(separator: ", "))
+        }
         print("")
         guard result.isComplete, let map else {
-            print("Keep the file for now: Keynod doesn't have everything in it.")
+            print("Keep the file for now: not everything in it reaches a command through Keynod.")
             exit(1)
         }
         if (try? isAllowed(map)) != true { print("Next: keynod allow (\(shownMap ?? ProjectMap.fileName) isn't allowed yet).") }
-        print("Keynod has everything in it. Once your project runs through `keynod run`, the file can go: rm \(shown)")
-        print("A value changed in the file since you imported it isn't noticed here.")
+        print("Every name is mapped; values weren't compared. Check that \(shownMap ?? ProjectMap.fileName) names the secrets you mean.")
+        let rm = ApprovalText.pathDisplaysFaithfully(file) ? ": rm \(ApprovalText.shellPath(file, home: NSHomeDirectory()))" : "."
+        print("Once your project runs through `keynod run`, the file can go\(rm)")
         exit(0)
     }
 

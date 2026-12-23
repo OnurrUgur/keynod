@@ -301,6 +301,29 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertEqual(ApprovalText.fieldList(names, budget: ApprovalText.fieldBudget), names.joined(separator: ", "))
     }
 
+    func testAnImportNamesWhatWillBeReadableFirstAndInFull() throws {
+        XCTAssertEqual(ApprovalText.importNames(title: "acme .env", count: 10, readable: ["PORT", "NODE_ENV"]),
+                       ["readable without approval: PORT", "NODE_ENV", "acme .env with 10 fields"])
+        // A long title gives way, not the names.
+        let title = "storefront-production-api-gateway-eu-west .env.production"
+        for readable in [["NODE_ENV"], ["PORT", "NODE_ENV", "LOG_LEVEL"]] {
+            let names = try XCTUnwrap(ApprovalText.importNames(title: title, count: 12, readable: readable))
+            let shown = ApprovalText.reason(command: "keynod import ~/src/storefront/.env.production", who: "claude",
+                                            cwd: "~/src/storefront", verb: "create", fields: names)
+            XCTAssertTrue(shown.contains("to create: readable without approval: " + readable.joined(separator: ", ") + ", stor"), shown)
+            XCTAssertFalse(shown.contains("more"), shown)
+        }
+        XCTAssertNil(ApprovalText.importNames(title: "acme .env", count: 12, readable: (1...8).map { "SETTING_\($0)" }))
+        XCTAssertNil(ApprovalText.importNames(title: "acme .env", count: 2, readable: [String(repeating: "A", count: 40)]), "would be shortened")
+    }
+
+    func testAPathToPasteIntoAShell() {
+        XCTAssertEqual(ApprovalText.shellPath("/Users/dev/app/.env", home: "/Users/dev"), "~/app/.env")
+        XCTAssertEqual(ApprovalText.shellPath("/Users/dev/My App/.env", home: "/Users/dev"), "~/'My App/.env'")
+        XCTAssertEqual(ApprovalText.shellPath("/tmp/it's; x/.env", home: "/Users/dev"), #"'/tmp/it'\''s; x/.env'"#)
+        XCTAssertEqual(ApprovalText.shellPath("/tmp/~/.env", home: "/Users/dev"), "'/tmp/~/.env'")
+    }
+
     func testInjectShowsTheReportedDestination() {
         let argv = ["keynod", "inject", "Stripe/Key", "--to", "../app/.env.local"]
         XCTAssertEqual(commandLine(purpose: "inject", argv: argv, home: home, target: "/Users/dev/src/app/.env.local"),
