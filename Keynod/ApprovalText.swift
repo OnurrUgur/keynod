@@ -409,6 +409,28 @@ enum ApprovalText {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// A digest per variable, so a repeat approval can say which one is different. The name is part
+    /// of it, so equal values don't look equal.
+    static func variableDigests(_ environment: [String: String]) -> [String: String] {
+        environment.reduce(into: [:]) { digests, variable in
+            digests[variable.key] = SHA256.hash(data: Data("\(variable.key)=\(variable.value)".utf8)).prefix(16)
+                .map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    /// What a repeat approval is tied to: for an agent, its own process (the nearest Claude Code in the
+    /// chain, else the nearest `keynod mcp`), by pid and start time, because it starts a new shell for
+    /// every command; otherwise the shell the command was typed in. Nil when that can't be told.
+    static func repeatAnchor(parentPID: pid_t?, parentStart: UInt64?, chainCut: Bool,
+                             chain: [(pid: pid_t, start: UInt64?, isClaude: Bool, isMCPServer: Bool)]) -> String? {
+        guard !chainCut else { return nil }
+        if let agent = chain.first(where: \.isClaude) ?? chain.first(where: \.isMCPServer) {
+            return agent.start.map { "agent:\(agent.pid)@\($0)" }
+        }
+        guard let pid = parentPID, pid > 1, let start = parentStart else { return nil }
+        return "parent:\(pid)@\(start)"
+    }
+
     /// What the grace window is tied to: the immediate parent, by pid and start
     /// time (a recycled pid doesn't match). Nil (no grace, every call asks) when
     /// Claude Code is anywhere in the chain (an agent can change what an

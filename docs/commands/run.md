@@ -20,4 +20,13 @@ When stdout or stderr isn't a terminal (an agent capturing output, a pipe, a log
 
 Inside Claude Code, and for commands started through [`keynod mcp`](../mcp.md), every `run` asks again. Elsewhere, the identical command line from the same shell (same environment, program file and folder) may repeat for 5 minutes without asking; locking the screen or sleep ends that.
 
+## Letting a run repeat
+
+An agent that runs your tests ten times asks ten times. To approve that once: open **Recent Approvals** in Keynod, choose **Allow Repeats…** on the run you just approved, pick how long (5, 15 or 60 minutes) and how many runs at most (5, 20 or 50), and confirm with Touch ID.
+
+- It covers that exact command, from the same session, folder and environment, with the same keys and program file. Anything different asks again; if only an environment variable changed, Recent Approvals names it.
+- The files the command reads, such as a script or a test, can change meanwhile, by the agent too. Allow repeats only of commands where that is fine.
+- The menu bar shows the minutes left, with **Stop** in the menu. Locking the screen or sleep ends it too.
+- Only you can start it, in the app. An agent can't ask for it.
+
 See also: [`inject`](inject.md), [SECURITY.md](../../SECURITY.md).

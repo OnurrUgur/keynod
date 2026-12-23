@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Allow Repeats: in Recent Approvals, let one exact `keynod run` run again without asking for 5, 15 or 60 minutes and a number of runs, also inside Claude Code. You start it in the app with Touch ID; an agent can't. The menu bar shows the time left, with Stop, and each repeat is listed. ([#27](https://github.com/OnurrUgur/keynod/issues/27))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

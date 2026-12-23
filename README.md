@@ -29,7 +29,7 @@ Your agent writes the second line and never sees the key. In output it captures,
 - **Recent Approvals**: the app lists what the `keynod` command asked you to approve, when, for which secrets, from which folder and caller, and how it ended. Kept only on this Mac, with no values, command lines or output.
 - **Keys go to commands, not to the chat**: [`keynod run`](docs/commands/run.md) puts them in environment variables or `0600` temporary files, [`keynod inject`](docs/commands/inject.md) writes a file you can git-ignore, and captured output is masked.
 - **Face ID on your iPhone**: approve from the phone over your private iCloud, signed end to end. There is no Keynod server. [Set it up](#iphone-face-id-approvals).
-- **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name and run commands with them. No tool returns a value, and every run asks.
+- **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name and run commands with them. No tool returns a value, and every run asks unless you let that one repeat.
 - **Claude Code plugin and hooks**: Claude's permission prompts, questions and plan approvals come to your iPhone while you're away (Remote Mode), and a skill teaches Claude to use Keynod. [Install it](#claude-code).
 - **Key Catcher**: copy an API key and a small card offers to save it to the Vault. It knows 27 key shapes (OpenAI, Anthropic, GitHub, AWS, Stripe and more). [Details](#key-catcher).
 - **Move a `.env` in one step**: [`keynod import .env`](docs/commands/import.md) stores every variable as a concealed field, with one approval.
@@ -102,7 +102,7 @@ Paste this into the file your agent reads for instructions: `AGENTS.md` for Code
 - If more than one secret could fit, ask the user which one.
 ```
 
-The same for every agent: the approval names the exact command, and captured output is masked. Inside Claude Code every `run` and `inject` asks again, because an agent can change what an approved command reads (a script, a `Makefile`) and run it once more. Commands an agent starts through [`keynod mcp`](docs/mcp.md) are treated the same way, whichever client started the server. Outside those, the identical command from the same shell may repeat for 5 minutes without asking; other agents' shell commands aren't recognised, so they get that window too. Only Claude Code and `keynod mcp` get the guard that refuses `keynod get --reveal` and `keynod allow`; with other agents' shell commands, the instruction above is what keeps them away from `get`.
+The same for every agent: the approval names the exact command, and captured output is masked. Inside Claude Code every `run` and `inject` asks again, because an agent can change what an approved command reads (a script, a `Makefile`) and run it once more. When that gets tiring, for a test suite say, choose **Allow Repeats…** on the run in Recent Approvals: that exact command then runs without asking for 5 to 60 minutes. Commands an agent starts through [`keynod mcp`](docs/mcp.md) are treated the same way, whichever client started the server. Outside those, the identical command from the same shell may repeat for 5 minutes without asking; other agents' shell commands aren't recognised, so they get that window too. Only Claude Code and `keynod mcp` get the guard that refuses `keynod get --reveal` and `keynod allow`; with other agents' shell commands, the instruction above is what keeps them away from `get`.
 
 ## Claude Code hooks and Remote Mode
 
@@ -136,7 +136,7 @@ When enabled (the default), Keynod watches the pasteboard's change count, withou
 | --- | --- |
 | `run` / `inject` for environment variables and `0600` files | `keynod run`, `keynod inject` |
 | Secret values masked in command output | when the output isn't a terminal (`<concealed>`) |
-| Touch ID approval naming the program, its arguments, the directory and the caller | yes; `get` always asks, and inside Claude Code so do `run` and `inject` |
+| Touch ID approval naming the program, its arguments, the directory and the caller | yes; `get` always asks, and inside Claude Code so do `run` and `inject`. You can let one exact `run` repeat for some minutes |
 | Refuses to print a value inside a Claude Code session (guardrail) | `keynod get --reveal` |
 | Only its own CLI may use the local socket (code signature and a keychain-held channel key, Team-signed builds) | yes |
 | iPhone Face ID approvals over your private iCloud, no server | yes |

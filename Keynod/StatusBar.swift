@@ -10,6 +10,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private var authObserver: AnyCancellable?
     private var questionObserver: AnyCancellable?
     private var awakeObserver: AnyCancellable?
+    private var repeatObserver: AnyCancellable?
+    private var waiting = 0
 
     init(onOpen: @escaping (UUID?) -> Void, onOpenSection: @escaping (MainSection) -> Void) {
         super.init()
@@ -27,6 +29,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] count in self?.show(waiting: count) }
+
+        // Published again every few seconds while there is one, so the minutes count down.
+        repeatObserver = RepeatApprovals.shared.$active
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] active in self?.show(repeats: active) }
 
         awakeObserver = MainActor.assumeIsolated { StayAwake.shared.$until }
             .map { $0 != nil }
@@ -77,12 +84,21 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private static let name = DevMode.isOn ? "Keynod development build" : "Keynod"
 
     private func show(waiting count: Int) {
+        waiting = count
+        show(repeats: RepeatApprovals.shared.active)
+    }
+
+    private func show(repeats: [RepeatApprovals.Active]) {
         guard let button = item.button else { return }
-        let title = (DevMode.isOn ? " DEV" : "") + (count > 0 ? " \(count)" : "")
+        let count = waiting
+        // "↻ 12m": something may run again without asking, for that long.
+        let left = repeats.map(\.expires).max().map { " \u{21BB} \(RepeatApprovals.minutesLeft($0))m" } ?? ""
+        let title = (DevMode.isOn ? " DEV" : "") + (count > 0 ? " \(count)" : "") + left
         button.title = title
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
-        button.setAccessibilityLabel(count > 0 ? "\(Self.name), \(count) pending" : Self.name)
+        button.setAccessibilityLabel(Self.name + (count > 0 ? ", \(count) pending" : "")
+            + (repeats.isEmpty ? "" : ", repeats allowed"))
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -123,6 +139,7 @@ struct QuickVaultPopover: View {
     @ObservedObject var state: QuickVaultState
     @ObservedObject private var store = Store.shared
     @ObservedObject private var pending = PendingQuestions.shared
+    @ObservedObject private var repeats = RepeatApprovals.shared
     @State private var paired = PhoneLink.shared.isPaired
     @State private var remote = PhoneLink.shared.isRemote
     @FocusState private var searchFocused: Bool
@@ -151,6 +168,7 @@ struct QuickVaultPopover: View {
                 if !pending.pending.isEmpty {
                     pendingBanner
                 }
+                ForEach(repeats.active) { repeatBanner($0) }
                 secretList
             }
 
@@ -207,6 +225,31 @@ struct QuickVaultPopover: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Theme.text)
             Spacer()
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private func repeatBanner(_ active: RepeatApprovals.Active) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "repeat")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: active.candidate.command)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(active.candidate.command)
+                Text(verbatim: "Runs without asking: \(RepeatApprovals.left(active))")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Spacer(minLength: 4)
+            Button("Stop") { repeats.stop(active.id) }
+                .controlSize(.small)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)

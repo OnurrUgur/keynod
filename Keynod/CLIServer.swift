@@ -481,9 +481,16 @@ final class CLIServer {
                                                     caller.mappingDigest.map { "map-digest:" + $0 }].compactMap { $0 },
                                             anchor: caller.graceAnchor)
             let note = Self.note(kind, caller: caller, asker: asker, items: names)
+            // What a repeat approval would cover, or is checked against. Only `run` can have one.
+            let repeatable = purpose != "run" ? nil : RepeatScope(
+                anchor: caller.repeatAnchor, cwd: caller.cwd, argv: caller.argv,
+                fields: concealed.map { $0.field.id.uuidString },
+                program: [caller.exec, caller.execFound, caller.programIdentity, caller.mapping, caller.mappingDigest],
+                environment: caller.variables
+            ).map { RepeatApprovals.Candidate(scope: $0, command: asker.command.full, folder: asker.cwd, who: asker.who, items: names) }
             do {
                 // A command stopped while its dialog is up (timeout, cancel, Ctrl-C) withdraws the request.
-                approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key, note: note,
+                approval = try approvals.authorize(ask, graceKey: purpose == "get" ? nil : key, repeatable: repeatable, note: note,
                                                    abandoned: { CLIProtocol.peerClosed(connection) })
             } catch {
                 return .failure(Self.describe(error, label: nil))
@@ -709,6 +716,7 @@ final class CLIApprovals {
         lock.lock(); defer { lock.unlock() }
         grants.values.forEach { $0.approval.invalidate() }
         grants.removeAll()
+        RepeatApprovals.shared.stopAll()
     }
 
     private func grant(for key: String) -> CLIApproval? {
@@ -723,10 +731,27 @@ final class CLIApprovals {
     /// `abandoned` is checked once a second while the request waits: when it turns true (the
     /// client is gone), the dialog closes and nothing is approved. Every dialog's outcome is added to
     /// Recent Approvals as `note` describes it; a repeat inside the grace window asks nothing and adds nothing.
-    func authorize(_ ask: ApprovalAsk, graceKey: String?, note: ApprovalNote,
+    /// A repeat that the user allowed in the app (`RepeatApprovals`) asks nothing either, but is added.
+    func authorize(_ ask: ApprovalAsk, graceKey: String?, repeatable: RepeatApprovals.Candidate? = nil, note: ApprovalNote,
                    abandoned: (() -> Bool)? = nil) throws -> CLIApproval {
+        var note = note
+        /// Asked before waiting for another request's dialog, and again after.
+        func repeated() -> CLIApproval? {
+            guard let repeatable else { return nil }
+            switch RepeatApprovals.shared.use(repeatable.scope) {
+            case .allowed(let context):
+                ApprovalHistory.shared.record(note.repeated())
+                return .mac(context)
+            case .changed(let variables):
+                note.detail = "Asked again: a different value in " + variables.joined(separator: ", ")
+                return nil
+            case .notCovered: return nil
+            }
+        }
+        if let approval = repeated() { return approval }
         promptLock.lock(); defer { promptLock.unlock() }
         if let graceKey, let approval = grant(for: graceKey) { return approval }
+        if let approval = repeated() { return approval }
         // It may have waited for another dialog: don't open one for a client that is already gone.
         if let abandoned, abandoned() { throw WithdrawnError() }
 
@@ -790,7 +815,10 @@ final class CLIApprovals {
                 grants[graceKey] = (approval, Date().addingTimeInterval(Self.grace))
                 lock.unlock()
             }
-            ApprovalHistory.shared.record(note.record(.approved, on: side == .phone ? .iPhone : .mac))
+            let record = note.record(.approved, on: side == .phone ? .iPhone : .mac)
+            // Before the entry is listed, so its button is there from the start.
+            if let repeatable { RepeatApprovals.shared.remember(repeatable, id: record.id) }
+            ApprovalHistory.shared.record(record)
             return approval
         case .failed(let error, let side):
             ctx.invalidate()
@@ -865,6 +893,7 @@ struct CallerInfo {
     let chainCut: Bool
     /// From the sealed request (`CLICaller`).
     let environment: String
+    let variables: [String: String]?
     let exec: String?
     let execFound: String?
     let programIdentity: String?
@@ -883,6 +912,11 @@ struct CallerInfo {
 
     /// Approvals and changes need all of it; without it they fail closed.
     var complete: Bool { alive && !argv.isEmpty && !(cwd ?? "").isEmpty }
+
+    var repeatAnchor: String? {
+        ApprovalText.repeatAnchor(parentPID: parentPID, parentStart: parentStart, chainCut: chainCut,
+                                  chain: chain.map { (pid: $0.pid, start: $0.start, isClaude: $0.isClaude, isMCPServer: $0.isMCPServer) })
+    }
 
     var graceAnchor: String? {
         if chainCut { return nil }
@@ -916,6 +950,7 @@ struct CallerInfo {
         chain = entries
         chainCut = current != 1
         environment = claimed.environment
+        variables = claimed.variables
         exec = claimed.exec
         execFound = claimed.execFound
         programIdentity = claimed.programIdentity

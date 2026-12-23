@@ -50,6 +50,8 @@ struct CLICaller: Codable {
     var pid: Int32
     /// `ApprovalText.environmentDigest` of the command's environment.
     var environment: String
+    /// For "run": `ApprovalText.variableDigests` of the same environment, for a repeat approval.
+    var variables: [String: String]? = nil
     /// For "run": the real file (symlinks resolved) it will execute.
     var exec: String?
     /// For "run": the path the PATH lookup found, when it differs from `exec` (a symlink).
@@ -66,9 +68,11 @@ struct CLICaller: Codable {
 
     static func current(exec: String? = nil, execFound: String? = nil, programIdentity: String? = nil,
                         target: String? = nil, mapping: String? = nil, mappingDigest: String? = nil) -> CLICaller {
-        CLICaller(pid: getpid(), environment: ApprovalText.environmentDigest(ProcessInfo.processInfo.environment),
-                  exec: exec, execFound: execFound, programIdentity: programIdentity, target: target,
-                  mapping: mapping, mappingDigest: mappingDigest)
+        let environment = ProcessInfo.processInfo.environment
+        return CLICaller(pid: getpid(), environment: ApprovalText.environmentDigest(environment),
+                         variables: exec == nil ? nil : ApprovalText.variableDigests(environment),
+                         exec: exec, execFound: execFound, programIdentity: programIdentity, target: target,
+                         mapping: mapping, mappingDigest: mappingDigest)
     }
 }
 
