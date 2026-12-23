@@ -12,7 +12,8 @@ enum ApprovalText {
     /// dialog never cuts the reason itself.
     static let phoneHint = " \u{2014} or approve on your iPhone"
     static let reasonLimit = 260 - phoneHint.count - (DevMode.isOn ? DevMode.approvalLabel.count : 0)
-    /// Maximum rendered command length on the iPhone approval card.
+    /// Maximum rendered command length on the iPhone approval card, for a request that also fits
+    /// the Touch ID text. One that doesn't is sent whole: the card shows any length.
     static let phoneCommandLimit = 160
 
     static let ellipsis = "\u{2026}"
@@ -223,7 +224,7 @@ enum ApprovalText {
         var text = "\(tool) \(purpose)"
         if purpose == "run", let dd = runSeparator(argv), dd + 1 < argv.count {
             return CommandText(lead: flatten(text + " --"), program: displayArgument(exec ?? argv[dd + 1]),
-                               arguments: argv[(dd + 2)...].map(displayArgument).joined(separator: " "))
+                               arguments: argv[(dd + 2)...].map { displayArgument($0) }.joined(separator: " "))
         } else if purpose == "inject" {
             if let target { text += " --to " + tilde(target, home: home) }
             if argv.dropFirst(2).contains("--force") { text += " --force" }
@@ -238,11 +239,12 @@ enum ApprovalText {
     /// backslash or line break, so `sh -c "a b"` and `sh -c a b` look different.
     /// Arguments with other invisible characters are refused before this
     /// (`argumentsDisplayFaithfully`).
-    static func displayArgument(_ argument: String) -> String {
+    /// `lineBreak` is what a line break shows as (Keynod's own window also starts a new line).
+    static func displayArgument(_ argument: String, lineBreak: String = "\\n") -> String {
         var shown = ""
         for s in argument.unicodeScalars {
             switch s {
-            case "\n": shown += "\\n"
+            case "\n": shown += lineBreak
             case "\r": shown += "\\r"
             case "\t": shown += "\\t"
             case "'": shown += "'\\''"
@@ -284,13 +286,15 @@ enum ApprovalText {
 
     /// The iPhone's copy of an approval command: from the uncut text, redacted
     /// first, shortened last (so a secret can't straddle the cut).
-    static func phoneCommand(_ command: CommandText, redact: (String) -> String) -> String {
-        command.mapped(redact).render(phoneCommandLimit)
+    static func phoneCommand(_ command: CommandText, whole: Bool = false, redact: (String) -> String) -> String {
+        let shown = command.mapped(redact)
+        return whole ? shown.full : shown.render(phoneCommandLimit)
     }
 
     /// The iPhone's copy of an approval summary, in the same order.
-    static func phoneSummary(_ summary: String, redact: (String) -> String) -> String {
-        elideEnd(flatten(redact(sanitize(summary))), 400)
+    static func phoneSummary(_ summary: String, whole: Bool = false, redact: (String) -> String) -> String {
+        let shown = flatten(redact(sanitize(summary)))
+        return whole ? shown : elideEnd(shown, 400)
     }
 
     /// How a parent process is named in "who": this program's own MCP server (`keynod mcp`: the

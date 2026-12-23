@@ -29,6 +29,10 @@ struct ApprovalAsk {
     var review: MapReview? = nil
     /// Only this Mac can answer, because the iPhone's card couldn't show everything.
     var macOnly = false
+    /// The whole request, for Keynod's own window.
+    var details: ApprovalDetails? = nil
+    /// The Touch ID text has no room for all of it, so the window shows it (and the iPhone's card gets it whole).
+    var needsWindow = false
 }
 
 /// A request that is waiting on the iPhone. `close()` withdraws it.
@@ -799,9 +803,11 @@ final class PhoneLink {
         // sanitized, then secrets replaced, then shortened, so none can straddle a cut
         // (the Touch ID text on the Mac keeps the command as it is).
         return try LinkFlow.makeRequest(macName: Self.macName, kind: ask.kind, who: ask.who,
-                                        command: ApprovalText.phoneCommand(ask.fullCommand, redact: { CLIServer.redacted($0) }),
+                                        command: ApprovalText.phoneCommand(ask.fullCommand, whole: ask.needsWindow,
+                                                                           redact: { CLIServer.redacted($0) }),
                                         cwd: ask.cwd,
-                                        summary: ApprovalText.phoneSummary(ask.fullSummary, redact: KeyCatcher.redact),
+                                        summary: ApprovalText.phoneSummary(ask.fullSummary, whole: ask.needsWindow,
+                                                                           redact: KeyCatcher.redact),
                                         items: items, signer: try macSigner())
     }
 
@@ -814,7 +820,8 @@ final class PhoneLink {
         record[Link.Field.signature] = waiting.signature
         record[Link.Field.title] = request.pushTitle
         record[Link.Field.subtitle] = request.pushSubtitle
-        record[Link.Field.body] = request.pushBody
+        // The notification is a preview; the card reads the signed payload, which is whole.
+        record[Link.Field.body] = ApprovalText.elideEnd(request.pushBody, 800)
         record[Link.Field.expires] = request.expires
         for (n, data) in images.prefix(Link.maxImages).enumerated() {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("keynod-img-\(UUID().uuidString).jpg")

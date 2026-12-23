@@ -40,5 +40,5 @@ Keynod keeps the user's API keys in their Mac's Keychain. You never need a secre
 - Never print, echo, log or `cat` a secret, never paste one into the chat, and never write one into a file that is committed. Output of `keynod run` that isn't a terminal shows secret values as `<concealed>`; don't try to get around that.
 - Every `keynod run` and `keynod inject` you start asks the user for approval, every time. Tell them one is coming. If they deny it, stop and ask what they want; don't retry in a loop.
 - If more than one secret could fit, ask the user which one. If none does, ask them to add it in their own terminal with `keynod secret add --title "<Name>" --concealed "Key"` (they type the value, it isn't echoed); don't ask them for the value.
-- Prefer a short command or a script file over a long command line: Keynod refuses a request whose command doesn't fit its approval dialog in full.
+- Keep the command easy to read: the user sees all of it before approving, and Keynod refuses one of more than 8,000 characters.
 - If `keynod` isn't found, or says it can't reach the Keynod app, tell the user. Keynod is a Mac app (https://github.com/OnurrUgur/keynod); don't fall back to asking for the key.

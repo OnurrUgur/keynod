@@ -8,6 +8,8 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 - One approval for a whole project's keys. `keynod allow` lists a `keynod.toml` that is too long for the Touch ID dialog in Keynod's own window; look through it once, and every `keynod run` through that exact file then asks once for all of them ("15 keys you allowed in ~/acme/keynod.toml"). A secret renamed, replaced or added since needs a new `keynod allow`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 
+- Keynod's own approval window, for a request the Touch ID dialog has no room for: a long `curl`, `psql` or `gh` command, or many keys. It shows the whole command, the caller, the folder and every key, with Touch ID inside the window, and can show the script a command runs. Such requests used to be refused. A switch in Settings uses it for every request. The iPhone's card shows them whole too. ([#26](https://github.com/OnurrUgur/keynod/issues/26))
+
 ### Changed
 
 - Approvals say a secret's title once when several of its fields are released: `my-app .env: AUTH_SECRET, POSTGRES_URL`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
