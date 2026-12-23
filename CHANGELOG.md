@@ -4,6 +4,8 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - Allow Repeats: in Recent Approvals, let one exact `keynod run` run again without asking for 5, 15 or 60 minutes and a number of runs, also inside Claude Code. You start it in the app with Touch ID; an agent can't. A repeated run gets no input (stdin is `/dev/null`). The menu bar shows the time left, with Stop, and each repeat is listed. ([#27](https://github.com/OnurrUgur/keynod/issues/27))
@@ -72,7 +74,8 @@ First public release.
 - iPhone Face ID approvals over your private iCloud (Secure Enclave keys, no Keynod server), and Claude Code hooks (`keynod hooks install`) for permission prompts, questions, plan approvals and finished turns while Remote Mode is on.
 - Key Catcher: spots 27 kinds of copied API keys, tokens and PEM private keys locally (no clipboard history) and offers to save them.
 
-[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/OnurrUgur/keynod/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OnurrUgur/keynod/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OnurrUgur/keynod/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OnurrUgur/keynod/releases/tag/v0.1.0

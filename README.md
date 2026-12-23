@@ -19,7 +19,7 @@ Keynod is a free, open-source secret vault for macOS. Your API keys stay in the 
 
 You need a Mac with macOS 14 or later. Approvals use Touch ID, or your login password on a Mac without a sensor or with the lid closed. Face ID on an iPhone needs both apps built from source with your own Apple Developer team.
 
-- **Download** (Mac only): get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest), signed with Developer ID and notarized by Apple. Drag Keynod to Applications and open it. After 0.3.0 a short checklist, **Set Up Keynod**, links the `keynod` command, lets you try it with a test secret and shows how to tell your agent. In 0.3.0, link the command yourself: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. It is built from the tagged commit and signed on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](docs/RELEASING.md)).
+- **Download** (Mac only): get `Keynod-<version>.dmg` from [Releases](https://github.com/OnurrUgur/keynod/releases/latest), signed with Developer ID and notarized by Apple. Drag Keynod to Applications and open it: a short checklist, **Set Up Keynod**, links the `keynod` command, lets you try it with a test secret and shows how to tell your agent. To link the command by hand instead: `mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod`. It is built from the tagged commit and signed on the maintainer's Mac; the signing certificate is not stored in GitHub ([how releases are made](docs/RELEASING.md)).
 - **From source** (everything, including the iPhone app): Xcode 16+, XcodeGen and an Apple Developer Team ID.
 
   ```bash
