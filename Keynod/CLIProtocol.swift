@@ -7,7 +7,7 @@ import Foundation
 /// The app checks who is calling itself: the peer's code signature and audit token, then the sealed
 /// request's `caller` block, whose pid must be the peer's; arguments, directory and parents come from the kernel.
 struct CLIRequest: Codable {
-    /// "list", "read", "create", "delete", "ask", "allow", "deny" or "mapping".
+    /// "list", "read", "create", "request", "delete", "ask", "allow", "deny" or "mapping".
     var op: String
     /// The command's working directory. Not used by the app, which reads it from the kernel.
     var cwd: String?
@@ -19,13 +19,15 @@ struct CLIRequest: Codable {
     var refs: [String]?
     /// For "allow": the mapping file's entries, in order.
     var mapped: [CLIMapped]?
-    /// For "create": the new secret's title, description and fields.
+    /// For "create": the new secret's title, description and fields. For "request": the title and
+    /// one field's label, never a value.
     var title: String?
     var details: String?
     var fields: [CLIField]?
     /// For "ask": one of `Link.questionKinds`.
     var kind: String?
-    /// For "ask": the short headline ("Permission: Bash") and what it is about.
+    /// For "ask": the short headline ("Permission: Bash") and what it is about. For "request",
+    /// `summary` is the asker's reason.
     var command: String?
     var summary: String?
     /// For "ask": the text to read on the phone.
@@ -137,6 +139,7 @@ struct CLIResponse: Codable {
     /// For "ask": the words or code the phone sent.
     var text: String?
     /// For "ask": "allowed", "denied", "answered", "timedOut", "skipped" or "unavailable".
+    /// For "request": a `SecretRequest.Outcome`, and nothing else.
     var outcome: String?
     /// For "ask": the option the phone picked; the words or code are in `text`.
     var choice: String?

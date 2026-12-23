@@ -113,6 +113,7 @@ targets:
       - Keynod/ProjectCommand.swift
       - Keynod/OutputMask.swift
       - Keynod/MCPServer.swift
+      - Keynod/SecretRequest.swift
       - Keynod/DevMode.swift
       - Keynod/SetupChecks.swift
     settings:

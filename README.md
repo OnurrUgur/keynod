@@ -48,7 +48,8 @@ Your agent writes the second line and never sees the key. In output it captures,
 - **Recent Approvals**: the app lists what the `keynod` command asked you to approve, when, for which secrets, from which folder and caller, and how it ended. Kept only on this Mac, with no values, command lines or output.
 - **Keys go to commands, not to the chat**: [`keynod run`](docs/commands/run.md) puts them in environment variables or `0600` temporary files, [`keynod inject`](docs/commands/inject.md) writes a file you can git-ignore, and captured output is masked.
 - **Face ID on your iPhone**: approve from the phone over your private iCloud, signed end to end. There is no Keynod server. [Set it up](#iphone-face-id-approvals).
-- **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name and run commands with them. No tool returns a value, and every run asks.
+- **A missing key, without the chat**: an agent can ask for a key you haven't stored. You type it into Keynod's own window or decline, and the agent hears only `stored`, `declined` or `timed out`.
+- **MCP server**: [`keynod mcp`](docs/mcp.md) lets Claude Code or any MCP client list secrets by name, ask you for a missing one and run commands with them. No tool returns a value, and every run asks.
 - **Claude Code plugin and hooks**: Claude's permission prompts, questions and plan approvals come to your iPhone while you're away (Remote Mode), and a skill teaches Claude to use Keynod. [Install it](#claude-code).
 - **Key Catcher**: copy an API key and a small card offers to save it to the Vault. It knows 27 key shapes (OpenAI, Anthropic, GitHub, AWS, Stripe and more). [Details](#key-catcher).
 - **Find the keys already lying around**: [`keynod scan`](docs/commands/scan.md) looks through your project, shell profiles, agent settings and Claude's transcripts, and shows what and where, never a value.
@@ -66,6 +67,7 @@ Masking and the Claude Code guard catch accidents; they don't stop a command you
 | --- | --- |
 | [`keynod list`](docs/commands/list.md) | Secrets and their field labels; never a concealed value |
 | [`keynod secret add` / `delete`](docs/commands/secret.md) | Create a secret (the key typed without echo), or delete one |
+| [`keynod secret request`](docs/commands/secret.md#request) | For agents: ask you for a missing key, which you type into Keynod's window |
 | [`keynod import .env`](docs/commands/import.md) | Store a `.env` file's variables as one new secret |
 | [`keynod scan`](docs/commands/scan.md) | Find keys that sit in files in plain text: what and where, never a value |
 | [`keynod run`](docs/commands/run.md) | Run a command with secrets in its environment or in temporary files |
@@ -75,7 +77,7 @@ Masking and the Claude Code guard catch accidents; they don't stop a command you
 | [`keynod get --reveal`](docs/commands/get.md) | Print a value in your own terminal (refused to agents) |
 | [`keynod decide` / `code`](docs/commands/decide.md) | Ask your paired iPhone from a script |
 | [`keynod hooks`](docs/commands/hooks.md) | Install, remove or check the Claude Code hooks |
-| [`keynod mcp`](docs/mcp.md) | MCP server for agents: list secrets and run commands, never a value |
+| [`keynod mcp`](docs/mcp.md) | MCP server for agents: list secrets, ask you for a missing one, run commands; never a value |
 
 A secret is named as `"<secret>/<field>"`, like `"OpenAI/Key"`. More on references and approvals: [docs/commands](docs/commands/README.md).
 
@@ -116,7 +118,7 @@ Paste this into the file your agent reads for instructions: `AGENTS.md` for Code
 - API keys and credentials live in Keynod. Run `keynod list` to see what exists: names, field labels and non-secret values only.
 - Use a secret without reading it: `keynod run --env VAR="<secret>/<field>" -- <command>`, or write it to a git-ignored file with `keynod inject "<secret>/<field>" --to <path>`. The user approves each use with Touch ID.
 - Never print or read secret values, never use `keynod get`, and never paste a key into the chat or a file that is committed.
-- If more than one secret could fit, ask the user which one.
+- If more than one secret could fit, ask the user which one. If none does, run `keynod secret request --title "<Service>" --reason "<why>"`: the user types the key into a Keynod window, or declines. Give that command 10 minutes.
 ```
 
 The same for every agent: the approval names the exact command, and captured output is masked. Inside Claude Code every `run` and `inject` asks again, because an agent can change what an approved command reads (a script, a `Makefile`) and run it once more. Commands an agent starts through [`keynod mcp`](docs/mcp.md) are treated the same way, whichever client started the server. Outside those, the identical command from the same shell may repeat for 5 minutes without asking; other agents' shell commands aren't recognised, so they get that window too. Only Claude Code and `keynod mcp` get the guard that refuses `keynod get --reveal` and `keynod allow`; with other agents' shell commands, the instruction above is what keeps them away from `get`.

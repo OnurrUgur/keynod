@@ -10,20 +10,25 @@ struct ScreenLockedError: Error, CustomStringConvertible {
 /// terminal in full screen while Keynod is in the Dock, and it takes the keyboard without switching
 /// the user to the space where Keynod's other windows are.
 final class RequestPanel: NSPanel {
-    init<Content: View>(title: String, size: NSSize, minSize: NSSize, content: Content) {
+    /// Without a `size` the window is as large as its content, which must be short.
+    init<Content: View>(title: String, size: NSSize? = nil, minSize: NSSize = .zero, content: Content) {
         let room = (NSScreen.main?.visibleFrame.height ?? 800) - 60
-        super.init(contentRect: NSRect(x: 0, y: 0, width: size.width, height: min(size.height, room)),
-                   styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: content)
+        let first = size.map { NSSize(width: $0.width, height: min($0.height, room)) } ?? host.fittingSize
+        super.init(contentRect: NSRect(origin: .zero, size: first),
+                   styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
         self.title = title
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         backgroundColor = Theme.nsBackground
-        contentMinSize = minSize
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let host = NSHostingView(rootView: content)
-        // The window keeps its size and the request scrolls; else it grows with the text, past the screen.
-        host.sizingOptions = []
+        if size != nil {
+            styleMask.insert(.resizable)
+            contentMinSize = minSize
+            // The window keeps its size and the request scrolls; else it grows with the text, past the screen.
+            host.sizingOptions = []
+        }
         contentView = host
     }
 

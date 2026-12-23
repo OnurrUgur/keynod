@@ -192,7 +192,7 @@ enum AgentSetup {
     - API keys and credentials live in Keynod. Run `keynod list` to see what exists: names, field labels and non-secret values only.
     - Use a secret without reading it: `keynod run --env VAR="<secret>/<field>" -- <command>`, or write it to a git-ignored file with `keynod inject "<secret>/<field>" --to <path>`. The user approves each use with Touch ID.
     - Never print or read secret values, never use `keynod get`, and never paste a key into the chat or a file that is committed.
-    - If more than one secret could fit, ask the user which one.
+    - If more than one secret could fit, ask the user which one. If none does, run `keynod secret request --title "<Service>" --reason "<why>"`: the user types the key into a Keynod window, or declines. Give that command 10 minutes.
     """
 
     /// Claude Code lists the plugins that are on in its user settings.

@@ -31,13 +31,15 @@ Restart Claude Code, then check that `/mcp` lists `keynod` as connected. The ser
 | Tool | What it does |
 |---|---|
 | `list_secrets` | Titles, ids, tags, descriptions and field names, with a `"<secret>/<field>"` reference for each field. Optional `query` (every word must match; `#tag` matches a tag). |
+| `request_secret` | Asks you for a key that isn't in Keynod yet: `title`, optional `field` (default `Key`) and `reason`. You type it into a Keynod window on your Mac, or decline. The answer is only `stored "<title>/<field>"`, `declined` or `timed out`. |
 | `run_with_secrets` | Runs `command` (an array: program, then arguments; no shell) with `env` and `files` filled from Keynod. Optional `cwd` and `timeout_seconds` (default 300, at most 3600). |
 | `mapping_status` | Which `keynod.toml` applies to a folder, what it maps, and whether you allowed it (in a git worktree, also through its main checkout). |
 
 ### What none of them do
 
 - **Return a value.** `list_secrets` returns no value at all, not even a plain (non-concealed) field. A key that Key Catcher recognises in a description is replaced before it is listed or searched.
-- **Read, add, change, delete or import a secret, or allow a mapping.** There is no tool for it, and `run_with_secrets` refuses to start `keynod` itself, under any name. `keynod get` and `keynod allow` are refused anyway whenever Claude Code is the caller.
+- **Add a secret without you typing it in Keynod's own window.** `request_secret` opens that window and learns only how it ended: not the value, its length or its shape. A title that exists already is refused, so it can't replace a key.
+- **Read, change, delete or import a secret, or allow a mapping.** There is no tool for it, and `run_with_secrets` refuses to start `keynod` itself, under any name. `keynod get` and `keynod allow` are refused anyway whenever Claude Code is the caller.
 
 ## What a run looks like
 
@@ -65,6 +67,18 @@ With neither `env` nor `files`, the variables come from the project's `keynod.to
 `timeout_seconds` covers the whole run, including the time you take to approve. When it runs out, or Claude cancels the call, the command and everything it started get SIGTERM, then SIGKILL 5 seconds later.
 
 The command runs in `cwd` if given (absolute, or relative to the folder Claude Code started the server in), with stdin closed and the server's environment.
+
+## What a request looks like
+
+When a task needs a key you haven't stored, Claude calls `request_secret` with, for example:
+
+```json
+{ "title": "Resend", "field": "Key", "reason": "send the welcome email" }
+```
+
+A Keynod window opens on your Mac: what is asked for, who asks and from which folder, and the reason in the agent's own words. Paste the key and confirm with Touch ID, or decline; saying no is fine. Claude can then use `"Resend/Key"` with `run_with_secrets`, which asks you as always. The window closes after 9 minutes, or when the call is cancelled. After three requests in a row without a key, Keynod opens no more for 10 minutes.
+
+If your MCP client limits how long a tool call may take, allow this server 10 minutes. A client that gives up sooner closes the window while you are still fetching the key, and that counts as a request without one.
 
 ## Limits
 

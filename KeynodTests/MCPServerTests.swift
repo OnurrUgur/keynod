@@ -9,6 +9,8 @@ private final class FakeBackend: MCPBackend {
     var secretList: [MCPSecret] = []
     var mappingResult: MCPMapping?
     var mappingAsked: [String?] = []
+    var requests: [SecretRequest] = []
+    var requestOutcome = SecretRequest.Outcome.stored
     var runs: [MCPRunRequest] = []
     var runResult = MCPRunResult(exitCode: 0, stdout: "", stderr: "")
     /// Called inside `run` (to block until cancelled, for example).
@@ -16,6 +18,11 @@ private final class FakeBackend: MCPBackend {
     private let lock = NSLock()
 
     func secrets() throws -> [MCPSecret] { secretList }
+
+    func request(_ request: SecretRequest, cancel: MCPCancel) throws -> SecretRequest.Outcome {
+        requests.append(request)
+        return requestOutcome
+    }
 
     func mapping(in directory: String?) throws -> MCPMapping? {
         mappingAsked.append(directory)
@@ -90,10 +97,10 @@ final class MCPServerTests: XCTestCase {
         XCTAssertNotNil(send(#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#)?["result"])
     }
 
-    func testToolsAreOnlyTheThreeReadAndRunTools() {
+    func testToolsAreOnlyTheFourThatReturnNoValue() {
         let answer = send(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
         let tools = (answer?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
-        XCTAssertEqual(Set(tools.compactMap { $0["name"] as? String }), ["list_secrets", "run_with_secrets", "mapping_status"])
+        XCTAssertEqual(Set(tools.compactMap { $0["name"] as? String }), ["list_secrets", "request_secret", "run_with_secrets", "mapping_status"])
         let run = tools.first { $0["name"] as? String == "run_with_secrets" }
         let schema = run?["inputSchema"] as? [String: Any]
         XCTAssertEqual(schema?["required"] as? [String], ["command"])
@@ -105,6 +112,29 @@ final class MCPServerTests: XCTestCase {
     func testUnknownToolIsAnError() {
         let answer = send(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_secret","arguments":{}}}"#)
         XCTAssertEqual((answer?["error"] as? [String: Any])?["code"] as? Int, -32602)
+    }
+
+    // MARK: request_secret
+
+    func testRequestPassesOnWhatIsAskedForAndHowItEnded() {
+        let answer = call("request_secret", ["title": "Resend", "reason": "send the welcome email"])
+        XCTAssertEqual(answer.text, "stored \"Resend/Key\"")
+        XCTAssertFalse(answer.isError)
+        XCTAssertEqual(backend.requests.map(\.reference), ["Resend/Key"])
+        XCTAssertEqual(backend.requests.first?.reason, "send the welcome email")
+
+        backend.requestOutcome = .declined
+        XCTAssertEqual(call("request_secret", ["title": "Resend", "field": "API Key"]).text, "declined")
+        backend.requestOutcome = .timedOut
+        XCTAssertEqual(call("request_secret", ["title": "Resend"]).text, "timed out")
+    }
+
+    func testRequestRefusesBadArgumentsWithoutAsking() {
+        for arguments: [String: Any] in [[:], ["title": ""], ["title": 3], ["title": "a/b"], ["title": "Resend", "field": ""],
+                                         ["title": "Resend", "value": "x"]] {
+            XCTAssertTrue(call("request_secret", arguments).isError, "\(arguments)")
+        }
+        XCTAssertTrue(backend.requests.isEmpty)
     }
 
     // MARK: list_secrets

@@ -15,6 +15,8 @@ import Security
 final class CLIServer {
     static let shared = CLIServer()
     private let approvals = CLIApprovals()
+    private let requestLock = NSLock()
+    private var requestLimit = SecretRequestLimit()
     private var started = false
     private var channelKey: SymmetricKey?
 
@@ -136,6 +138,7 @@ final class CLIServer {
         switch req.op {
         case "list": return list()
         case "create": return create(req, caller: caller, connection: connection)
+        case "request": return requestSecret(req, caller: caller, connection: connection)
         case "delete": return delete(req, caller: caller, connection: connection)
         case "read": return read(req, caller: caller, connection: connection)
         case "ask": return question(req, caller: caller, connection: connection)
@@ -202,7 +205,7 @@ final class CLIServer {
         }
 
         let existing = secrets()
-        if existing.contains(where: { CLIRef.normalize($0.title) == CLIRef.normalize(title) }) {
+        if Self.contains(title, in: existing) {
             return .failure("a secret titled \"\(title)\" already exists; `keynod secret add` never changes existing secrets")
         }
         for f in items where !f.concealed && f.label.lowercased() == "key id" {
@@ -261,6 +264,79 @@ final class CLIServer {
         case .success(let secret): return CLIResponse(ok: true, message: "created \(secret.title) [\(secret.id.uuidString)]")
         case .failure(let error): return .failure("could not create the secret: \(error)")
         }
+    }
+
+    // MARK: A key an agent asks for
+
+    /// Opens Keynod's window for a key the caller names, and answers only how that ended
+    /// (`SecretRequest.Outcome`): the value goes from the window to the Vault, and nothing about it
+    /// is ever in a response. The iPhone isn't asked: the key is typed on this Mac.
+    private func requestSecret(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
+        guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
+        let asked: SecretRequest
+        do {
+            asked = try SecretRequest(title: req.title, field: req.fields?.first?.label, reason: req.summary)
+        } catch {
+            return .failure("\(error)")
+        }
+        guard !Self.contains(asked.title, in: secrets()) else { return .failure(SecretRequest.alreadyExists(asked.title)) }
+        if let refusal = requestLock.withLock({ requestLimit.open(at: Date()) }) { return .failure(refusal) }
+
+        let asker = Asker(caller: caller, purpose: "secret request")
+        let note = Self.note(.request, caller: caller, asker: asker, items: [asked.reference])
+        let window = SecretRequestWindow(asked, who: Self.oneLine(asker.who, 80), folder: Self.oneLine(asker.cwd, 200, keepEnd: true))
+        let outcome = answer(to: asked, in: window, connection: connection)
+        window.close()
+        requestLock.withLock { requestLimit.close(outcome, at: Date()) }
+        switch outcome {
+        case .stored: ApprovalHistory.shared.record(note.record(.approved, on: .mac))
+        case .declined: ApprovalHistory.shared.record(note.record(.denied, on: .mac))
+        case .timedOut: ApprovalHistory.shared.record(note.record(.expired, on: nil))
+        case .withdrawn: ApprovalHistory.shared.record(note.record(.withdrawn, on: nil))
+        }
+        return CLIResponse(ok: true, outcome: outcome.rawValue)
+    }
+
+    private func answer(to asked: SecretRequest, in window: SecretRequestWindow, connection: Int32) -> SecretRequest.Outcome {
+        let deadline = Date().addingTimeInterval(SecretRequest.timeout)
+        func over() -> SecretRequest.Outcome? {
+            if CLIProtocol.peerClosed(connection) { return .withdrawn }
+            return Date() >= deadline ? .timedOut : nil
+        }
+        while true {
+            switch window.next(within: 1) {
+            case .decline:
+                return .declined
+            case .add(let value):
+                do {
+                    try approvals.confirmOnMac("add \u{201C}\(asked.reference)\u{201D} to your Vault",
+                                               abandoned: { over() != nil || window.isDeclined })
+                    try store(value, for: asked)
+                    return .stored
+                } catch {
+                    if let ended = over() { return ended }
+                    let cancelled = (error as? LAError)?.code == .userCancel
+                    window.tryAgain(cancelled ? "Not added yet. Try again, or decline." : "Not added: \(error)")
+                }
+            case nil:
+                if let ended = over() { return ended }
+            }
+        }
+    }
+
+    /// A new secret, always: another one may have taken the title while the window was open.
+    private func store(_ value: Data, for asked: SecretRequest) throws {
+        let field = SecretField(label: asked.field, concealed: true)
+        try DispatchQueue.main.sync {
+            guard !Self.contains(asked.title, in: Store.shared.secrets) else {
+                throw CLIError(SecretRequest.alreadyExists(asked.title))
+            }
+            _ = try Store.shared.addSecret(title: asked.title, fields: [field], values: [field.id: value])
+        }
+    }
+
+    private static func contains(_ title: String, in secrets: [Secret]) -> Bool {
+        secrets.contains { CLIRef.normalize($0.title) == CLIRef.normalize(title) }
     }
 
     // MARK: Deleting secrets
@@ -904,6 +980,32 @@ final class CLIApprovals {
         }
     }
 
+    /// Touch ID (or the Mac password, in the system's own dialog) for what the user is doing in a
+    /// Keynod window. This Mac only, every time, and not listed in Recent Approvals: the caller does that.
+    /// `abandoned` is checked once a second, also while another request's dialog is up.
+    func confirmOnMac(_ reason: String, abandoned: () -> Bool) throws {
+        while !promptLock.lock(before: Date().addingTimeInterval(1)) {
+            if abandoned() { throw WithdrawnError() }
+        }
+        defer { promptLock.unlock() }
+        if abandoned() { throw WithdrawnError() }
+        let race = ApprovalRace<CLIApproval>()
+        let context = LAContext()
+        defer { context.invalidate() }
+        VaultSession.setCLIAuthenticating(true)
+        defer { VaultSession.setCLIAuthenticating(false) }
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: Self.dialogText(reason, phone: false)) { ok, error in
+            if ok { race.approve(.mac(context), by: .mac) } else { race.deny(error ?? LAError(.authenticationFailed), by: .mac) }
+        }
+        while true {
+            switch race.wait(timeout: 1) {
+            case .approved: return
+            case .failed(let error, _): throw error
+            case nil: if abandoned() { race.deny(WithdrawnError(), by: .mac) }
+            }
+        }
+    }
+
     /// How a dialog that approved nothing is listed in Recent Approvals.
     static func decision(for error: Error) -> ApprovalRecord.Decision {
         ApprovalRecord.Decision(failure: error, withdrawn: error is WithdrawnError)
@@ -986,9 +1088,10 @@ struct CallerInfo {
     /// The verified process was still the same one after its details were read.
     let alive: Bool
     var fromClaude: Bool { chain.contains { $0.isClaude } }
-    /// Claude Code, Keynod's own MCP server (any client: an agent sends what it runs), or a chain
-    /// too long to see to its end. Such a caller gets no repeat window, and `get` and `allow` are refused.
-    var fromAgent: Bool { fromClaude || chain.contains { $0.isMCPServer } || chainCut }
+    /// Claude Code, Keynod's own MCP server (any client: an agent sends what it runs) or something
+    /// under it, or a chain too long to see to its end. Such a caller gets no repeat window, and
+    /// `get` and `allow` are refused.
+    var fromAgent: Bool { fromClaude || argv.dropFirst().first == "mcp" || chain.contains { $0.isMCPServer } || chainCut }
     /// Detached from its shell (launchd adopted it), e.g. `(keynod get … &)` from an agent's shell:
     /// nothing above it can be seen, so it is refused what an agent is refused.
     var detached: Bool { parentPID == 1 }
