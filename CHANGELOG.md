@@ -7,6 +7,19 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 ### Added
 
 - Set Up Keynod: a checklist on first launch that links the `keynod` command, lets you try a request with a throwaway test secret, and shows how to import a `.env` file and how to tell Claude Code or another agent about Keynod. Each step shows what is really set up on your Mac. Open it again from the Keynod menu. ([#30](https://github.com/OnurrUgur/keynod/issues/30))
+- [`keynod scan`](docs/commands/scan.md): finds keys that sit in files in plain text, in the project, shell profiles, agent settings and Claude Code's transcripts. It shows what kind and where, never a value, changes nothing and sends nothing. ([#33](https://github.com/OnurrUgur/keynod/issues/33))
+- `keynod import .env --map` writes a `keynod.toml` next to the file with every variable mapped, so three commands replace a `.env`: that one, `keynod allow`, and `keynod run -- npm run dev`. `--plain NAME` keeps a setting such as `PORT` readable, and `keynod import --check .env` says, by name, whether every variable is mapped, so the file can go. ([#28](https://github.com/OnurrUgur/keynod/issues/28))
+- A `keynod.toml` you allowed in a repository also works in its git worktrees, such as the ones `claude --worktree` makes, when it is the same file byte for byte. `keynod mapping` says "allowed through" the main checkout, and `keynod deny` there covers them all, except a worktree you allowed by itself. ([#36](https://github.com/OnurrUgur/keynod/issues/36))
+- One approval for a whole project's keys. `keynod allow` lists a `keynod.toml` that is too long for the Touch ID dialog in Keynod's own window; look through it once, and every `keynod run` through that exact file then asks once for all of them ("15 keys you allowed in ~/acme/keynod.toml"). A secret renamed, replaced or added since needs a new `keynod allow`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+- One iPhone can be paired with several Macs. On the iPhone choose **⋯ → Pair Another Mac…**: each Mac has its own keys, its own Remote Mode switch and its own place in iCloud, and every request names the Mac it came from. Macs paired before stay paired after an update of either app. ([#43](https://github.com/OnurrUgur/keynod/issues/43))
+- Codex: the Claude Code plugin runs there unchanged, and now its permission prompts and end-of-turn questions reach the iPhone on a card that says "Codex", also when `keynod hooks install` is in place for Claude Code. ([#41](https://github.com/OnurrUgur/keynod/issues/41))
+
+### Changed
+
+- Approvals say a secret's title once when several of its fields are released: `my-app .env: AUTH_SECRET, POSTGRES_URL`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+- `keynod allow` is withdrawn, like `run`, when its command stops while the approval is up. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+- The iPhone notification for a request also names the Mac. ([#43](https://github.com/OnurrUgur/keynod/issues/43))
+- The README says up front what Keynod needs (macOS 14, Touch ID or your login password) and puts installing first. A new page, [`docs/compare.md`](docs/compare.md), says when 1Password's CLI, varlock, dotenvx or fnox fits better. ([#39](https://github.com/OnurrUgur/keynod/issues/39))
 
 ## [0.3.0] - 2026-12-21
 

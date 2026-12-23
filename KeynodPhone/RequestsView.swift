@@ -2,31 +2,28 @@ import SwiftUI
 
 struct RequestsView: View {
     @EnvironmentObject private var model: PhoneModel
-    @State private var confirmUnpair = false
-    @State private var highlighted: UUID?
-
-    private var macName: String { model.pairedMac?.name.visibleText ?? "your Mac" }
+    @State private var unpairing: PairedMac?
+    @State private var addingMac = false
+    @State private var highlighted: PhoneModel.RequestKey?
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Paired with \(macName)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        if let mac = model.macs.first, !model.hasSeveralMacs {
+                            Text("Paired with \(mac.name.visibleText)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                         notices
-                        RemoteModeCard(mode: model.mode, isChanging: model.modeChanging) { on in
-                            Task { await model.setRemote(on) }
-                        }
-                        MacCommandsRow(isSending: model.commandSending, awakeUntil: model.awakeUntil) { action in
-                            Task { await model.sendCommand(action) }
-                        }
+                        // With several Macs a request comes before their switches: it is what brought you here.
+                        if !model.hasSeveralMacs { macControls }
                         if model.requests.isEmpty {
                             ContentUnavailableView(
                                 "Nothing to approve",
                                 systemImage: "checkmark.shield",
-                                description: Text("When your Mac asks for a secret or Claude Code needs approval, it shows up here and as a notification."))
+                                description: Text("When \(model.hasSeveralMacs ? "a" : "your") Mac asks for a secret or a coding agent needs approval, it shows up here and as a notification."))
                                 .containerRelativeFrame(.vertical) { height, _ in height * 0.5 }
                         } else {
                             ForEach(model.requests) { item in
@@ -48,9 +45,11 @@ struct RequestsView: View {
                                                     deny: { Task { await model.deny(item.id) } })
                                     }
                                 }
+                                .environment(\.askingMac, askingMac(item))
                                 .id(item.id)
                             }
                         }
+                        if model.hasSeveralMacs { macControls }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)
@@ -65,19 +64,18 @@ struct RequestsView: View {
             .navigationTitle("Keynod")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Unpair from \(macName)…", role: .destructive) { confirmUnpair = true }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .accessibilityLabel("More")
+                    moreMenu
                 }
             }
-            .confirmationDialog("Unpair from \(macName)?", isPresented: $confirmUnpair, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) { Task { await model.unpair() } }
-            } message: {
-                Text("This iPhone will stop approving requests. To finish, also unpair it in Keynod Settings on your Mac.")
+            .confirmationDialog("Unpair from \(unpairing?.name.visibleText ?? "Mac")?",
+                                isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }),
+                                titleVisibility: .visible, presenting: unpairing) { mac in
+                Button("Unpair", role: .destructive) { Task { await model.unpair(mac) } }
+            } message: { _ in
+                Text("This iPhone will stop approving its requests. To finish, also unpair it in Keynod Settings on that Mac."
+                     + (model.hasSeveralMacs ? " Your other Macs stay paired." : ""))
             }
+            .sheet(isPresented: $addingMac, onDismiss: { model.cancelPairing() }) { PairView(isAddingMac: true) }
             .overlay(alignment: .bottom) {
                 if let text = model.banner { BannerView(text: text) }
             }
@@ -86,6 +84,46 @@ struct RequestsView: View {
                 if let text { AccessibilityNotification.Announcement(text).post() }
             }
         }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button("Pair Another Mac…", systemImage: "plus") {
+                model.resetPairing()
+                addingMac = true
+            }
+            ForEach(model.macs) { mac in
+                Button("Unpair from \(mac.name.visibleText)…", role: .destructive) { unpairing = mac }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("More")
+    }
+
+    @ViewBuilder private var macControls: some View {
+        ForEach(model.macs) { mac in
+            let state = model.state(of: mac)
+            VStack(alignment: .leading, spacing: 10) {
+                if model.hasSeveralMacs {
+                    Text(verbatim: mac.name.visibleText)
+                        .font(.title3.weight(.semibold))
+                        .padding(.top, 8)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                RemoteModeCard(mode: state.mode, isChanging: state.modeChanging,
+                               macName: model.hasSeveralMacs ? mac.name.visibleText : nil) { on in
+                    Task { await model.setRemote(on, for: mac) }
+                }
+                MacCommandsRow(isSending: state.commandSending, awakeUntil: state.awake?.activeUntil()) { action in
+                    Task { await model.sendCommand(action, to: mac) }
+                }
+            }
+        }
+    }
+
+    private func askingMac(_ item: PhoneModel.PendingRequest) -> AskingMac {
+        AskingMac(name: PairedMacs.label(item.request, from: item.mac).visibleText, isOneOfSeveral: model.hasSeveralMacs)
     }
 
     @ViewBuilder private var notices: some View {
@@ -118,9 +156,42 @@ struct RequestsView: View {
     }
 }
 
+/// The paired Mac a card's request came from.
+struct AskingMac {
+    var name = ""
+    /// Approving the right command on the wrong Mac is the risk then, so its name leads the card.
+    var isOneOfSeveral = false
+}
+
+private struct AskingMacKey: EnvironmentKey {
+    static let defaultValue = AskingMac()
+}
+
+extension EnvironmentValues {
+    var askingMac: AskingMac {
+        get { self[AskingMacKey.self] }
+        set { self[AskingMacKey.self] = newValue }
+    }
+}
+
+/// The first line of a card while several Macs are paired.
+struct AskingMacLine: View {
+    @Environment(\.askingMac) private var mac
+
+    var body: some View {
+        if mac.isOneOfSeveral {
+            Label { Text(verbatim: mac.name) } icon: { Image(systemName: "desktopcomputer") }
+                .font(.headline)
+                .accessibilityLabel(Text(verbatim: "From \(mac.name)"))
+        }
+    }
+}
+
 private struct RemoteModeCard: View {
     let mode: LinkMode?
     let isChanging: Bool
+    /// Said instead of "your Mac" while several are paired.
+    let macName: String?
     let change: (Bool) -> Void
 
     private var isOn: Bool { mode?.remote ?? false }
@@ -133,8 +204,8 @@ private struct RemoteModeCard: View {
             }
             .disabled(isChanging)
             Text(isOn
-                 ? "Your Mac sends requests only here; Touch ID on the Mac stays quiet."
-                 : "Your Mac asks with Touch ID. Turn this on when you step away.")
+                 ? "\(macName ?? "Your Mac") sends requests only here; Touch ID on the Mac stays quiet."
+                 : "\(macName ?? "Your Mac") asks with Touch ID. Turn this on when you step away.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             if let mode {
@@ -206,11 +277,13 @@ private struct RequestCard: View {
     let isHighlighted: Bool
     let approve: () -> Void
     let deny: () -> Void
+    @Environment(\.askingMac) private var mac
 
     private var request: LinkRequest { item.request }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            AskingMacLine()
             HStack {
                 KindBadge(kind: request.kind)
                 Spacer()
@@ -235,9 +308,11 @@ private struct RequestCard: View {
                     }
                 }
             }
-            Text(verbatim: "from \(request.macName.visibleText)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if !mac.isOneOfSeveral {
+                Text(verbatim: "from \(mac.name)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             actions
         }
         .padding(16)

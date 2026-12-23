@@ -15,11 +15,11 @@ enum QuestionResult {
 }
 
 extension PhoneLink {
-    /// Asks the paired iPhone a question (Claude permission, reply, decision, or verification code)
+    /// Asks the paired iPhone a question (an agent's permission prompt, a reply, decision, or verification code)
     /// and waits for the signed answer. Cancelling the task withdraws the request.
     func question(kind: String, who: String, command: String, cwd: String, summary: String,
                   body: String?, options: [String]?, input: String?, images: [Data] = [],
-                  timeout: TimeInterval) async -> QuestionResult {
+                  agent: String? = nil, timeout: TimeInterval) async -> QuestionResult {
         guard Link.questionKinds.contains(kind) else { return .unavailable("unknown question kind") }
         guard LinkCloud.shared.isConfigured else { return .unavailable("iCloud isn't configured for this build") }
         guard let phone = self.phone else { return .unavailable("no iPhone is paired") }
@@ -29,11 +29,12 @@ extension PhoneLink {
         do {
             waiting = try LinkFlow.makeRequest(macName: Self.macName, kind: kind, who: who, command: command, cwd: cwd,
                                                summary: summary, items: [], ttl: timeout, body: body, options: options,
-                                               input: input, images: images, signer: try macSigner())
+                                               input: input, images: images, agent: agent, signer: try macSigner())
         } catch {
             return .unavailable("could not sign the request")
         }
         let request = waiting.request
+        let cloud = self.cloud(for: phone)
         let names = [Link.requestName(request.id), Link.responseName(request.id)]
 
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
@@ -41,9 +42,9 @@ extension PhoneLink {
         defer { ProcessInfo.processInfo.endActivity(activity) }
 
         do {
-            try await write(waiting, images: images, giveUp: { Task.isCancelled })
+            try await write(waiting, images: images, to: cloud, giveUp: { Task.isCancelled })
         } catch {
-            await withdraw(names)
+            await withdraw(names, from: cloud)
             return .unavailable(Self.cliMessage(for: error))
         }
 
@@ -51,7 +52,7 @@ extension PhoneLink {
         open.register(request)
         func end(_ result: QuestionResult, byMac: Bool = false, taking down: [String]) async -> QuestionResult {
             open.finish(request.id, result: result, byMac: byMac)
-            await withdraw(down)
+            await withdraw(down, from: cloud)
             return result
         }
 
@@ -61,7 +62,7 @@ extension PhoneLink {
             if let fromMac { return await end(fromMac, byMac: true, taking: names) }
             guard self.phone == phone else { return await end(.unavailable("the iPhone was unpaired"), taking: names) }
             guard Date() < request.expires else { return await end(.timedOut, taking: names) }
-            guard let response = try? await LinkCloud.shared.fetch(Link.responseName(request.id)),
+            guard let response = try? await cloud.fetch(Link.responseName(request.id)),
                   let payload = response.data(Link.Field.payload),
                   let signature = response.data(Link.Field.signature) else { continue }
             do {
@@ -74,7 +75,7 @@ extension PhoneLink {
                 return await end(result, taking: names)
             } catch {
                 NSLog("%@", "Keynod iPhone: ignored an answer that didn't verify: \(error)")
-                await withdraw([Link.responseName(request.id)])
+                await withdraw([Link.responseName(request.id)], from: cloud)
             }
         }
     }
