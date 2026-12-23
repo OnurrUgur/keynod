@@ -13,6 +13,7 @@ keynod run --env OPENAI_API_KEY="my-app .env/OPENAI_API_KEY" -- npm start
 - Refuses a symlink, anything but a regular UTF-8 file of at most 1 MB, a line that isn't `NAME=value`, an unclosed quote, and two names that differ only in case. Errors name lines and variables, never a value.
 - Never prints a value, and never deletes or rewrites the file. Once nothing reads it, delete it yourself.
 - Warns when the file is tracked by git or was committed before.
+- Refuses more than 200 variables at once, since you approve them by name: split the file and import each part with its own `--title`.
 - Refuses a title that already exists: pick another with `--title`.
 
 A key that was ever committed, shared or read by an AI agent isn't safe just because it moved into Keynod: rotate it with its provider.

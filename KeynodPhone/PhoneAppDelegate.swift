@@ -59,7 +59,7 @@ final class PhoneAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
                 guard let id else { return }
                 model.focus(id)
                 await model.refresh()
-                if model.startsFaceID(for: id) { await model.approve(id) }
+                if model.startsFaceID(for: id) { await model.approve(id, fromNotification: true) }
             case KeynodNotification.deny:
                 if let id { await Self.withBackgroundTime { await model.deny(id) } }
                 completionHandler()

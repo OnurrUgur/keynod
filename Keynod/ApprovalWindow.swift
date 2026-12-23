@@ -8,7 +8,8 @@ import SwiftUI
 ///
 /// The sensor listens only while the window can be seen and once the end of the request has been
 /// on screen. "Use Password…" opens the system's own dialog instead (and is the only way on a Mac
-/// without Touch ID, or if the embedded control fails). Cancel, Escape and closing are a no.
+/// without Touch ID, or if the embedded control fails). Cancel, Escape and closing are a no, and so
+/// is locking the screen.
 ///
 /// Used from the CLI server's threads; everything happens on the main one.
 final class ApprovalWindow {
@@ -65,14 +66,12 @@ private final class ApprovalWindowController: NSObject, NSWindowDelegate {
         window.contentMinSize = NSSize(width: 480, height: 420)
         window.contentView = NSHostingView(rootView: ApprovalWindowView(model: model))
         window.delegate = self
-        // It asks for a decision: above the terminal that asked, on its space, also a full-screen one.
-        window.level = .floating
-        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        window.center()
         self.window = window
         previous = NSWorkspace.shared.frontmostApplication
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        RequestWindows.shared.open(window) { [weak self] in
+            self?.model.refuse(ScreenLockedError())
+            self?.close()
+        }
         model.isVisible = window.occlusionState.contains(.visible)
     }
 
@@ -82,6 +81,7 @@ private final class ApprovalWindowController: NSObject, NSWindowDelegate {
         self.window = nil
         let wasInFront = window.isKeyWindow
         window.delegate = nil
+        RequestWindows.shared.closed(window)
         window.close()
         if wasInFront, let previous, previous != .current, !previous.isTerminated { previous.activate() }
     }
@@ -90,7 +90,7 @@ private final class ApprovalWindowController: NSObject, NSWindowDelegate {
         model.isVisible = window?.occlusionState.contains(.visible) == true
     }
 
-    func windowWillClose(_ notification: Notification) { model.cancel() }
+    func windowWillClose(_ notification: Notification) { model.refuse(LAError(.userCancel)) }
 }
 
 @MainActor
@@ -156,14 +156,9 @@ private final class ApprovalWindowModel: ObservableObject {
         if ok { return answer(.approved(context)) }
         context.invalidate()
         phase = .buttons
-        switch (error as? LAError)?.code {
-        case .authenticationFailed?: note = "Touch ID didn\u{2019}t recognise that finger."
-        case .biometryLockout?: note = "Touch ID is locked after too many tries. Use your password."
-        default:
-            // Any other end means the control doesn't work here; the system's dialog still does.
-            touchIDFailed = true
-            note = nil
-        }
+        let end = TouchIDEnd(error)
+        note = end.note
+        touchIDFailed = !end.canRetry
     }
 
     func tryAgain() {
@@ -199,7 +194,7 @@ private final class ApprovalWindowModel: ObservableObject {
 
     // MARK: The answer
 
-    func cancel() { answer(.denied(LAError(.userCancel))) }
+    func refuse(_ error: Error) { answer(.denied(error)) }
 
     private func answer(_ answer: ApprovalWindow.Answer) {
         guard let decide else { return }
@@ -252,29 +247,32 @@ private struct ApprovalWindowView: View {
             }
             .padding(20)
             line
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: details.command)
-                        .font(.system(size: 12.5, design: .monospaced))
-                        .foregroundStyle(Theme.text)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    heading(details.itemsTitle).padding(.top, 16)
-                    ForEach(Array(details.items.enumerated()), id: \.offset) { _, name in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "key").font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
-                            Text(verbatim: name).font(.system(size: 12.5)).foregroundStyle(Theme.text).textSelection(.enabled)
+            GeometryReader { area in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: details.command)
+                            .font(.system(size: 12.5, design: .monospaced))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        heading(details.itemsTitle).padding(.top, 16)
+                        ForEach(Array(details.items.enumerated()), id: \.offset) { _, name in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: "key").font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                                Text(verbatim: name).font(.system(size: 12.5)).foregroundStyle(Theme.text).textSelection(.enabled)
+                            }
+                            .padding(.top, 6)
                         }
-                        .padding(.top, 6)
+                        // Before the script: the file isn't part of what the approval covers.
+                        EndMarker(viewHeight: area.size.height) { if !model.sawEnd { model.sawEnd = true } }
+                        scriptSection
                     }
-                    // Before the script: the file isn't part of what the approval covers.
-                    Color.clear.frame(height: 1).onAppear { if !model.sawEnd { model.sawEnd = true } }
-                    scriptSection
+                    .padding(20)
                 }
-                .padding(20)
+                .coordinateSpace(name: EndMarker.space)
             }
             line
             footer.padding(16)
@@ -305,9 +303,11 @@ private struct ApprovalWindowView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if let path = details.scripts.first(where: ScriptText.isFile) {
-            Button("Show \((path as NSString).lastPathComponent)") { script = ScriptText(path) }
-                .controlSize(.small)
-                .padding(.top, 18)
+            Button("Show \((path as NSString).lastPathComponent)") {
+                Task { script = await Task.detached { ScriptText(path) }.value }
+            }
+            .controlSize(.small)
+            .padding(.top, 18)
         }
     }
 
@@ -329,7 +329,7 @@ private struct ApprovalWindowView: View {
                 hint("Waiting for the system\u{2019}s dialog\u{2026}")
             }
             Spacer()
-            Button("Cancel") { model.cancel() }.keyboardShortcut(.cancelAction)
+            Button("Cancel") { model.refuse(LAError(.userCancel)) }.keyboardShortcut(.cancelAction)
             if case .buttons = model.phase, model.canTryAgain { Button("Use Touch ID") { model.tryAgain() } }
             Button(model.canTryAgain ? "Use Password\u{2026}" : "Approve\u{2026}") { model.askSystem() }
                 .disabled(!model.sawEnd || isAsking)
@@ -348,7 +348,7 @@ private struct ApprovalWindowView: View {
     }
 }
 
-/// A script's contents, read when "Show" is pressed and not before.
+/// A script's contents, read when "Show" is pressed and not before, off the main thread.
 private struct ScriptText {
     let name: String
     var lines: [String] = []
@@ -358,8 +358,7 @@ private struct ScriptText {
 
     init(_ path: String) {
         name = ApprovalText.flatten((path as NSString).lastPathComponent)
-        guard let handle = FileHandle(forReadingAtPath: path),
-              let data = try? handle.read(upToCount: ApprovalDetails.scriptLimit + 1) else {
+        guard let data = ApprovalDetails.readScript(path) else {
             problem = "Keynod can\u{2019}t read this file."
             return
         }

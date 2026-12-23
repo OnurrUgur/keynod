@@ -8,12 +8,14 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 - One approval for a whole project's keys. `keynod allow` lists a `keynod.toml` that is too long for the Touch ID dialog in Keynod's own window; look through it once, and every `keynod run` through that exact file then asks once for all of them ("15 keys you allowed in ~/acme/keynod.toml"). A secret renamed, replaced or added since needs a new `keynod allow`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 
-- Keynod's own approval window, for a request the Touch ID dialog has no room for: a long `curl`, `psql` or `gh` command, or many keys. It shows the whole command, the caller, the folder and every key, with Touch ID inside the window, and can show the script a command runs. Such requests used to be refused. A switch in Settings uses it for every request. The iPhone's card shows them whole too. ([#26](https://github.com/OnurrUgur/keynod/issues/26))
+- Keynod's own approval window, for a request the Touch ID dialog has no room for: a long `curl`, `psql` or `gh` command, or many keys. It shows the whole command, the caller, the folder and every key, with Touch ID inside the window, and can show the script a command runs. Such requests used to be refused. A switch in Settings uses it for every request except `keynod allow`. The iPhone's card shows them whole too; one its notification can't show whole is approved only from the card, and needs this version of the iPhone app. ([#26](https://github.com/OnurrUgur/keynod/issues/26))
 
 ### Changed
 
 - Approvals say a secret's title once when several of its fields are released: `my-app .env: AUTH_SECRET, POSTGRES_URL`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 - `keynod allow` is withdrawn, like `run`, when its command stops while the approval is up. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+- So are `keynod secret add`, `import` and `secret delete`. ([#26](https://github.com/OnurrUgur/keynod/issues/26))
+- `keynod import` refuses a file with more than 200 variables: split it. ([#26](https://github.com/OnurrUgur/keynod/issues/26))
 
 ## [0.3.0] - 2026-12-21
 

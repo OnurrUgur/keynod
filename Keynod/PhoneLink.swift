@@ -802,13 +802,15 @@ final class PhoneLink {
         // This copy goes to iCloud and a push notification. Built from the uncut texts:
         // sanitized, then secrets replaced, then shortened, so none can straddle a cut
         // (the Touch ID text on the Mac keeps the command as it is).
+        let summary = ApprovalText.phoneSummary(ask.fullSummary, whole: ask.needsWindow, redact: KeyCatcher.redact)
         return try LinkFlow.makeRequest(macName: Self.macName, kind: ask.kind, who: ask.who,
                                         command: ApprovalText.phoneCommand(ask.fullCommand, whole: ask.needsWindow,
                                                                            redact: { CLIServer.redacted($0) }),
                                         cwd: ask.cwd,
-                                        summary: ApprovalText.phoneSummary(ask.fullSummary, whole: ask.needsWindow,
-                                                                           redact: KeyCatcher.redact),
-                                        items: items, signer: try macSigner())
+                                        summary: summary, items: items,
+                                        shortened: summary != ApprovalText.phoneSummary(ask.fullSummary, whole: true,
+                                                                                        redact: KeyCatcher.redact),
+                                        signer: try macSigner())
     }
 
     func write(_ waiting: LinkWaiting, images: [Data] = [], giveUp: () -> Bool) async throws {
@@ -820,8 +822,9 @@ final class PhoneLink {
         record[Link.Field.signature] = waiting.signature
         record[Link.Field.title] = request.pushTitle
         record[Link.Field.subtitle] = request.pushSubtitle
-        // The notification is a preview; the card reads the signed payload, which is whole.
-        record[Link.Field.body] = ApprovalText.elideEnd(request.pushBody, 800)
+        // The card reads the signed payload, which is whole. A request cut here is `isCardOnly`.
+        record[Link.Field.body] = request.isQuestion ? request.pushBody
+            : ApprovalText.elideEnd(request.pushBody, Link.notificationLimit)
         record[Link.Field.expires] = request.expires
         for (n, data) in images.prefix(Link.maxImages).enumerated() {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("keynod-img-\(UUID().uuidString).jpg")

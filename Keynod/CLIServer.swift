@@ -135,8 +135,8 @@ final class CLIServer {
     private func handle(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         switch req.op {
         case "list": return list()
-        case "create": return create(req, caller: caller)
-        case "delete": return delete(req, caller: caller)
+        case "create": return create(req, caller: caller, connection: connection)
+        case "delete": return delete(req, caller: caller, connection: connection)
         case "read": return read(req, caller: caller, connection: connection)
         case "ask": return question(req, caller: caller, connection: connection)
         case "allow": return allowMap(req, caller: caller, connection: connection)
@@ -174,7 +174,7 @@ final class CLIServer {
 
     // MARK: Creating secrets
 
-    private func create(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
+    private func create(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
         // `keynod import` sends its fields here too. The dialog names the file the values came
         // from, taken from the caller's own arguments (read from the kernel), not from the request.
@@ -221,11 +221,14 @@ final class CLIServer {
         guard let ask = Self.ask(kind: "create", caller: caller, asker: asker, verb: "create",
                                  what: ApprovalText.fieldsFit(["\(title) \(what)"]) ? "\(title) \(what)" : nil,
                                  names: items.isEmpty ? [title] : items.map { "\(title)/\($0.label)" },
-                                 summary: "new secret \"\(title)\" \(what)") else { return .failure(Self.tooMuch) }
+                                 summary: "new secret \"\(title)\" \(what)") else {
+            return .failure(ApprovalDetails.refusal(names: items.count, importing: importing))
+        }
         let note = Self.note(importing ? .import : .create, caller: caller, asker: asker, items: ["\(title) \(what)"])
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil, note: note)
+            approval = try approvals.authorize(ask, graceKey: nil, note: note,
+                                               abandoned: { CLIProtocol.peerClosed(connection) })
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
@@ -256,7 +259,7 @@ final class CLIServer {
 
     private static let maxDeletes = 20
 
-    private func delete(_ req: CLIRequest, caller: CallerInfo) -> CLIResponse {
+    private func delete(_ req: CLIRequest, caller: CallerInfo, connection: Int32) -> CLIResponse {
         guard caller.complete else { return .failure(CallerInfo.incompleteMessage) }
         guard vaultTrusted() else { return .failure(Self.untrustedMessage) }
         let names = (req.refs ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -277,11 +280,14 @@ final class CLIServer {
         let asker = Asker(caller: caller, purpose: "secret delete")
         guard let ask = Self.ask(kind: "delete", caller: caller, asker: asker, verb: "permanently delete",
                                  what: ApprovalText.fieldsFit([what]) ? what : nil, names: targets.map(\.title),
-                                 summary: "delete \(what)") else { return .failure(Self.tooMuch) }
+                                 summary: "delete \(what)") else {
+            return .failure(ApprovalDetails.refusal(names: targets.count))
+        }
         let note = Self.note(.delete, caller: caller, asker: asker, items: targets.map(\.title))
         let approval: CLIApproval
         do {
-            approval = try approvals.authorize(ask, graceKey: nil, note: note)
+            approval = try approvals.authorize(ask, graceKey: nil, note: note,
+                                               abandoned: { CLIProtocol.peerClosed(connection) })
         } catch {
             return .failure(Self.describe(error, label: nil))
         }
@@ -471,7 +477,7 @@ final class CLIServer {
             guard let ask = Self.ask(kind: purpose, caller: caller, asker: asker, verb: "read", what: what,
                                      names: fields.map(\.full),
                                      summary: Self.summary(of: concealed.map { (secret: $0.secret, field: $0.field) }),
-                                     fields: release) else { return .failure(Self.tooMuch) }
+                                     fields: release) else { return .failure(ApprovalDetails.refusal(names: fields.count)) }
             // "get" always prompts fresh. run and inject skip the prompt only for the very same
             // command line, environment, program or destination, directory and anchor (see graceAnchor).
             let key = ApprovalText.graceKey(purpose: purpose, cwd: caller.cwd, fields: concealed.map { $0.field.id.uuidString },
@@ -685,10 +691,6 @@ final class CLIServer {
                      folder: asker.cwd, items: items)
     }
 
-    private static let tooMuch = "refused: this is too long to read before approving it (more than "
-        + "\(ApprovalDetails.commandLimit) characters of command, or \(ApprovalDetails.itemLimit) names); "
-        + "put a long command in a script, or split it into several"
-
     /// The approval for a request, shown in the Touch ID text when that has room for all of it, and
     /// otherwise in Keynod's own window (or whole on the iPhone's card). `what` words what the approval
     /// covers for the Touch ID text, nil when it can't say it in full; `names` is all of it, for the
@@ -713,11 +715,10 @@ final class CLIServer {
     private static func ask(kind: String, reason: String, asker: Asker, summary: String,
                             fields: [(id: UUID, secret: String, label: String)] = [], whole: Bool = false) -> ApprovalAsk {
         // `fullCommand` and `fullSummary` stay uncut: the iPhone's copy is redacted before it is shortened.
-        let limit = whole ? Int.max : 80
-        return ApprovalAsk(kind: kind, reason: reason, who: oneLine(asker.who, limit),
+        return ApprovalAsk(kind: kind, reason: reason, who: oneLine(asker.who, whole ? .max : 80),
                            command: asker.command.render(160),
                            cwd: oneLine(asker.cwd, whole ? .max : 200, keepEnd: true), summary: oneLine(summary, 400),
-                           fields: fields.map { (id: $0.id, secret: oneLine($0.secret, limit), label: oneLine($0.label, limit)) },
+                           fields: fields.map { (id: $0.id, secret: ApprovalText.flatten($0.secret), label: ApprovalText.flatten($0.label)) },
                            fullCommand: asker.command, fullSummary: summary)
     }
 
@@ -811,6 +812,11 @@ final class CLIApprovals {
             }
         }
 
+        /// A no in one of Keynod's own windows. A locked screen only takes this Mac out: the iPhone may still answer.
+        func macRefused(_ error: Error) {
+            if error is ScreenLockedError { race.stepAside(.mac, because: error) } else { race.deny(error, by: .mac) }
+        }
+
         func startMac() {
             macStarted = true
             let phoneAsked = phone != nil
@@ -823,17 +829,17 @@ final class CLIApprovals {
                     case .approved(let context):
                         if race.isDecided { context.invalidate() }
                         race.approve(.mac(context), by: .mac)
-                    case .denied(let error): race.deny(error, by: .mac)
+                    case .denied(let error): macRefused(error)
                     }
                 }
                 return
             }
             guard let review = ask.review else { return touchID(phone: phoneAsked) }
             // Everything is listed in Keynod's own window first; Touch ID then confirms it.
-            reviewWindow = MapReviewWindow(review) { allowed in
+            reviewWindow = MapReviewWindow(review) { refusal in
                 // A no may also follow "Allow…", while Touch ID asks: it ends the request and with it that dialog.
                 guard !race.isDecided else { return }
-                if allowed { touchID(phone: phoneAsked) } else { race.deny(LAError(.userCancel), by: .mac) }
+                if let refusal { macRefused(refusal) } else { touchID(phone: phoneAsked) }
             }
         }
 

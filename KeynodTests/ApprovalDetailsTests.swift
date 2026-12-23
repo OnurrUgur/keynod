@@ -1,3 +1,4 @@
+import LocalAuthentication
 import XCTest
 
 /// What Keynod's own approval window shows.
@@ -54,6 +55,28 @@ final class ApprovalDetailsTests: XCTestCase {
         XCTAssertFalse(details(["env"], exec: "/usr/bin/env", items: (0...ApprovalDetails.itemLimit).map { "s/\($0)" }).fits)
     }
 
+    func testTooManyLinesAreNotShown() {
+        func script(_ breaks: Int) -> [String] { ["sh", "-c", String(repeating: "\n", count: breaks) + "make"] }
+        XCTAssertTrue(details(script(ApprovalDetails.lineLimit - 1), exec: "/bin/sh").fits)
+        XCTAssertFalse(details(script(ApprovalDetails.lineLimit), exec: "/bin/sh").fits)
+    }
+
+    func testARefusalSaysWhatToDo() {
+        let file = ApprovalDetails.refusal(names: 201, importing: true)
+        XCTAssertTrue(file.contains("201 names") && file.contains("split the file"), file)
+        XCTAssertTrue(ApprovalDetails.refusal(names: 201).contains("several commands"))
+        XCTAssertTrue(ApprovalDetails.refusal(names: 200, importing: true).contains("too long"), "200 names are shown")
+    }
+
+    func testAnInterruptedTouchIDCanBeTriedAgain() {
+        XCTAssertEqual(TouchIDEnd(LAError(.systemCancel)), .interrupted)
+        XCTAssertEqual(TouchIDEnd(LAError(.appCancel)), .interrupted)
+        XCTAssertEqual(TouchIDEnd(LAError(.authenticationFailed)), .notRecognised)
+        XCTAssertTrue(TouchIDEnd(LAError(.systemCancel)).canRetry)
+        XCTAssertFalse(TouchIDEnd(LAError(.notInteractive)).canRetry)
+        XCTAssertFalse(TouchIDEnd(nil).canRetry)
+    }
+
     // MARK: Show File
 
     private func scripts(_ command: [String], exec: String) -> [String] { details(command, exec: exec).scripts }
@@ -71,6 +94,32 @@ final class ApprovalDetailsTests: XCTestCase {
         XCTAssertEqual(scripts(["python3", "-m", "pytest"], exec: "/usr/bin/python3"), [])
         XCTAssertEqual(scripts(["node", "-e", "1"], exec: "/usr/bin/node"), [])
         XCTAssertEqual(scripts(["npm", "test"], exec: "/opt/homebrew/bin/npm"), [])
+    }
+
+    func testNoScriptWhenAnOptionMayTakeTheNextArgument() {
+        XCTAssertEqual(scripts(["node", "--require", "./x.js", "app.js"], exec: "/usr/bin/node"), [])
+        XCTAssertEqual(scripts(["python3", "-W", "ignore", "app.py"], exec: "/usr/bin/python3"), [])
+        XCTAssertEqual(scripts(["bash", "-o", "pipefail", "ci.sh"], exec: "/bin/bash"), [])
+        XCTAssertEqual(scripts(["bash", "-ec", "make", "ci.sh"], exec: "/bin/bash"), [])
+        XCTAssertEqual(scripts(["node", "--eval=1", "app.js"], exec: "/usr/bin/node"), [])
+        // These stand alone, so the script is the next argument.
+        XCTAssertEqual(scripts(["node", "--require=./x.js", "app.js"], exec: "/usr/bin/node"), ["/Users/dev/acme/app.js"])
+        XCTAssertEqual(scripts(["bash", "-eux", "ci.sh"], exec: "/bin/bash"), ["/Users/dev/acme/ci.sh"])
+        XCTAssertEqual(scripts(["bash", "run", "ci.sh"], exec: "/bin/bash"), ["/Users/dev/acme/run"])
+    }
+
+    func testOnlyARegularFileIsRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keynod-script-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.sh"), pipe = folder.appendingPathComponent("pipe")
+        try Data("make\n".utf8).write(to: file)
+        XCTAssertEqual(ApprovalDetails.readScript(file.path), Data("make\n".utf8))
+        try Data().write(to: file)
+        XCTAssertEqual(ApprovalDetails.readScript(file.path), Data(), "empty isn't unreadable")
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+        XCTAssertNil(ApprovalDetails.readScript(pipe.path), "and doesn't wait for a writer")
+        XCTAssertNil(ApprovalDetails.readScript(folder.path))
     }
 
     func testAScriptShowsWhatWouldNotShow() {

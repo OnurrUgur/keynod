@@ -106,7 +106,7 @@ struct SettingsView: View {
 
             Section("Approvals on This Mac") {
                 Toggle("Always show requests in Keynod\u{2019}s window", isOn: $alwaysShowsApprovalWindow)
-                Text("Keynod\u{2019}s window shows the whole command, every key and the script it runs, with Touch ID in it. Off, it opens only for a request that is too long for the system\u{2019}s Touch ID dialog.")
+                Text("Keynod\u{2019}s window shows the whole command, every key and the script it runs, with Touch ID in it. Off, it opens only for a request that is too long for the system\u{2019}s Touch ID dialog. keynod allow keeps its own list and dialog either way.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

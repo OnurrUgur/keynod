@@ -1,4 +1,5 @@
 import AppKit
+import LocalAuthentication
 import SwiftUI
 
 /// `keynod allow` for a mapping the Touch ID text can't name in full: Keynod's own window lists every
@@ -10,9 +11,9 @@ final class MapReviewWindow {
     private var controller: MapReviewController?
     private var closed = false
 
-    /// Opens the window. `decide` gets the answers on the main thread, until `close()`: true once, when
-    /// "Allow…" is pressed, and false once, which may also come after it.
-    init(_ review: MapReview, decide: @escaping (Bool) -> Void) {
+    /// Opens the window. `decide` gets the answers on the main thread, until `close()`: nil once, when
+    /// "Allow…" is pressed, and why not once, which may also come after it.
+    init(_ review: MapReview, decide: @escaping (Error?) -> Void) {
         DispatchQueue.main.async {
             // The request may have ended before the window could open.
             guard !self.closed else { return }
@@ -39,10 +40,10 @@ final class MapReviewWindow {
 private final class MapReviewController: NSObject, NSWindowDelegate {
     private let review: MapReview
     private let state = MapReviewState()
-    private var decide: ((Bool) -> Void)?
+    private var decide: ((Error?) -> Void)?
     private var window: NSWindow?
 
-    init(_ review: MapReview, decide: @escaping (Bool) -> Void) {
+    init(_ review: MapReview, decide: @escaping (Error?) -> Void) {
         self.review = review
         self.decide = decide
     }
@@ -51,9 +52,9 @@ private final class MapReviewController: NSObject, NSWindowDelegate {
         let view = MapReviewView(review: review, state: state,
                                  allow: { [weak self] in
                                      self?.state.confirming = true
-                                     self?.decide?(true)
+                                     self?.decide?(nil)
                                  },
-                                 cancel: { [weak self] in self?.refuse() })
+                                 cancel: { [weak self] in self?.refuse(LAError(.userCancel)) })
         let height = min(max(CGFloat(review.rows.count) * MapReviewView.rowHeight + 250, 360), 720)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: height),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -63,27 +64,28 @@ private final class MapReviewController: NSObject, NSWindowDelegate {
         window.contentMinSize = NSSize(width: 520, height: 320)
         window.contentView = NSHostingView(rootView: view)
         window.delegate = self
-        // It asks for a decision, so it stays above the terminal that asked.
-        window.level = .floating
-        window.center()
         self.window = window
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        RequestWindows.shared.open(window) { [weak self] in
+            self?.refuse(ScreenLockedError())
+            self?.close()
+        }
     }
 
     func close() {
         decide = nil
-        window?.close()
-        window = nil
+        guard let window else { return }
+        self.window = nil
+        RequestWindows.shared.closed(window)
+        window.close()
     }
 
-    private func refuse() {
+    private func refuse(_ error: Error) {
         let decide = self.decide
         self.decide = nil
-        decide?(false)
+        decide?(error)
     }
 
-    func windowWillClose(_ notification: Notification) { refuse() }
+    func windowWillClose(_ notification: Notification) { refuse(LAError(.userCancel)) }
 }
 
 private final class MapReviewState: ObservableObject {
