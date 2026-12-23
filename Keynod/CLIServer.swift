@@ -341,6 +341,8 @@ final class CLIServer {
         let input = ["text", "code"].contains(req.input ?? "") ? req.input : nil
         let timeout = min(max(req.timeout ?? 30 * 60, 5), Link.questionTTL)
         let images = QuestionImages.jpegs(paths: req.images ?? [])
+        // Only a name from the known list, never the caller's own text. Claude Code is the default on the phone.
+        let agent = req.agent.flatMap(ClaudeHooks.Agent.init(rawValue:)).flatMap { $0 == .claude ? nil : $0.name }
 
         let answer = Answer()
         let task = Task.detached(priority: .userInitiated) {
@@ -350,7 +352,7 @@ final class CLIServer {
             }
             answer.set(await link.question(kind: kind, who: who, command: command, cwd: cwd, summary: summary,
                                            body: body.isEmpty ? nil : body, options: options.isEmpty ? nil : options,
-                                           input: input, images: images, timeout: timeout))
+                                           input: input, images: images, agent: agent, timeout: timeout))
         }
         var skipped = false
         var result: QuestionResult?

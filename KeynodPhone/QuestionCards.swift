@@ -57,7 +57,7 @@ private struct PermissionCard: View {
     let deny: () -> Void
 
     var body: some View {
-        QuestionFrame(request: request, title: "Claude requests permission", isHighlighted: isHighlighted) {
+        QuestionFrame(request: request, title: "\(request.agentName.visibleText) requests permission", isHighlighted: isHighlighted) {
             ProjectLine(request: request)
             VStack(alignment: .leading, spacing: 8) {
                 if !request.command.isEmpty {
@@ -241,6 +241,7 @@ struct QuestionFrame<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            AskingMacLine()
             HStack {
                 KindBadge(kind: request.kind)
                 Spacer()

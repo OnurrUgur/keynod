@@ -7,11 +7,15 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 ### Added
 
 - One approval for a whole project's keys. `keynod allow` lists a `keynod.toml` that is too long for the Touch ID dialog in Keynod's own window; look through it once, and every `keynod run` through that exact file then asks once for all of them ("15 keys you allowed in ~/acme/keynod.toml"). A secret renamed, replaced or added since needs a new `keynod allow`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+- One iPhone can be paired with several Macs. On the iPhone choose **⋯ → Pair Another Mac…**: each Mac has its own keys, its own Remote Mode switch and its own place in iCloud, and every request names the Mac it came from. Macs paired before stay paired after an update of either app. ([#43](https://github.com/OnurrUgur/keynod/issues/43))
+- Codex: the Claude Code plugin runs there unchanged, and now its permission prompts and end-of-turn questions reach the iPhone on a card that says "Codex", also when `keynod hooks install` is in place for Claude Code. ([#41](https://github.com/OnurrUgur/keynod/issues/41))
 
 ### Changed
 
 - Approvals say a secret's title once when several of its fields are released: `my-app .env: AUTH_SECRET, POSTGRES_URL`. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
 - `keynod allow` is withdrawn, like `run`, when its command stops while the approval is up. ([#25](https://github.com/OnurrUgur/keynod/issues/25))
+- The iPhone notification for a request also names the Mac. ([#43](https://github.com/OnurrUgur/keynod/issues/43))
+- The README says up front what Keynod needs (macOS 14, Touch ID or your login password) and puts installing first. A new page, [`docs/compare.md`](docs/compare.md), says when 1Password's CLI, varlock, dotenvx or fnox fits better. ([#39](https://github.com/OnurrUgur/keynod/issues/39))
 
 ## [0.3.0] - 2026-12-21
 

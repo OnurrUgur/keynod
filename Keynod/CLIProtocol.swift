@@ -40,6 +40,8 @@ struct CLIRequest: Codable {
     var timeout: Double?
     /// For "ask": only ask while remote mode is on; otherwise answer "skipped" at once.
     var requireRemote: Bool?
+    /// For "ask": the agent whose hook asks (`ClaudeHooks.Agent`), as the hook says; nil for the rest.
+    var agent: String?
     /// Filled in by the command itself (see `CLICaller`). Only ever sent sealed.
     var caller: CLICaller?
 }
