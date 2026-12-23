@@ -2,8 +2,9 @@ import CloudKit
 import Foundation
 import Security
 
-/// The private CloudKit zone both apps share. Only a handful of short-lived
-/// records live there at a time; nothing needs a query index.
+/// A private CloudKit zone both apps share: `shared` is the one where pairings start, `zone(_:)`
+/// gives a Mac's own. Only a handful of short-lived records live in one at a time; nothing needs a
+/// query index.
 ///
 /// When built locally without CloudKit entitlements (e.g. ad-hoc Mac-only builds),
 /// `isConfigured` is false and every operation fails cleanly instead of trapping.
@@ -28,6 +29,15 @@ final class LinkCloud {
             _container = nil
         }
     }
+
+    private init(_ cloud: LinkCloud, zoneName: String) {
+        containerID = cloud.containerID
+        _container = cloud._container
+        zoneID = CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName)
+    }
+
+    /// The same container, with another zone.
+    func zone(_ name: String) -> LinkCloud { name == zoneID.zoneName ? self : LinkCloud(self, zoneName: name) }
 
     /// On macOS, instantiating `CKContainer` without the matching entitlement aborts the process.
     /// Checking the code-signing entitlements first keeps unsigned/local Mac builds working cleanly.

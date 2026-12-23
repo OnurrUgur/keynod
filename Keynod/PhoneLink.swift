@@ -25,6 +25,14 @@ struct ApprovalAsk {
     /// The command and summary uncut, for the iPhone's copy (redacted, then shortened).
     var fullCommand: CommandText
     var fullSummary: String
+    /// `keynod allow` of a file the dialog can't name in full: shown in Keynod's own window before Touch ID.
+    var review: MapReview? = nil
+    /// Only this Mac can answer, because the iPhone's card couldn't show everything.
+    var macOnly = false
+    /// The whole request, for Keynod's own window.
+    var details: ApprovalDetails? = nil
+    /// The Touch ID text has no room for all of it, so the window shows it (and the iPhone's card gets it whole).
+    var needsWindow = false
 }
 
 /// A request that is waiting on the iPhone. `close()` withdraws it.
@@ -33,8 +41,9 @@ final class PhoneAsk {
     private var task: Task<Void, Never>?
     private var current: UUID?
     private var closed = false
+    private let cloud: LinkCloud
 
-    fileprivate init() {}
+    fileprivate init(_ cloud: LinkCloud) { self.cloud = cloud }
 
     fileprivate func attach(_ task: Task<Void, Never>) {
         lock.lock(); defer { lock.unlock() }
@@ -55,7 +64,7 @@ final class PhoneAsk {
         self.task = nil
         lock.unlock()
         task?.cancel()
-        if let id { Task.detached { await LinkCloud.shared.delete([Link.requestName(id), Link.responseName(id)]) } }
+        if let id { Task.detached { [cloud] in await cloud.delete([Link.requestName(id), Link.responseName(id)]) } }
     }
 }
 
@@ -269,6 +278,15 @@ final class PhoneLink {
         return cachedPhone
     }
 
+    /// The iCloud zone for this pairing: this Mac's own, or the first one for a pairing made before
+    /// Macs had their own. Pairing itself always starts in `LinkCloud.shared`.
+    func cloud(for phone: PairedPhone?) -> LinkCloud {
+        guard phone?.ownZone == true, let key = try? macSigner().signingPublicKey.x963Representation else {
+            return LinkCloud.shared
+        }
+        return LinkCloud.shared.zone(Link.zoneName(forMac: key))
+    }
+
     private func savePhone(_ phone: PairedPhone) throws {
         try lock.withLock {
             try LinkKeychain.save(try LinkCoding.encode(phone), service: Service.link, account: Account.phone)
@@ -325,10 +343,11 @@ final class PhoneLink {
         Task.detached {
             do {
                 let signed = try LinkFlow.makeMode(remote: mode.remote, by: mode.by, now: mode.at, signer: try self.macSigner())
-                let record = LinkCloud.shared.newRecord(Link.RecordType.mode, Link.modeName)
+                let cloud = self.cloud(for: self.phone)
+                let record = cloud.newRecord(Link.RecordType.mode, Link.modeName)
                 record[Link.Field.payload] = signed.payload
                 record[Link.Field.signature] = signed.signature
-                try await LinkCloud.shared.put(record)
+                try await cloud.put(record)
             } catch {
                 NSLog("%@", "Keynod iPhone: could not send remote mode to iCloud: \(error)")
             }
@@ -368,10 +387,11 @@ final class PhoneLink {
             var failed = false
             do {
                 let signed = try LinkFlow.makeAwake(until: until, signer: try macSigner())
-                let record = LinkCloud.shared.newRecord(Link.RecordType.awake, Link.awakeName)
+                let cloud = self.cloud(for: phone)
+                let record = cloud.newRecord(Link.RecordType.awake, Link.awakeName)
                 record[Link.Field.payload] = signed.payload
                 record[Link.Field.signature] = signed.signature
-                try await LinkCloud.shared.put(record)
+                try await cloud.put(record)
             } catch {
                 failed = true
                 NSLog("%@", "Keynod iPhone: could not send stay-awake state to iCloud: \(error)")
@@ -400,16 +420,19 @@ final class PhoneLink {
         while true {
             refreshKeepAwake()
             await flushAwake()
-            if let phone, let mac = try? macSigner(), let records = try? await listZone() {
-                syncMode(from: records, phone: phone, mac: mac)
-                await runCommands(in: records, phone: phone)
+            if let phone, let mac = try? macSigner() {
+                let cloud = self.cloud(for: phone)
+                if let records = try? await listZone(cloud) {
+                    syncMode(from: records, phone: phone, mac: mac)
+                    await runCommands(in: records, phone: phone, cloud: cloud)
+                }
             }
             try? await Task.sleep(for: .seconds(10))
         }
     }
 
-    private func listZone() async throws -> [CKRecord] {
-        guard let db = LinkCloud.shared.database else { return [] }
+    private func listZone(_ cloud: LinkCloud) async throws -> [CKRecord] {
+        guard let db = cloud.database else { return [] }
         let keys = [Link.Field.payload, Link.Field.signature]
         var records: [CKRecord] = []
         var token: CKServerChangeToken?
@@ -418,7 +441,7 @@ final class PhoneLink {
                           deletions: [CKDatabase.RecordZoneChange.Deletion],
                           changeToken: CKServerChangeToken, moreComing: Bool)
             do {
-                changes = try await db.recordZoneChanges(inZoneWith: LinkCloud.shared.zoneID, since: token, desiredKeys: keys)
+                changes = try await db.recordZoneChanges(inZoneWith: cloud.zoneID, since: token, desiredKeys: keys)
             } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
                 return []
             }
@@ -455,7 +478,7 @@ final class PhoneLink {
 
     // MARK: Commands from the iPhone
 
-    private func runCommands(in records: [CKRecord], phone: PairedPhone) async {
+    private func runCommands(in records: [CKRecord], phone: PairedPhone, cloud: LinkCloud) async {
         for record in records where record.recordType == Link.RecordType.command {
             var command: LinkCommand?
             if let payload = record.data(Link.Field.payload), let signature = record.data(Link.Field.signature) {
@@ -465,7 +488,7 @@ final class PhoneLink {
                     NSLog("%@", "Keynod iPhone: dropped command that didn't verify: \(error)")
                 }
             }
-            await LinkCloud.shared.delete([record.recordID.recordName])
+            await cloud.delete([record.recordID.recordName])
             guard let command, lock.withLock({ ranCommands.insert(command.id).inserted }) else { continue }
             perform(command.action)
         }
@@ -507,15 +530,26 @@ final class PhoneLink {
 
     // MARK: Cleanup
 
+    /// With a zone of its own, this Mac takes only pairing leftovers from the first one: the rest
+    /// there belongs to another Mac.
     @discardableResult
     func cleanUp() async -> Int {
-        guard await LinkCloud.shared.isAvailable(), let records = try? await LinkCloud.shared.all() else { return 0 }
+        guard await LinkCloud.shared.isAvailable() else { return 0 }
+        let own = self.cloud(for: phone)
+        let hasOwn = own !== LinkCloud.shared
+        var removed = await cleanUp(LinkCloud.shared, pairingOnly: hasOwn)
+        if hasOwn { removed += await cleanUp(own, pairingOnly: false) }
+        return removed
+    }
+
+    private func cleanUp(_ cloud: LinkCloud, pairingOnly: Bool) async -> Int {
+        guard let records = try? await cloud.all() else { return 0 }
         let items = records.map {
             LinkCleanup.Item(name: $0.recordID.recordName, expires: $0.date(Link.Field.expires), created: $0.creationDate)
         }
-        let stale = LinkCleanup.stale(items)
+        let stale = LinkCleanup.stale(items, pairingOnly: pairingOnly)
         if !stale.isEmpty {
-            await LinkCloud.shared.delete(stale)
+            await cloud.delete(stale)
             NSLog("%@", "Keynod iPhone: removed \(stale.count) leftover iCloud record(s)")
         }
         return stale.count
@@ -525,7 +559,9 @@ final class PhoneLink {
         guard ProcessInfo.processInfo.environment["KEYNOD_LINK_CLEANUP"] != nil else { return }
         let done = DispatchSemaphore(value: 0)
         Task.detached {
-            let records = (try? await LinkCloud.shared.all()) ?? []
+            let own = shared.cloud(for: shared.phone)
+            var records = (try? await LinkCloud.shared.all()) ?? []
+            if own !== LinkCloud.shared { records += (try? await own.all()) ?? [] }
             for record in records.sorted(by: { $0.recordID.recordName < $1.recordID.recordName }) {
                 let created = record.creationDate.map { ISO8601DateFormatter().string(from: $0) } ?? "?"
                 print("\(record.recordID.recordName)  \(record.recordType)  created \(created)")
@@ -700,14 +736,16 @@ final class PhoneLink {
         guard ask.fields.allSatisfy({ LinkKeychain.exists(service: Service.remote, account: $0.id.uuidString) }) else {
             return nil
         }
-        let handle = PhoneAsk()
+        let cloud = self.cloud(for: phone)
+        let handle = PhoneAsk(cloud)
         handle.attach(Task.detached(priority: .userInitiated) { [self] in
-            await run(ask, phone: phone, race: race, handle: handle)
+            await run(ask, phone: phone, cloud: cloud, race: race, handle: handle)
         })
         return handle
     }
 
-    private func run(_ ask: ApprovalAsk, phone: PairedPhone, race: ApprovalRace<CLIApproval>, handle: PhoneAsk) async {
+    private func run(_ ask: ApprovalAsk, phone: PairedPhone, cloud: LinkCloud, race: ApprovalRace<CLIApproval>,
+                     handle: PhoneAsk) async {
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
                                                              reason: "Waiting for an iPhone approval")
         defer { ProcessInfo.processInfo.endActivity(activity) }
@@ -721,9 +759,9 @@ final class PhoneLink {
             let names = [Link.requestName(id), Link.responseName(id)]
             guard handle.track(id) else { return }
             do {
-                try await write(waiting, giveUp: { Task.isCancelled || race.isDecided })
+                try await write(waiting, to: cloud, giveUp: { Task.isCancelled || race.isDecided })
             } catch {
-                await withdraw(names)
+                await withdraw(names, from: cloud)
                 fail(error, race)
                 return
             }
@@ -731,29 +769,29 @@ final class PhoneLink {
             while true {
                 try? await Self.pause(Link.pollInterval)
                 if Task.isCancelled || race.isDecided {
-                    await withdraw(names)
+                    await withdraw(names, from: cloud)
                     return
                 }
                 if sleepCount() != slept {
-                    await withdraw(names)
+                    await withdraw(names, from: cloud)
                     continue asking
                 }
                 guard self.phone == phone else {
-                    await withdraw(names)
+                    await withdraw(names, from: cloud)
                     race.stepAside(.phone, because: LinkError.malformed("the iPhone was unpaired"))
                     return
                 }
                 guard Date() < waiting.request.expires else {
-                    await withdraw(names)
+                    await withdraw(names, from: cloud)
                     race.stepAside(.phone, because: LinkError.expired)
                     return
                 }
                 let record: CKRecord?
-                do { record = try await LinkCloud.shared.fetch(Link.responseName(id)) } catch { continue }
+                do { record = try await cloud.fetch(Link.responseName(id)) } catch { continue }
                 guard let record, let payload = record.data(Link.Field.payload),
                       let signature = record.data(Link.Field.signature) else { continue }
                 if sleepCount() != slept {
-                    await withdraw(names)
+                    await withdraw(names, from: cloud)
                     continue asking
                 }
                 do {
@@ -762,11 +800,11 @@ final class PhoneLink {
                     case .denied: race.deny(LinkError.denied, by: .phone)
                     case .answered: throw LinkError.wrongRequest
                     }
-                    await withdraw(names)
+                    await withdraw(names, from: cloud)
                     return
                 } catch {
                     NSLog("%@", "Keynod iPhone: ignored an answer that didn't verify: \(error)")
-                    await withdraw([Link.responseName(id)])
+                    await withdraw([Link.responseName(id)], from: cloud)
                 }
             }
         }
@@ -794,23 +832,29 @@ final class PhoneLink {
         // This copy goes to iCloud and a push notification. Built from the uncut texts:
         // sanitized, then secrets replaced, then shortened, so none can straddle a cut
         // (the Touch ID text on the Mac keeps the command as it is).
+        let summary = ApprovalText.phoneSummary(ask.fullSummary, whole: ask.needsWindow, redact: KeyCatcher.redact)
         return try LinkFlow.makeRequest(macName: Self.macName, kind: ask.kind, who: ask.who,
-                                        command: ApprovalText.phoneCommand(ask.fullCommand, redact: { CLIServer.redacted($0) }),
+                                        command: ApprovalText.phoneCommand(ask.fullCommand, whole: ask.needsWindow,
+                                                                           redact: { CLIServer.redacted($0) }),
                                         cwd: ask.cwd,
-                                        summary: ApprovalText.phoneSummary(ask.fullSummary, redact: KeyCatcher.redact),
-                                        items: items, signer: try macSigner())
+                                        summary: summary, items: items,
+                                        shortened: summary != ApprovalText.phoneSummary(ask.fullSummary, whole: true,
+                                                                                        redact: KeyCatcher.redact),
+                                        signer: try macSigner())
     }
 
-    func write(_ waiting: LinkWaiting, images: [Data] = [], giveUp: () -> Bool) async throws {
+    func write(_ waiting: LinkWaiting, images: [Data] = [], to cloud: LinkCloud, giveUp: () -> Bool) async throws {
         let request = waiting.request
         var tempFiles: [URL] = []
         defer { tempFiles.forEach { try? FileManager.default.removeItem(at: $0) } }
-        let record = LinkCloud.shared.newRecord(Link.RecordType.request, Link.requestName(request.id))
+        let record = cloud.newRecord(Link.RecordType.request, Link.requestName(request.id))
         record[Link.Field.payload] = waiting.payload
         record[Link.Field.signature] = waiting.signature
         record[Link.Field.title] = request.pushTitle
         record[Link.Field.subtitle] = request.pushSubtitle
-        record[Link.Field.body] = request.pushBody
+        // The card reads the signed payload, which is whole. A request cut here is `isCardOnly`.
+        record[Link.Field.body] = request.isQuestion ? request.pushBody
+            : ApprovalText.elideEnd(request.pushBody, Link.notificationLimit)
         record[Link.Field.expires] = request.expires
         for (n, data) in images.prefix(Link.maxImages).enumerated() {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("keynod-img-\(UUID().uuidString).jpg")
@@ -824,7 +868,7 @@ final class PhoneLink {
         var attempt = 0
         while true {
             do {
-                try await LinkCloud.shared.create(record)
+                try await cloud.create(record)
                 return
             } catch let error as CKError where error.code == .serverRecordChanged && attempt > 0 {
                 return
@@ -835,8 +879,8 @@ final class PhoneLink {
         }
     }
 
-    func withdraw(_ names: [String]) async {
-        await Task.detached { await LinkCloud.shared.delete(names) }.value
+    func withdraw(_ names: [String], from cloud: LinkCloud) async {
+        await Task.detached { await cloud.delete(names) }.value
     }
 
     static func pause(_ seconds: TimeInterval) async throws {

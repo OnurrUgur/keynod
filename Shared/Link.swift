@@ -17,8 +17,20 @@ enum Link {
         return trimmed
     }
 
+    /// The zone both apps can always find: every pairing starts here, and a pairing made before Macs
+    /// had zones of their own stays here.
     static let zoneName = "keynod"
+    /// The zone of one Mac's requests, remote mode, stay-awake state and phone commands, named by
+    /// its signing key, so no two Macs share records.
+    static func zoneName(forMac macKey: Data) -> String {
+        "keynod-" + LinkCrypto.sha256(macKey).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
     static let version = 1
+    /// The version of a request its notification can't show whole: it is approved only from the card in the
+    /// app. iPhone builds that approve any request from its notification refuse this version altogether.
+    static let cardVersion = 2
+    /// The most text (command and summary) a notification that can approve a request may hold.
+    static let notificationLimit = 600
     /// How long the iPhone can answer a secret approval request.
     static let requestTTL: TimeInterval = 10 * 60
     /// Questions (a reply to Claude, a decision, a code) may wait longer.
@@ -130,12 +142,27 @@ struct LinkRequest: Codable, Equatable {
     var input: String? = nil
     /// Questions only: lowercase hex SHA-256 of each attached picture (JPEG), in order.
     var imageHashes: [String]? = nil
+    /// Questions only: the agent whose hook asks, e.g. "Codex". Nil means Claude Code, also from a
+    /// Mac whose Keynod is older. It is what the hook says about itself; `who` is what the Mac
+    /// read from the kernel.
+    var agent: String? = nil
+
+    /// The agent a question's texts name.
+    var agentName: String { agent ?? "Claude" }
 
     /// Questions wait for an answer in words or a choice; approvals open secrets.
     var isQuestion: Bool { Link.questionKinds.contains(kind) }
 
-    var pushTitle: String { who }
-    var pushSubtitle: String { cwd }
+    /// The notification left something out, so its Approve only opens the card (see `Link.cardVersion`).
+    var isCardOnly: Bool { v == Link.cardVersion }
+
+    /// The calling process, with the agent's name in front when it doesn't say so itself.
+    var pushTitle: String {
+        guard let agent, !who.lowercased().hasPrefix(agent.lowercased()) else { return who }
+        return "\(agent) \u{00B7} \(who)"
+    }
+    /// Names the Mac too: with several, "Approve" on the notification must say which one asks.
+    var pushSubtitle: String { "\(macName) \u{00B7} \(cwd)" }
     var pushBody: String { "\(command) \u{00B7} \(summary)" }
 }
 
@@ -185,10 +212,13 @@ struct PairOffer: Codable, Equatable {
     /// Proves that the reply comes from the device that scanned the code.
     var secret: Data
     var expires: Date
+    /// This Mac can use a zone of its own (`Link.zoneName(forMac:)`); absent from older Macs.
+    var ownZone: Bool? = nil
 
     var qrText: String { Link.pairingPrefix + LinkCoding.base64URL((try? LinkCoding.encode(self)) ?? Data()) }
 
-    init(id: UUID = UUID(), macName: String, macKey: Data, secret: Data, expires: Date) {
+    init(id: UUID = UUID(), macName: String, macKey: Data, secret: Data, expires: Date, ownZone: Bool? = true) {
+        self.ownZone = ownZone
         self.id = id
         self.macName = macName
         self.macKey = macKey
@@ -220,6 +250,9 @@ struct PairReply: Codable, Equatable {
     var fieldKey: Data
     /// Signs denials. Secure Enclave, no Face ID (quick reject from a notification).
     var denyKey: Data
+    /// The iPhone took the offer of a zone of the Mac's own; absent from older iPhones, which keep
+    /// to `Link.zoneName`.
+    var ownZone: Bool? = nil
 }
 
 /// The Mac's final word on a pairing, signed with its key from the QR code.
@@ -240,8 +273,11 @@ struct PairedPhone: Codable, Equatable {
     var fieldKey: Data
     var denyKey: Data
     var pairedAt: Date
+    /// Both sides agreed on a zone of this Mac's own.
+    var ownZone: Bool? = nil
 
     init(reply: PairReply, pairedAt: Date = Date()) {
+        ownZone = reply.ownZone
         name = reply.phoneName
         approveKey = reply.approveKey
         fieldKey = reply.fieldKey
@@ -281,11 +317,20 @@ struct LinkAwake: Codable, Equatable {
     }
 }
 
-/// What the iPhone keeps about its paired Mac.
-struct PairedMac: Codable, Equatable {
+/// What the iPhone keeps about one paired Mac.
+struct PairedMac: Codable, Equatable, Identifiable {
+    /// What the iPhone calls it, set at pairing (`PairedMacs.name`).
     var name: String
     var macKey: Data
     var pairedAt: Date
+    /// Both sides agreed on a zone of this Mac's own.
+    var ownZone: Bool? = nil
+    /// Names the iPhone's keys for this Mac; nil for a pairing made when an iPhone had one Mac.
+    var slot: String? = nil
+
+    /// The key is the Mac: a new name doesn't make it another one, nor the same name the same one.
+    var id: Data { macKey }
+    var zoneName: String { ownZone == true ? Link.zoneName(forMac: macKey) : Link.zoneName }
 }
 
 // MARK: - Encoding
@@ -369,7 +414,10 @@ enum LinkCleanup {
     /// Names of records to delete. Never the mode record; never a request that
     /// can still be answered (a waiting request is unexpired by definition) or
     /// an answer to one.
-    static func stale(_ items: [Item], now: Date = Date()) -> [String] {
+    ///
+    /// `pairingOnly`: in the zone where pairings start, a Mac with a zone of its own leaves
+    /// everything else to the Mac that uses it.
+    static func stale(_ items: [Item], pairingOnly: Bool = false, now: Date = Date()) -> [String] {
         func requestIsOver(_ item: Item) -> Bool {
             guard let end = item.expires ?? item.created.map({ $0.addingTimeInterval(Link.requestTTL) }) else { return false }
             return end.addingTimeInterval(grace) < now
@@ -378,6 +426,7 @@ enum LinkCleanup {
                                   uniquingKeysWith: { first, _ in first })
         return items.compactMap { item in
             let name = item.name
+            if pairingOnly, !name.hasPrefix("pair-"), !name.hasPrefix("pairack-") { return nil }
             if name.hasPrefix("req-") {
                 return requestIsOver(item) ? name : nil
             }

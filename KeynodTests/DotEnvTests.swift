@@ -162,6 +162,69 @@ final class DotEnvTests: XCTestCase {
         XCTAssertNoThrow(try DotEnv.plan(try DotEnv.parse(text), limit: 3))
     }
 
+    // MARK: Settings
+
+    private func settings(_ text: String) throws -> [String] {
+        try DotEnv.parse(text).filter(DotEnv.looksLikeSetting).map(\.name)
+    }
+
+    func testSettingsAreToldFromSecrets() throws {
+        XCTAssertEqual(try settings("PORT=3000\nNODE_ENV=development\nDEBUG=true\nLOG_LEVEL=Info\nHOST=0.0.0.0\n"),
+                       ["PORT", "NODE_ENV", "DEBUG", "LOG_LEVEL", "HOST"])
+        XCTAssertEqual(try settings("NEXT_PUBLIC_APP_URL=https://acme.test\nVITE_TITLE='My app'\n"),
+                       ["NEXT_PUBLIC_APP_URL", "VITE_TITLE"], "these are in the browser's copy already")
+    }
+
+    func testWhenInDoubtItIsASecret() throws {
+        XCTAssertEqual(try settings("""
+            DATABASE_URL=postgres://localhost/acme
+            NEXT_PUBLIC_MAPS_KEY=true
+            ADMIN_PASSWORD=12345
+            LOGIN_PIN=1234
+            MYTOKENS=on
+            SESSION_SECRET=test
+            CLIENT_ID=123456
+            WORD=hello
+            DBPASS=12345
+            PASSCODE=1234
+            UNLOCK_CODE=1234
+            DB_PW=test
+            VITE_DATABASE_URL=postgres://app:abc@db.example.com/app
+            """), [])
+    }
+
+    // MARK: Check
+
+    func testCheckSortsVariablesByWhatIsLeftToDo() {
+        let vault: Set<String> = ["acme .env/AUTH_SECRET", "OpenAI/Key", "acme .env/REDIS_URL"]
+        let check = DotEnv.check(["AUTH_SECRET", "OPENAI_API_KEY", "REDIS_URL", "OLD", "NEW"],
+                                 mapping: ["AUTH_SECRET": "acme .env/AUTH_SECRET", "OPENAI_API_KEY": "OpenAI/Key", "OLD": "Gone/Key"],
+                                 inVault: vault.contains, stored: { vault.contains("acme .env/\($0)") ? "acme .env/\($0)" : nil })
+        XCTAssertEqual(check.ready, ["AUTH_SECRET", "OPENAI_API_KEY"])
+        XCTAssertEqual(check.unmapped.map(\.name), ["REDIS_URL"])
+        XCTAssertEqual(check.unmapped.map(\.ref), ["acme .env/REDIS_URL"])
+        XCTAssertEqual(check.broken.map(\.name), ["OLD"])
+        XCTAssertEqual(check.missing, ["NEW"])
+        XCTAssertFalse(check.isComplete)
+
+        let done = DotEnv.check(["AUTH_SECRET"], mapping: ["AUTH_SECRET": "acme .env/AUTH_SECRET"], inVault: vault.contains, stored: { _ in nil })
+        XCTAssertTrue(done.isComplete)
+    }
+
+    func testCheckIsNotCompleteWithAPathOrAValueThatIsNotStored() throws {
+        let file = DotEnv.check(["CERT"], mapping: ["CERT": "acme/CERT"], files: ["CERT"], inVault: { _ in true }, stored: { _ in nil })
+        XCTAssertEqual(file.asFile, ["CERT"])
+        XCTAssertFalse(file.isComplete)
+
+        let plan = try DotEnv.plan(try DotEnv.parse("A=1\nCOLOR=#abc\nTWICE=old\nTWICE=new\nSAME=x\nSAME=x\nGONE=x\nGONE=\nEMPTY=\n"))
+        XCTAssertEqual(plan.leftOut, ["COLOR", "TWICE", "GONE"])
+        let names = plan.variables.map(\.name)
+        let check = DotEnv.check(names, mapping: Dictionary(uniqueKeysWithValues: names.map { ($0, "acme/\($0)") }),
+                                 leftOut: plan.leftOut, inVault: { _ in true }, stored: { _ in nil })
+        XCTAssertEqual(check.ready, names)
+        XCTAssertFalse(check.isComplete)
+    }
+
     // MARK: Title
 
     func testDefaultTitleIsFolderAndFileName() {

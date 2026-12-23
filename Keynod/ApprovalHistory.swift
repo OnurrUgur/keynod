@@ -5,7 +5,7 @@ import LocalAuthentication
 /// It holds names only: never a value, the command's arguments, its environment or its output.
 struct ApprovalRecord: Codable, Equatable, Identifiable {
     enum Kind: String, Codable {
-        case run, inject, get, create, `import`, delete, allow
+        case run, inject, get, create, `import`, delete, allow, request
     }
 
     enum Decision: String, Codable {
@@ -14,7 +14,7 @@ struct ApprovalRecord: Codable, Equatable, Identifiable {
         case denied
         /// The command stopped (a timeout, Ctrl-C) while the dialog was up.
         case withdrawn
-        /// The iPhone request ran out of time.
+        /// The iPhone request, or the window for a requested key, ran out of time.
         case expired
         /// The dialog ended another way (the system cancelled it, Touch ID unavailable, an error).
         case failed
@@ -35,8 +35,8 @@ struct ApprovalRecord: Codable, Equatable, Identifiable {
     var agent: Bool
     /// The caller's working directory, home shortened to "~".
     var folder: String?
-    /// What it named: "Secret/Field" for run, inject and get, the new secret for create and import,
-    /// titles for delete, references for allow.
+    /// What it named: "Secret/Field" for run, inject, get and request, the new secret for create and
+    /// import, titles for delete, references for allow.
     var items: [String]
     /// It ran under a repeat approval: nobody was asked this time.
     var repeated: Bool? = nil
