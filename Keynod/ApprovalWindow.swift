@@ -379,7 +379,7 @@ private struct TouchIDControl: NSViewRepresentable {
         init(_ context: LAContext, ready: @escaping () -> Void) {
             self.ready = ready
             super.init(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
-            let control = LAAuthenticationView(context: context, controlSize: .regular)
+            let control = LAAuthenticationView(context: context, controlSize: .small)
             control.translatesAutoresizingMaskIntoConstraints = false
             addSubview(control)
             NSLayoutConstraint.activate([
