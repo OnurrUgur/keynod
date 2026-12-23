@@ -24,8 +24,9 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         self.onClose = onClose
         if window == nil {
             let model = SetupModel()
+            let room = (NSScreen.main?.visibleFrame.height ?? 800) - 60
             let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 600, height: 700),
+                contentRect: NSRect(x: 0, y: 0, width: 600, height: min(700, room)),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
@@ -34,7 +35,10 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
             w.isReleasedWhenClosed = false
             w.backgroundColor = Theme.nsBackground
             w.contentMinSize = NSSize(width: 520, height: 420)
-            w.contentView = NSHostingView(rootView: SetupView(model: model, close: { [weak w] in w?.close() }))
+            let host = NSHostingView(rootView: SetupView(model: model, close: { [weak w] in w?.close() }))
+            // The window keeps its size and the steps scroll; else it grows to fit them, past the screen.
+            host.sizingOptions = []
+            w.contentView = host
             w.delegate = self
             w.center()
             window = w
