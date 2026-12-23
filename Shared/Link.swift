@@ -130,11 +130,22 @@ struct LinkRequest: Codable, Equatable {
     var input: String? = nil
     /// Questions only: lowercase hex SHA-256 of each attached picture (JPEG), in order.
     var imageHashes: [String]? = nil
+    /// Questions only: the agent whose hook asks, e.g. "Codex". Nil means Claude Code, also from a
+    /// Mac whose Keynod is older. It is what the hook says about itself; `who` is what the Mac
+    /// read from the kernel.
+    var agent: String? = nil
+
+    /// The agent a question's texts name.
+    var agentName: String { agent ?? "Claude" }
 
     /// Questions wait for an answer in words or a choice; approvals open secrets.
     var isQuestion: Bool { Link.questionKinds.contains(kind) }
 
-    var pushTitle: String { who }
+    /// The calling process, with the agent's name in front when it doesn't say so itself.
+    var pushTitle: String {
+        guard let agent, !who.lowercased().hasPrefix(agent.lowercased()) else { return who }
+        return "\(agent) \u{00B7} \(who)"
+    }
     var pushSubtitle: String { cwd }
     var pushBody: String { "\(command) \u{00B7} \(summary)" }
 }

@@ -238,7 +238,7 @@ enum LinkFlow {
     static func makeRequest(id: UUID = UUID(), macName: String, kind: String, who: String, command: String,
                             cwd: String, summary: String, items: [LinkRequest.Item], now: Date = Date(),
                             ttl: TimeInterval? = nil, body: String? = nil, options: [String]? = nil,
-                            input: String? = nil, images: [Data] = [],
+                            input: String? = nil, images: [Data] = [], agent: String? = nil,
                             signer: LinkSigner) throws -> LinkWaiting {
         let replyKey = P256.KeyAgreement.PrivateKey()
         // One key per field: `--env A=X/Key --env B=X/Key` names the same field twice.
@@ -250,7 +250,8 @@ enum LinkFlow {
                                   expires: now.addingTimeInterval(min(ttl ?? Link.requestTTL, limit)),
                                   kind: kind, who: who, command: command, cwd: cwd, summary: summary, items: unique,
                                   reply: replyKey.publicKey.x963Representation, body: body, options: options, input: input,
-                                  imageHashes: cappedImages.isEmpty ? nil : cappedImages.map(LinkCrypto.sha256Hex))
+                                  imageHashes: cappedImages.isEmpty ? nil : cappedImages.map(LinkCrypto.sha256Hex),
+                                  agent: agent)
         let payload = try LinkCoding.encode(request)
         return LinkWaiting(request: request, payload: payload, signature: try signer.sign(payload), replyKey: replyKey)
     }

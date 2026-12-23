@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Codex: the Claude Code plugin runs there unchanged, and now its permission prompts and end-of-turn questions reach the iPhone on a card that says "Codex", also when `keynod hooks install` is in place for Claude Code. GitHub Copilot CLI's permission requests are understood too. ([#41](https://github.com/OnurrUgur/keynod/issues/41))
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

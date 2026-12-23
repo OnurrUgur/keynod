@@ -55,6 +55,27 @@ final class LinkQuestionTests: XCTestCase {
         XCTAssertTrue(keys.isEmpty)
     }
 
+    func testTheAskingAgentIsSignedAndClaudeIsTheDefault() throws {
+        let waiting = try LinkFlow.makeRequest(macName: "Mac", kind: "permission", who: "zsh", command: "Permission: Bash", cwd: "~/app",
+                                               summary: "npm publish", items: [], agent: "Codex", signer: mac)
+        let request = try LinkFlow.checkRequest(payload: waiting.payload, signature: waiting.signature, mac: pairedMac)
+        XCTAssertEqual(request.agentName, "Codex")
+        XCTAssertEqual(request.pushTitle, "Codex \u{00B7} zsh")
+
+        // A Mac with an older Keynod sends no agent, and its signed bytes don't name one.
+        let older = try ask("permission")
+        XCTAssertFalse(String(decoding: older.payload, as: UTF8.self).contains("agent"))
+        let plain = try LinkFlow.checkRequest(payload: older.payload, signature: older.signature, mac: pairedMac)
+        XCTAssertEqual(plain.agentName, "Claude")
+        XCTAssertEqual(plain.pushTitle, "claude")
+    }
+
+    func testTheCallerIsNotNamedTwice() throws {
+        let waiting = try LinkFlow.makeRequest(macName: "Mac", kind: "reply", who: "codex", command: "Finished", cwd: "", summary: "",
+                                               items: [], agent: "Codex", signer: mac)
+        XCTAssertEqual(waiting.request.pushTitle, "codex")
+    }
+
     func testCommandsAreSignedAndExpire() throws {
         let now = Date()
         let cmd = try LinkFlow.makeCommand(action: "lock", now: now, signer: deny)

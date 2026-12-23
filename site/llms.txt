@@ -9,7 +9,7 @@
 - `keynod inject "<secret>/<field>" --to <path>` writes a file with mode 0600 and warns if it is not git-ignored.
 - iPhone: Face ID approvals over the user's own private iCloud; there is no Keynod server. With Remote Mode on, Claude Code permission prompts, questions and plan approvals come to the iPhone.
 - Key Catcher: offers to save a copied API key, token, JWT or PEM private key; recognises 27 key formats; keeps no clipboard history.
-- Works with any agent that runs shell commands: Claude Code, Codex, Cursor, Antigravity, Gemini CLI and scripts. The iPhone hooks and the `keynod get --reveal` guard are Claude Code only.
+- Works with any agent that runs shell commands: Claude Code, Codex, Cursor, Antigravity, Gemini CLI and scripts. Permission prompts on the iPhone work with Claude Code and Codex; the `keynod get --reveal` guard is Claude Code only.
 - Price and licence: free, no paid tier, no account, no telemetry, MIT licence.
 - Platforms: macOS 14+ and iPhone. Built from source with `make install`; needs Xcode 16+ and an Apple Developer Team ID. No App Store, Homebrew or DMG release yet.
 - Limits: an approved command can do anything with the secret; masking is a guardrail, not a boundary. See SECURITY.md.
