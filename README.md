@@ -8,6 +8,8 @@ Keynod is a free, open-source secret vault for macOS. Your API keys stay in the 
 
 [Website](https://xsphyrex.com/keynod/) · [Download](https://github.com/OnurrUgur/keynod/releases/latest) · [What's new](CHANGELOG.md) · [Commands](docs/commands/README.md) · [Compared with others](docs/compare.md) · [Security model](SECURITY.md)
 
+**Help wanted: add support for your favorite API provider.** New contributors are welcome. Choose a small, independently testable Key Catcher task: [GitLab](https://github.com/OnurrUgur/keynod/issues/57), [Supabase](https://github.com/OnurrUgur/keynod/issues/58), [Notion](https://github.com/OnurrUgur/keynod/issues/59), [Vercel](https://github.com/OnurrUgur/keynod/issues/60), or [Cloudflare](https://github.com/OnurrUgur/keynod/issues/61). Each task has a documented scope and test fixture. No live API key or paid Apple Developer account needed. [Browse starter issues](https://github.com/OnurrUgur/keynod/contribute) · [First contribution guide](CONTRIBUTING.md#your-first-contribution).
+
 <!-- A recording of 10 to 15 seconds belongs here instead of the banner: Claude runs a command, Touch ID names it, the output says <concealed>. -->
 <p align="center">
   <a href="https://xsphyrex.com/keynod/">
