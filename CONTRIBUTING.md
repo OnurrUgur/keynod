@@ -2,6 +2,15 @@
 
 Thanks for helping. Keynod guards people's API keys, so changes are reviewed with care and small pull requests land fastest.
 
+## Your first contribution
+
+Start with a [good first issue](https://github.com/OnurrUgur/keynod/contribute). The [Key Catcher provider tracker](https://github.com/OnurrUgur/keynod/issues/37) links small tasks for missing token formats. Choose one provider rather than implementing the whole list.
+
+1. Comment on the issue to claim it or ask a question, then fork Keynod and create a branch.
+2. For a provider, change one rule and a synthetic test fixture. Follow the [provider guide](#add-a-provider-to-key-catcher) below.
+3. Run `make test` on macOS with Xcode and XcodeGen if available. No paid developer account or live credential is needed. If you don't have a Mac, open a focused PR, clearly say you couldn't run local tests, and let macOS CI run.
+4. Link the issue and the official provider format reference in your PR. Keep changes small and avoid unrelated cleanup. Do not paste real credentials or generate real test-account credentials.
+
 ## Build and test
 
 You need macOS 14+, Xcode 16+ and XcodeGen (`brew install xcodegen`).
