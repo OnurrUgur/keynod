@@ -37,6 +37,7 @@ final class KeyCatcherTests: XCTestCase {
             (key("sbp", "_", "0123456789abcdef0123456789abcdef01234567"), "Supabase Token"),
             (key("re", "_", "1234567890abcdefghijklmnop"), "Resend API Key"),
             (key("lin", "_api_", "1234567890abcdefghijklmnop"), "Linear API Key"),
+            (key("ntn", "_", "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"), "Notion API Token"),
             (key("dop", "_v1_", String(repeating: "0123456789abcdef", count: 4)), "DigitalOcean Token"),
             (key("npm", "_", "1234567890abcdefghijklmnopqrstuvwxyz"), "npm Access Token"),
             (key("vcp", "_", "1234567890abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQ_R"), "Vercel Personal Access Token"),
@@ -89,6 +90,15 @@ final class KeyCatcherTests: XCTestCase {
         XCTAssertNil(KeyCatcher.detect("sk-this-is-just-a-very-long-dashed-slug"))
         XCTAssertNil(KeyCatcher.detect("hello world 12345"))
         XCTAssertNil(KeyCatcher.detect("https://fal.ai/models/flux"))
+    }
+
+    func testIgnoresTextThatIsNotAWholeNotionToken() {
+        let body = "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"
+        XCTAssertNil(KeyCatcher.detect(key("ntn", "_", "1234567890abcdefghi")), "too short")
+        XCTAssertNil(KeyCatcher.detect(key("ntn", "-", body)), "wrong separator")
+        XCTAssertNil(KeyCatcher.detect(key("my_ntn", "_", body)), "inside a longer word")
+        XCTAssertNil(KeyCatcher.detect(key("secret", "_", body)), "the legacy format has no rule")
+        XCTAssertNil(KeyCatcher.detect("ntn_database_page_identifier_property_name"), "an ordinary name")
     }
 
     // MARK: The rules file
