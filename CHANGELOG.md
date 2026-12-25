@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Key Catcher and `keynod scan` recognise Notion API tokens (`ntn_`). ([#59](https://github.com/OnurrUgur/keynod/issues/59))
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
