@@ -7,6 +7,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 ### Added
 
 - Key Catcher and `keynod scan` recognise Notion API tokens (`ntn_`). ([#59](https://github.com/OnurrUgur/keynod/issues/59))
+- Key Catcher and `keynod scan` recognise Vercel personal access tokens (`vcp_`). ([#60](https://github.com/OnurrUgur/keynod/issues/60))
 
 ## [0.4.0] - 2026-12-23
 

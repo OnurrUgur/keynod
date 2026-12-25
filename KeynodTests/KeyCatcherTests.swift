@@ -40,6 +40,7 @@ final class KeyCatcherTests: XCTestCase {
             (key("ntn", "_", "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"), "Notion API Token"),
             (key("dop", "_v1_", String(repeating: "0123456789abcdef", count: 4)), "DigitalOcean Token"),
             (key("npm", "_", "1234567890abcdefghijklmnopqrstuvwxyz"), "npm Access Token"),
+            (key("vcp", "_", "1234567890abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQ_R"), "Vercel Personal Access Token"),
             (key("pypi", "-", "1234567890abcdefghijklmnopqrstuvwxyz"), "PyPI API Token"),
             (key("figd", "_", "1234567890abcdefghijklmnop"), "Figma Access Token"),
             (key("sntrys", "_", "1234567890abcdefghijklmnop"), "Sentry Auth Token"),
@@ -66,6 +67,17 @@ final class KeyCatcherTests: XCTestCase {
             XCTAssertEqual(finding?.kind, expectedKind, expectedKind)
             XCTAssertEqual(finding?.value, token, expectedKind)
         }
+    }
+
+    func testIgnoresTextThatIsNotAWholeVercelPersonalAccessToken() {
+        let body = "1234567890abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQ_R"
+        for family in ["vci", "vca", "vcr", "vck"] {
+            XCTAssertNil(KeyCatcher.detect(key(family, "_", body)), "\(family) is another token family")
+        }
+        XCTAssertNil(KeyCatcher.detect(key("vcp", "_", String(body.dropLast()))), "too short")
+        XCTAssertNil(KeyCatcher.detect(key("vcp", "_", body, "x")), "too long")
+        XCTAssertNil(KeyCatcher.detect(key("vcp", "-", body)), "wrong separator")
+        XCTAssertNil(KeyCatcher.detect(key("my_vcp", "_", body)), "inside a longer word")
     }
 
     func testDetectsPEMPrivateKey() {
