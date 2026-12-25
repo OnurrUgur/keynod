@@ -18,6 +18,7 @@
     {"kind": "Supabase Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])sbp_[0-9a-f]{32,}"},
     {"kind": "Resend API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])re_[A-Za-z0-9_]{20,}"},
     {"kind": "Linear API Key", "label": "Key", "pattern": "(?<![A-Za-z0-9_])lin_api_[A-Za-z0-9]{20,}"},
+    {"kind": "Notion API Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])ntn_[A-Za-z0-9]{20,}"},
     {"kind": "DigitalOcean Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])dop_v1_[0-9a-f]{64}"},
     {"kind": "npm Access Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{30,}"},
     {"kind": "PyPI API Token", "label": "Token", "pattern": "(?<![A-Za-z0-9_-])pypi-[A-Za-z0-9_-]{30,}"},
