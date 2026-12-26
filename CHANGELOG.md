@@ -8,6 +8,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 - Key Catcher and `keynod scan` recognise Cloudflare user API tokens (`cfut_`). ([#61](https://github.com/OnurrUgur/keynod/issues/61))
 - Key Catcher and `keynod scan` recognise Notion API tokens (`ntn_`). ([#59](https://github.com/OnurrUgur/keynod/issues/59))
+- Key Catcher and `keynod scan` recognise Supabase secret API keys (`sb_secret_`); publishable keys are left alone. ([#58](https://github.com/OnurrUgur/keynod/issues/58))
 - Key Catcher and `keynod scan` recognise Vercel personal access tokens (`vcp_`). ([#60](https://github.com/OnurrUgur/keynod/issues/60))
 - Key Catcher and `keynod scan` recognise GitLab personal, project and group access tokens (`glpat-`). ([#57](https://github.com/OnurrUgur/keynod/issues/57))
 

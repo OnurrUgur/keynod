@@ -1,0 +1,3 @@
+# PR #67: historical synthetic Supabase test fixture, independently reproduced as a generic-api-key false positive.
+# Exact commit/file/rule/line only; the current fixture is split into shorter literals.
+29eaa29fdf7003c8c4dfddcce6d5f9f30d0386fd:KeynodTests/KeyCatcherTests.swift:generic-api-key:38
