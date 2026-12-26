@@ -30,6 +30,9 @@ final class KeyCatcherTests: XCTestCase {
         [
             (key("ghp", "_", "1234567890abcdefghijklmnopqrstuvwxyz"), "GitHub Token"),
             (key("github", "_pat_", "1234567890abcdefghijklmnop"), "GitHub Token"),
+            (key("glpat", "-", "1234567890abcd_EFG-H"), "GitLab Access Token"),
+            (key("glpat", "-", "1234567890abcdefghij_KLMNOP-Q", ".", "01", "2345abc"), "GitLab Access Token"),
+            (key("glpat", "-", "1234567890abcdefghij_KLMNOP-Q", ".", "01", ".", "01", "2345abc"), "GitLab Access Token"),
             (key("AKIA", "IOSFODNN7EXAMPLE"), "AWS Access Key"),
             (key("sk", "_live_", "1234567890abcdef1234"), "Stripe Live Key"),
             (key("xoxb", "-", "1234567890-abcdefghij"), "Slack Token"),
@@ -40,6 +43,7 @@ final class KeyCatcherTests: XCTestCase {
             (key("lin", "_api_", "1234567890abcdefghijklmnop"), "Linear API Key"),
             (key("ntn", "_", "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"), "Notion API Token"),
             (key("dop", "_v1_", String(repeating: "0123456789abcdef", count: 4)), "DigitalOcean Token"),
+            (key("cfut", "_", "1234567890abcdefghijklmnopqrstuvwxyzABCD", "0123abcd"), "Cloudflare User API Token"),
             (key("npm", "_", "1234567890abcdefghijklmnopqrstuvwxyz"), "npm Access Token"),
             (key("vcp", "_", "1234567890abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQ_R"), "Vercel Personal Access Token"),
             (key("pypi", "-", "1234567890abcdefghijklmnopqrstuvwxyz"), "PyPI API Token"),
@@ -81,10 +85,42 @@ final class KeyCatcherTests: XCTestCase {
         XCTAssertNil(KeyCatcher.detect(key("my_vcp", "_", body)), "inside a longer word")
     }
 
+    func testIgnoresTextThatIsNotAWholeGitLabAccessToken() {
+        let body = "1234567890abcd_EFG-H"
+        for family in ["gldt", "glrt", "glptt", "glft"] {
+            XCTAssertNil(KeyCatcher.detect(key(family, "-", body)), "\(family) is another token family")
+        }
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", String(body.dropLast()))), "too short")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", body, "x")), "too long")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "_", body)), "wrong separator")
+        XCTAssertNil(KeyCatcher.detect(key("acme-", "glpat", "-", body)), "a custom instance prefix")
+        XCTAssertNil(KeyCatcher.detect(key("myglpat", "-", body)), "inside a longer word")
+        let routable = "1234567890abcdefghij_KLMNOP-Q"
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", routable)), "a routable token without its ending")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", routable, ".", "012345ab")), "ending too short")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", routable, ".", "012345abcd")), "ending too long")
+        XCTAssertNil(KeyCatcher.detect("glpat-prefixed tokens are documented"), "ordinary text")
+    }
+
     func testDetectsPEMPrivateKey() {
         let finding = KeyCatcher.detect("prefix\n\(pem)\nsuffix")
         XCTAssertEqual(finding?.kind, "Private Key")
         XCTAssertEqual(finding?.value, pem)
+    }
+
+    func testIgnoresTextThatIsNotAWholeCloudflareUserAPIToken() {
+        let body = "1234567890abcdefghijklmnopqrstuvwxyzABCD"
+        let checksum = "0123abcd"
+        for family in ["cfat", "cfk", "cfoat"] {
+            XCTAssertNil(KeyCatcher.detect(key(family, "_", body, checksum)), "\(family) is another token family")
+        }
+        XCTAssertNil(KeyCatcher.detect(key(body, checksum)), "no prefix")
+        XCTAssertNil(KeyCatcher.detect(key("cfut", "_", body)), "no checksum")
+        XCTAssertNil(KeyCatcher.detect(key("cfut", "_", body, "0123abc")), "too short")
+        XCTAssertNil(KeyCatcher.detect(key("cfut", "_", body, checksum, "0")), "too long")
+        XCTAssertNil(KeyCatcher.detect(key("cfut", "_", body, "0123wxyz")), "a checksum that isn't hex")
+        XCTAssertNil(KeyCatcher.detect(key("cfut", "-", body, checksum)), "wrong separator")
+        XCTAssertNil(KeyCatcher.detect(key("my_cfut", "_", body, checksum)), "inside a longer word")
     }
 
     func testIgnoresPlainSlugsAndOrdinaryText() {
