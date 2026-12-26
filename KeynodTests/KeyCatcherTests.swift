@@ -35,6 +35,7 @@ final class KeyCatcherTests: XCTestCase {
             (key("xoxb", "-", "1234567890-abcdefghij"), "Slack Token"),
             (key("AIza", "SyA1234567890abcdefghij1234567890ab"), "Google API Key"),
             (key("sbp", "_", "0123456789abcdef0123456789abcdef01234567"), "Supabase Token"),
+            (key("sb", "_secret_", "1234567890abcd-EFGH_ij", "_", "0123ab-D"), "Supabase Secret API Key"),
             (key("re", "_", "1234567890abcdefghijklmnop"), "Resend API Key"),
             (key("lin", "_api_", "1234567890abcdefghijklmnop"), "Linear API Key"),
             (key("ntn", "_", "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"), "Notion API Token"),
@@ -90,6 +91,20 @@ final class KeyCatcherTests: XCTestCase {
         XCTAssertNil(KeyCatcher.detect("sk-this-is-just-a-very-long-dashed-slug"))
         XCTAssertNil(KeyCatcher.detect("hello world 12345"))
         XCTAssertNil(KeyCatcher.detect("https://fal.ai/models/flux"))
+    }
+
+    func testIgnoresTextThatIsNotAWholeSupabaseSecretAPIKey() {
+        let body = "1234567890abcd-EFGH_ij"
+        let checksum = "0123ab-D"
+        let publishable = key("sb", "_publishable_", body, "_", checksum)
+        XCTAssertNil(KeyCatcher.detect(publishable), "publishable keys are public")
+        XCTAssertEqual(KeyCatcher.redact("KEY=\(publishable)"), "KEY=\(publishable)")
+        XCTAssertNil(KeyCatcher.detect(key("sb", "_secret_", body)), "no checksum")
+        XCTAssertNil(KeyCatcher.detect(key("sb", "_secret_", body, "_", "0123ab-")), "too short")
+        XCTAssertNil(KeyCatcher.detect(key("sb", "_secret_", body, "_", checksum, "x")), "too long")
+        XCTAssertNil(KeyCatcher.detect(key("sb", "_secret_", body, "-", checksum)), "wrong separator")
+        XCTAssertNil(KeyCatcher.detect(key("my_sb", "_secret_", body, "_", checksum)), "inside a longer word")
+        XCTAssertNil(KeyCatcher.detect("sb_secret_key_from_the_dashboard"), "an ordinary name")
     }
 
     func testIgnoresTextThatIsNotAWholeNotionToken() {
