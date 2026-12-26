@@ -30,6 +30,9 @@ final class KeyCatcherTests: XCTestCase {
         [
             (key("ghp", "_", "1234567890abcdefghijklmnopqrstuvwxyz"), "GitHub Token"),
             (key("github", "_pat_", "1234567890abcdefghijklmnop"), "GitHub Token"),
+            (key("glpat", "-", "1234567890abcd_EFG-H"), "GitLab Access Token"),
+            (key("glpat", "-", "1234567890abcdefghij_KLMNOP-Q", ".", "01", "2345abc"), "GitLab Access Token"),
+            (key("glpat", "-", "1234567890abcdefghij_KLMNOP-Q", ".", "01", ".", "01", "2345abc"), "GitLab Access Token"),
             (key("AKIA", "IOSFODNN7EXAMPLE"), "AWS Access Key"),
             (key("sk", "_live_", "1234567890abcdef1234"), "Stripe Live Key"),
             (key("xoxb", "-", "1234567890-abcdefghij"), "Slack Token"),
@@ -78,6 +81,23 @@ final class KeyCatcherTests: XCTestCase {
         XCTAssertNil(KeyCatcher.detect(key("vcp", "_", body, "x")), "too long")
         XCTAssertNil(KeyCatcher.detect(key("vcp", "-", body)), "wrong separator")
         XCTAssertNil(KeyCatcher.detect(key("my_vcp", "_", body)), "inside a longer word")
+    }
+
+    func testIgnoresTextThatIsNotAWholeGitLabAccessToken() {
+        let body = "1234567890abcd_EFG-H"
+        for family in ["gldt", "glrt", "glptt", "glft"] {
+            XCTAssertNil(KeyCatcher.detect(key(family, "-", body)), "\(family) is another token family")
+        }
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", String(body.dropLast()))), "too short")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", body, "x")), "too long")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "_", body)), "wrong separator")
+        XCTAssertNil(KeyCatcher.detect(key("acme-", "glpat", "-", body)), "a custom instance prefix")
+        XCTAssertNil(KeyCatcher.detect(key("myglpat", "-", body)), "inside a longer word")
+        let routable = "1234567890abcdefghij_KLMNOP-Q"
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", routable)), "a routable token without its ending")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", routable, ".", "012345ab")), "ending too short")
+        XCTAssertNil(KeyCatcher.detect(key("glpat", "-", routable, ".", "012345abcd")), "ending too long")
+        XCTAssertNil(KeyCatcher.detect("glpat-prefixed tokens are documented"), "ordinary text")
     }
 
     func testDetectsPEMPrivateKey() {
