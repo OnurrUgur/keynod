@@ -35,7 +35,7 @@ final class KeyCatcherTests: XCTestCase {
             (key("xoxb", "-", "1234567890-abcdefghij"), "Slack Token"),
             (key("AIza", "SyA1234567890abcdefghij1234567890ab"), "Google API Key"),
             (key("sbp", "_", "0123456789abcdef0123456789abcdef01234567"), "Supabase Token"),
-            (key("sb", "_secret_", "1234567890abcd-EFGH_ij", "_", "0123ab-D"), "Supabase Secret API Key"),
+            (key("sb", "_secret_", "1234567890", "abcd-EFGH_ij", "_", "0123ab-D"), "Supabase Secret API Key"),
             (key("re", "_", "1234567890abcdefghijklmnop"), "Resend API Key"),
             (key("lin", "_api_", "1234567890abcdefghijklmnop"), "Linear API Key"),
             (key("ntn", "_", "1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"), "Notion API Token"),
