@@ -109,7 +109,9 @@ final class UpdateLifecycleTests: XCTestCase {
 
     // Verqod's own tests cover the marker, the locks and recovery.
     func testABuildWithoutAnUpdaterIgnoresUpdates() throws {
+        XCTAssertFalse(UpdateGuard.isConfigured)
         XCTAssertTrue(UpdateGuard.isClear)
+        XCTAssertNil(UpdateGuard.obstacle)
         XCTAssertFalse(UpdateGuard.helperIsActive)
         var started = 0
         try UpdateGuard.withLaunchPermit { started += 1 }

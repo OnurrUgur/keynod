@@ -327,8 +327,8 @@ struct KeynodRecoveryView: View {
                 if updates.recoveryCompleted {
                     Button("Quit"){NSApp.terminate(nil)}.keyboardShortcut(.defaultAction)
                 }else{
-                    Button("Verify and Finish…"){Task { @MainActor in await updates.finishRecovery() }}
-                    Button("Open Vault…"){Task { @MainActor in await updates.openVault(openVault) }}.keyboardShortcut(.defaultAction)
+                    Button("Verify and Finish…"){Task { @MainActor in await updates.finishRecovery() }}.disabled(!updates.mayRecover)
+                    Button("Open Vault…"){Task { @MainActor in await updates.openVault(openVault) }}.keyboardShortcut(.defaultAction).disabled(!updates.mayRecover)
                 }
             }.disabled(updates.recoveryBusy)
         }.padding(24).frame(width:520,height:260)

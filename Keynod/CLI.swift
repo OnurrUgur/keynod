@@ -1324,7 +1324,7 @@ enum CLI {
         // A running Keynod decides for itself whether it may answer while an
         // update is unfinished. The CLI only refuses to launch it then.
         if let fd = attempt() { return fd }
-        guard UpdateGuard.isClear else { throw CLIError(UpdateGuard.Failure().description) }
+        if let obstacle = UpdateGuard.obstacle { throw CLIError(obstacle.description) }
         guard Store.dataDirOverride == nil else { throw notRunning("Keynod isn't running") }
         // argv[0] is just "keynod" when run through PATH: use the real executable.
         guard let executable = executablePath() else { throw CLIError("could not find the Keynod app") }

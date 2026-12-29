@@ -6,7 +6,8 @@ import Verqod
 /// under way or was not finished. Verqod owns the marker file and its rules.
 enum UpdateGuard {
     struct Failure: Error, CustomStringConvertible {
-        let description = "Keynod is updating or has an unfinished update. Open Keynod yourself to see what to do; it was not started automatically."
+        var description = "Keynod is updating or has an unfinished update. Open Keynod yourself to see what to do; it was not started automatically."
+        static let unreadable = Failure(description: "Keynod can't read its update folder, ~/Library/Application Support/Verqod. Open Keynod yourself to see what to do; it was not started automatically.")
     }
     enum StartupMode: Equatable {
         case normal, candidate, recovery
@@ -29,7 +30,18 @@ enum UpdateGuard {
     }()
     private static var marker: VerqodUpdateMarker? { sealedProduct.flatMap { try? VerqodUpdateMarker.standard(product: $0) } }
 
+    /// False in every build that has no updater. Then nothing below ever stops it.
+    static var isConfigured: Bool { sealedProduct != nil }
     static var isClear: Bool { sealedProduct == nil || marker?.status() == .clear }
+    /// Why the command may not start the app now, or nil.
+    static var obstacle: Failure? {
+        guard sealedProduct != nil else { return nil }
+        switch marker?.status() {
+        case .clear: return nil
+        case .pending: return Failure()
+        case .unavailable, nil: return .unreadable
+        }
+    }
 
     /// Requests need no pending update, or this process's explicit approval.
     static func admitsRequests(isClear: Bool, vaultAccessGranted: Bool) -> Bool { isClear || vaultAccessGranted }
@@ -38,7 +50,7 @@ enum UpdateGuard {
     /// check and the start.
     static func withLaunchPermit(_ launch: () throws -> Void) throws {
         guard let product = sealedProduct else { return try launch() }
-        guard let marker else { throw Failure() }
+        guard let marker else { throw Failure.unreadable }
         var launchError: (any Error)?
         do {
             try marker.createStandardDirectory(product: product)

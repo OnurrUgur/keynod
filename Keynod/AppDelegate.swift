@@ -26,7 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Decide how to start BEFORE touching any vault, binding a socket,
         // creating a key, or starting background services.
         let updates=KeynodUpdateController.shared
-        let startedByHelper=CommandLine.arguments.contains("--verqod-ready-socket")
+        let startedByHelper=UpdateGuard.isConfigured && CommandLine.arguments.contains("--verqod-ready-socket")
+        // Before anything is claimed: the app is being replaced right now.
+        if !startedByHelper && UpdateGuard.helperIsActive {exit(0)}
         let isOnlyCopy=Self.claimSingleInstance()
         guard isOnlyCopy || startedByHelper else {
             NSLog("%@", "Keynod: another copy is already running; quitting")
@@ -44,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             refuseUnsafeStartup()
             return
         }
+        guard isOnlyCopy || mode == .candidate else {exit(0)}
         waitingForCandidate=mode == .candidate
         Store.configureStartupMode(mode)
         if mode.requiresSealedAdmission {Store.shared.updateInProgress=true}
@@ -69,7 +72,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Task { @MainActor in
                 let ready=await updates.confirmLaunch(healthy:healthy)
                 waitingForCandidate=false
-                if ready {startNormalUserInterface(candidateStartup:true)} else {openRecoveryWindow()}
+                if ready {startNormalUserInterface(candidateStartup:true)} else {
+                    // Recovery can only open the vault when the command's key was checked too.
+                    CLIServer.shared.start(startupMode:.recovery)
+                    openRecoveryWindow()
+                }
             }
             return
         }

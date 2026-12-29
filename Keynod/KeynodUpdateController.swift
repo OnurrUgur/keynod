@@ -34,7 +34,8 @@ final class KeynodUpdateController: ObservableObject {
     /// Decides how to start, before any vault, key or socket is touched. Throws
     /// when this copy is damaged or only half replaced.
     func launch() throws -> VerqodUpdater.Launch {
-        guard !DevMode.isOn, let updater = try VerqodUpdater.sealed(gate: CLIServer.shared.updateAdmission) else { return .normal }
+        // Without a sealed configuration Verqod is never asked, so it can never stop this build.
+        guard !DevMode.isOn, UpdateGuard.isConfigured, let updater = try VerqodUpdater.sealed(gate: CLIServer.shared.updateAdmission) else { return .normal }
         self.updater = updater
         window = VerqodUpdateWindow(updater: updater, appName: "Keynod", texts: UpdateTexts()) { [weak self] in await self?.saveForUpdate() ?? false }
         return updater.launch()
@@ -72,7 +73,10 @@ final class KeynodUpdateController: ObservableObject {
     func confirmLaunch(healthy: Bool) async -> Bool {
         guard let updater else { return false }
         let ready = await updater.confirmLaunch(healthy: healthy && isHealthy)
-        if ready { Store.shared.updateInProgress = false }
+        if ready {
+            Store.shared.updateInProgress = false
+            Store.shared.confirmStartup()
+        }
         return ready
     }
 
@@ -137,7 +141,7 @@ final class KeynodUpdateController: ObservableObject {
     func cancel() { updater?.cancel() }
 
     func allowsTermination() -> Bool {
-        !recoveryBusy && UpdateGuard.mayQuit(phase: phase, helperActive: phase == .recovery && UpdateGuard.helperIsActive)
+        !recoveryBusy && UpdateGuard.mayQuit(phase: phase, helperActive: phase == .recovery && !openedWithoutUpdating && UpdateGuard.helperIsActive)
     }
     func explainBlockedQuit() {
         statusMessage = recoveryBusy ? "Keynod is still verifying the update. Wait for the result or cancel the macOS prompt."
@@ -152,6 +156,9 @@ final class KeynodUpdateController: ObservableObject {
 
     var recoveryMessage: String {
         if recoveryCompleted { return "Done. Quit Keynod and open it again." }
+        if !isHealthy {
+            return "The last update was not finished, and this version can’t open your vault. Your secrets were not changed. Quit Keynod, download it again, put it in your Applications folder and open it."
+        }
         if let problem = recoveryProblem { return problem }
         if let copy = updater?.otherCopy { return "An update of another copy of Keynod was not finished. Your secrets were not changed. Open that copy once, or delete it: \(copy)" }
         return "The last update was not finished. Your secrets were not changed. You can open your vault now and finish the update later."
@@ -178,6 +185,7 @@ final class KeynodUpdateController: ObservableObject {
         openedWithoutUpdating = true
         CLIServer.shared.grantRecoveryAccess()
         Store.shared.updateInProgress = false
+        Store.shared.confirmStartup()
         statusMessage = Self.vaultOpenUpdateUnfinished
         open()
     }

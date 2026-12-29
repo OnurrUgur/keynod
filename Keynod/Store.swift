@@ -11,7 +11,10 @@ final class Store: ObservableObject {
     /// processes must never generate a replacement protected key.
     private static var startupMode:UpdateGuard.StartupMode = .normal
     static func configureStartupMode(_ mode:UpdateGuard.StartupMode) {startupMode=mode}
-    private let requiresExistingProtectedKeys:Bool
+    private var requiresExistingProtectedKeys:Bool
+    /// After this version proved itself, or macOS approved opening the vault:
+    /// from here on it saves like any other start.
+    func confirmStartup() {requiresExistingProtectedKeys=false}
 
     @Published private(set) var items: [Secret] = []
     /// False when `vault.json` has no valid seal (see `VaultSeal`): the command
@@ -73,7 +76,7 @@ final class Store: ObservableObject {
     }
 
     private init() {
-        requiresExistingProtectedKeys=Self.startupMode.requiresExistingKeys || CommandLine.arguments.contains("--verqod-ready-socket")
+        requiresExistingProtectedKeys=Self.startupMode.requiresExistingKeys
         if !requiresExistingProtectedKeys {Self.makeDataDir()}
         fileURL = Self.dataDir.appendingPathComponent("vault.json")
         do {

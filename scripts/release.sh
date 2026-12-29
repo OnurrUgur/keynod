@@ -132,6 +132,8 @@ if [ -f "$src/verqod.json" ]; then
   [ -n "${DEVELOPER_ID_HELPER_PROFILE:-}" ] || die "missing DEVELOPER_ID_HELPER_PROFILE (see docs/RELEASING.md)"
   [ "$(jq -r .teamID "$src/verqod.json")" = "$KEYNOD_TEAM_ID" ] || die "verqod.json is for another team"
   [ "$(jq -r .helperIdentifier "$src/verqod.json")" = "$KEYNOD_BUNDLE_PREFIX.verqod.helper" ] || die "verqod.json names another update helper"
+  asset_prefix="$(jq -r .assetPrefix "$src/verqod.json")"
+  [[ "$asset_prefix" =~ ^[A-Za-z0-9-]+$ ]] || die "assetPrefix in verqod.json may hold only letters, digits and dashes"
   step "Building the update tools before loading the signing identity"
   verqod_build=(swift build -c release --arch arm64 --arch x86_64 --package-path "$work/Verqod" --scratch-path "$build/verqod")
   without_signing_inputs "${verqod_build[@]}" > /dev/null
@@ -193,20 +195,27 @@ without_signing_inputs xcodebuild -exportArchive -archivePath "$build/Keynod.xca
 app="$build/export/Keynod.app"
 
 step "Checking the signature and entitlements"
-codesign --verify --strict --deep "$app"
-details="$(codesign -dv --verbose=4 "$app" 2>&1)"
-grep -q "^Authority=Developer ID Application: .*($KEYNOD_TEAM_ID)$" <<< "$details" || die "not signed with Developer ID for $KEYNOD_TEAM_ID"
-grep -q "^TeamIdentifier=$KEYNOD_TEAM_ID$" <<< "$details" || die "wrong TeamIdentifier"
-grep -Eq "^CodeDirectory .*flags=.*runtime" <<< "$details" || die "hardened runtime is off"
-grep -q "^Timestamp=" <<< "$details" || die "no secure timestamp"
-[ -f "$app/Contents/embedded.provisionprofile" ] || die "no embedded provisioning profile"
+# check_signature <bundle> <application identifier>: Developer ID, team, runtime, timestamp, own keychain group.
+check_signature() {
+  local details rights="$work/rights.plist"
+  codesign --verify --strict --deep "$1"
+  details="$(codesign -dv --verbose=4 "$1" 2>&1)"
+  grep -q "^Authority=Developer ID Application: .*($KEYNOD_TEAM_ID)$" <<< "$details" || die "$1 is not signed with Developer ID for $KEYNOD_TEAM_ID"
+  grep -q "^TeamIdentifier=$KEYNOD_TEAM_ID$" <<< "$details" || die "$1 has the wrong TeamIdentifier"
+  grep -Eq "^CodeDirectory .*flags=.*runtime" <<< "$details" || die "hardened runtime is off in $1"
+  grep -q "^Timestamp=" <<< "$details" || die "no secure timestamp in $1"
+  [ -f "$1/Contents/embedded.provisionprofile" ] || die "no embedded provisioning profile in $1"
+  codesign -d --entitlements - --xml "$1" > "$rights" 2> /dev/null
+  entitlement() { /usr/libexec/PlistBuddy -c "Print :$1" "$rights" 2> /dev/null; }
+  [ "$(entitlement com.apple.application-identifier)" = "$2" ] || die "the application identifier of $1 isn't $2"
+  [ "$(entitlement keychain-access-groups:0)" = "$2" ] || die "the keychain group of $1 isn't $2"
+  if entitlement keychain-access-groups:1 > /dev/null; then die "$1 has more than its own keychain group"; fi
+  if entitlement com.apple.security.get-task-allow > /dev/null; then die "$1 is debuggable (get-task-allow)"; fi
+  if entitlement com.apple.developer.icloud-services > /dev/null; then die "the Mac-only release must not carry iCloud entitlements"; fi
+  grep "^Authority=Developer ID Application" <<< "$details"
+}
+check_signature "$app" "$expected"
 codesign -d --entitlements - --xml "$app" > "$work/entitlements.plist" 2> /dev/null
-entitlement() { /usr/libexec/PlistBuddy -c "Print :$1" "$work/entitlements.plist" 2> /dev/null; }
-[ "$(entitlement com.apple.application-identifier)" = "$expected" ] || die "application-identifier isn't $expected"
-[ "$(entitlement keychain-access-groups:0)" = "$expected" ] || die "keychain-access-groups doesn't hold $expected"
-if entitlement com.apple.security.get-task-allow > /dev/null; then die "the app is debuggable (get-task-allow)"; fi
-if entitlement com.apple.developer.icloud-services > /dev/null; then die "the Mac-only release must not carry iCloud entitlements"; fi
-grep "^Authority=Developer ID Application" <<< "$details"
 actual_archs="$(/usr/bin/lipo -archs "$app/Contents/MacOS/Keynod")"
 [[ "$actual_archs" == *arm64* && "$actual_archs" == *x86_64* ]] || die "the app must run on Apple silicon and Intel"
 if $updater; then
@@ -217,7 +226,9 @@ if $updater; then
   without_signing_inputs "$verqod" seal "$app" --plan "$src/verqod.json" --identity "$identity" --keychain "$keychain" \
     --helper-profile "$DEVELOPER_ID_HELPER_PROFILE" --output "$build/sealed"
   app="$build/sealed/Keynod.app"
-  codesign --verify --strict --deep "$app"
+  # This is the app that ships, so it is checked again, and its helper too.
+  check_signature "$app" "$expected"
+  check_signature "$app/Contents/Helpers/VerqodHelper.app" "$KEYNOD_TEAM_ID.$KEYNOD_BUNDLE_PREFIX.verqod.helper"
   codesign -d --entitlements - --xml "$app" > "$work/sealed-entitlements.plist" 2> /dev/null
   cmp -s <(plutil -convert xml1 -o - "$work/entitlements.plist") <(plutil -convert xml1 -o - "$work/sealed-entitlements.plist") \
     || die "the entitlements changed while the update helper was added"
@@ -229,6 +240,7 @@ without_developer_id_inputs "$src/scripts/notarize.sh" "$build/Keynod.zip" "$app
 /usr/bin/syspolicy_check distribution "$app"
 /usr/sbin/spctl --assess --type execute "$app"
 dmg_name="Keynod-$version.dmg"
+
 step "Building, signing and notarizing the DMG"
 dmg="$build/$dmg_name"
 mkdir -p "$build/dmg"
@@ -247,11 +259,12 @@ cat "$out/$dmg_name.sha256"
 files=("$out/$dmg_name" "$out/$dmg_name.sha256")
 if $updater; then
   # The archive holds the same signed and notarized app as the DMG. pack unpacks and checks it.
-  archive="$out/$(jq -r .assetPrefix "$src/verqod.json")$version.aar"
+  archive="$out/$asset_prefix$version.aar"
   rm -f "$archive"
   without_signing_inputs "$verqod" pack "$app" --output "$out"
   [ -f "$archive" ] || die "verqod pack wrote no archive"
-  files+=("$archive")
+  (cd "$out" && shasum -a 256 "$asset_prefix$version.aar" > "$asset_prefix$version.aar.sha256")
+  files+=("$archive" "$archive.sha256")
   echo "Installed copies see this version only after its manifest is signed and uploaded: docs/RELEASING.md, \"The update feed\"."
 fi
 
