@@ -12,4 +12,3 @@ build-updater-preview/
 build-manual-preview/
 build-remediation*/
 __pycache__/
-KeynodUpdaterHelper/Info.plist

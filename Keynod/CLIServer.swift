@@ -16,8 +16,8 @@ import Security
 final class CLIServer {
     static let shared = CLIServer()
     private let approvals = CLIApprovals()
-    // Dormant until a future verified updater starts a drain. It never changes
-    // the existing channel or secret approval checks.
+    // Closed by Verqod while an update waits for running requests. It never
+    // changes the channel or secret approval checks.
     let updateAdmission = UpdateAdmissionGate()
     private let requestLock = NSLock()
     private var requestLimit = SecretRequestLimit()
@@ -26,17 +26,11 @@ final class CLIServer {
     /// Set once, after the person approved opening the vault with an unfinished
     /// update. Read from connection threads.
     private let recoveryAccessLock = NSLock()
-    private var recoveryAccess: UpdateLaunchInterlock.Lease?
-    private var recoveryAccessGranted: Bool { recoveryAccessLock.withLock { recoveryAccess != nil } }
+    private var recoveryAccess = false
+    private var recoveryAccessGranted: Bool { recoveryAccessLock.withLock { recoveryAccess } }
 
-    /// Opens admission without clearing the update marker.
-    func grantRecoveryAccess(_ lease: UpdateLaunchInterlock.Lease, ticket: UpdateAdmissionGate.Drain) -> Bool {
-        recoveryAccessLock.withLock {
-            guard recoveryAccess == nil, updateAdmission.cancel(ticket) else { return false }
-            recoveryAccess = lease
-            return true
-        }
-    }
+    /// Verqod has opened admission again; the update marker stays.
+    func grantRecoveryAccess() { recoveryAccessLock.withLock { recoveryAccess = true } }
     private var channelKey: SymmetricKey?
 
     /// What the keychain said when the channel key was set up. `.file` means it
@@ -54,7 +48,7 @@ final class CLIServer {
         return HMAC<SHA256>.isValidAuthenticationCode(mac,authenticating:challenge,using:current)
     }
 
-    func start(startupMode:UpdateLaunchInterlock.StartupMode = .normal) {
+    func start(startupMode:UpdateGuard.StartupMode = .normal) {
         guard !started else { return }
         started = true
         if startupMode == .normal {_ = PhoneLink.shared}
@@ -168,8 +162,8 @@ final class CLIServer {
         // Only authenticated requests are counted. Hold the permit until the
         // sealed response has been delivered or the connection fails; do not
         // interrupt a request mid-approval or while returning its result.
-        guard UpdateLaunchInterlock.admitsRequests(status: UpdateLaunchInterlock.app.status(),
-                                                   vaultAccessGranted: recoveryAccessGranted),
+        guard UpdateGuard.admitsRequests(isClear: UpdateGuard.isClear,
+                                         vaultAccessGranted: recoveryAccessGranted),
               let permit = updateAdmission.admit() else {
             let refusal = CLIResponse.failure("Keynod update or recovery has paused vault requests. Review the Keynod app before retrying.")
             if let data = try? JSONEncoder().encode(refusal) { try? session.send(data) }

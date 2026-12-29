@@ -160,9 +160,9 @@ struct QuickVaultPopover: View {
             if let status=updates.statusMessage {
                 HStack {
                     Text(status).font(.caption).foregroundStyle(Theme.textSecondary)
-                    if updates.installPhase.canCancel {
-                        Button("Cancel Update"){updates.cancelInstallation()}.controlSize(.small)
-                    } else if !store.updateInProgress && updates.installPhase == .idle {
+                    if updates.canCancel {
+                        Button("Cancel Update"){updates.cancel()}.controlSize(.small)
+                    } else if !store.updateInProgress && updates.phase == .idle {
                         Button("Review") {onClose();Task { @MainActor in await updates.check() }}
                             .controlSize(.small)
                     }

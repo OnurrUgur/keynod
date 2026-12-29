@@ -267,14 +267,14 @@ struct MainView: View {
         VStack(spacing: 0) {
             TopBar().disabled(store.updateInProgress)
             Rectangle().fill(Theme.border).frame(height: 1)
-            if let message = (store.updateInProgress || updates.installPhase != .idle)
+            if let message = store.updateInProgress
                 ? (updates.statusMessage ?? "Vault changes and new approvals are paused.")
                 : (store.loadProblem ?? store.sealProblem ?? store.saveProblem ?? store.editProblem) {
                 HStack {
                     Text(message).font(.caption).foregroundStyle(.orange)
                     Spacer()
-                    if updates.installPhase.canCancel {
-                        Button("Cancel Update"){updates.cancelInstallation()}
+                    if updates.canCancel {
+                        Button("Cancel Update"){updates.cancel()}
                     }
                 }
                 .frame(maxWidth:.infinity,alignment:.leading).padding(8)
@@ -312,29 +312,25 @@ struct MainView: View {
 /// No normal vault view or secret metadata in a recovery-sealed process.
 struct KeynodRecoveryView: View {
     @ObservedObject private var updates=KeynodUpdateController.shared
+    let openVault:@MainActor ()->Void
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            Label("Update recovery required",systemImage:"lock.shield")
+            Label("An update was not finished",systemImage:"lock.shield")
                 .font(.title2).bold()
-            Text(updates.statusMessage ?? "Vault requests remain paused.")
-                .fixedSize(horizontal:false,vertical:true)
-            SwiftUI.Link("Official Keynod releases",
-                 destination:URL(string:"https://github.com/OnurrUgur/keynod/releases")!)
-            Text("You can open your vault now and finish the update later. Updates stay off until then.")
-                .fixedSize(horizontal:false,vertical:true)
-            Button("Open Vault…"){
-                Task { @MainActor in await updates.openVaultWithoutFinishingUpdate() }
-            }.disabled(!updates.recoveryCanVerify || updates.recoveryBusy || updates.recoveryCompleted)
+            Text(updates.recoveryMessage).fixedSize(horizontal:false,vertical:true)
+            Text("Updates stay off until this is finished. If you downloaded Keynod again, choose Verify and Finish.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Spacer()
             HStack {
-                Button("Verify & Clear Recovery Lock…"){
-                    Task { @MainActor in await updates.verifyManualRecovery() }
-                }.disabled(!updates.recoveryCanVerify || updates.recoveryBusy)
+                SwiftUI.Link("Download Keynod",destination:KeynodUpdateController.releases)
                 Spacer()
-                Button(updates.recoveryCompleted ? "Quit & Reopen Manually" : "Quit Keynod"){
-                    NSApp.terminate(nil)
-                }.disabled(updates.recoveryBusy)
-            }
-        }.padding(24).frame(width:520,height:380)
+                if updates.recoveryCompleted {
+                    Button("Quit"){NSApp.terminate(nil)}.keyboardShortcut(.defaultAction)
+                }else{
+                    Button("Verify and Finish…"){Task { @MainActor in await updates.finishRecovery() }}
+                    Button("Open Vault…"){Task { @MainActor in await updates.openVault(openVault) }}.keyboardShortcut(.defaultAction)
+                }
+            }.disabled(updates.recoveryBusy)
+        }.padding(24).frame(width:520,height:260)
     }
 }

@@ -1,4 +1,3 @@
-import Verqod
 import AppKit
 import Combine
 import Carbon.HIToolbox
@@ -24,119 +23,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             alert.runModal()
             exit(1)
         }
-        // Determine the durable admission policy BEFORE touching any vault,
-        // binding a socket, generating a key, or starting background services.
-        let interlock=UpdateLaunchInterlock.app
-        let candidateRequested=CommandLine.arguments.contains("--verqod-ready-socket")
-        if !candidateRequested {interlock.tightenDirectoryPermissions()}
-        waitingForCandidate=candidateRequested
-        var activity=interlock.helperActivity()
-        if activity == .unavailable {
-            refuseUnsafeStartup(candidateRequested:candidateRequested)
-            return
-        }
-        var startupMode=UpdateLaunchInterlock.startupMode(status:interlock.status(),
-            helperActive:activity == .active,candidateRequested:candidateRequested)
-        guard startupMode != .blocked else {
-            if candidateRequested {KeynodUpdateController.shared.refuseFailedCandidateStartup()}
-            else {exit(0)}
-            return
-        }
-        guard Self.claimSingleInstance() else {
+        // Decide how to start BEFORE touching any vault, binding a socket,
+        // creating a key, or starting background services.
+        let updates=KeynodUpdateController.shared
+        let startedByHelper=CommandLine.arguments.contains("--verqod-ready-socket")
+        let isOnlyCopy=Self.claimSingleInstance()
+        guard isOnlyCopy || startedByHelper else {
             NSLog("%@", "Keynod: another copy is already running; quitting")
-            if candidateRequested {KeynodUpdateController.shared.refuseFailedCandidateStartup()}
-            else {exit(0)}
-            return
+            exit(0)
         }
-        activity=interlock.helperActivity()
-        if activity == .unavailable {
-            refuseUnsafeStartup(candidateRequested:candidateRequested)
-            return
-        }
-        startupMode=UpdateLaunchInterlock.startupMode(status:interlock.status(),
-            helperActive:activity == .active,candidateRequested:candidateRequested)
-        guard startupMode != .blocked else {
-            if candidateRequested {KeynodUpdateController.shared.refuseFailedCandidateStartup()}
-            else {exit(0)}
-            return
-        }
-        Store.configureStartupMode(startupMode)
-        var startupTicket:UpdateAdmissionGate.Drain?
-        if startupMode.requiresSealedAdmission {
-            let gate=CLIServer.shared.updateAdmission
-            guard let ticket=gate.beginDrain(),gate.seal(ticket) else {
-                if candidateRequested {KeynodUpdateController.shared.refuseFailedCandidateStartup()}
-                else {exit(1)}
-                return
+        let mode:UpdateGuard.StartupMode
+        do {
+            switch try updates.launch() {
+            case .normal:mode = .normal
+            case .confirming:mode = .candidate
+            case .recovery:mode = .recovery
+            case .mustQuit:exit(0)
             }
-            startupTicket=ticket
-            Store.shared.updateInProgress=true
+        }catch{
+            refuseUnsafeStartup()
+            return
         }
+        waitingForCandidate=mode == .candidate
+        Store.configureStartupMode(mode)
+        if mode.requiresSealedAdmission {Store.shared.updateInProgress=true}
+        updates.observe()
 
-        if startupMode == .recovery {
-            // Restricted startup exposes only recovery status and its explicit
-            // authenticated recovery operation. No vault views/export, self
-            // tests, phone sync, pasteboard watcher or fresh key creation.
-            CLIServer.shared.start(startupMode:startupMode)
-            offerVaultDuringRecovery(ticket:startupTicket)
-            KeynodUpdateController.shared.activateManualRecovery()
+        if mode == .recovery {
+            // Restricted startup exposes only recovery. No vault views/export,
+            // self tests, phone sync, pasteboard watcher or fresh key creation.
+            CLIServer.shared.start(startupMode:mode)
             openRecoveryWindow()
             return
         }
-        let candidateStartup=startupMode == .candidate
-        if candidateStartup {
-            guard Store.shared.healthyProtectedContinuity else{
-                KeynodUpdateController.shared.refuseFailedCandidateStartup();return
+        if mode == .candidate {
+            // Read only. If this version turns out broken, the old one must
+            // still find everything as it was.
+            let rulesLoad=KeyCatcher.rulesURL.flatMap{try? KeyCatcher.loadRules(from:Data(contentsOf:$0))} != nil
+            let healthy=isOnlyCopy && Store.shared.healthyProtectedContinuity && rulesLoad
+            if healthy {
+                UserDefaults.standard.register(defaults:[Prefs.Key.keyCatcherEnabled:true])
+                _=KeyCatcher.rules
+                CLIServer.shared.start(startupMode:mode)
             }
-            // A bad rules file cannot crash a replacement before the helper
-            // observes its live identity. Report a typed refusal instead.
-            guard let url=KeyCatcher.rulesURL,
-                  (try? KeyCatcher.loadRules(from:Data(contentsOf:url))) != nil else{
-                KeynodUpdateController.shared.refuseFailedCandidateStartup();return
+            Task { @MainActor in
+                let ready=await updates.confirmLaunch(healthy:healthy)
+                waitingForCandidate=false
+                if ready {startNormalUserInterface(candidateStartup:true)} else {openRecoveryWindow()}
             }
+            return
         }
         UserDefaults.standard.register(defaults:[Prefs.Key.keyCatcherEnabled:true])
         _=KeyCatcher.rules
-        if !candidateStartup {
-            Vault.selfTestIfRequested()
-            Backup.selfTestIfRequested()
-            PhoneLink.cleanUpIfRequested()
-        }
-        CLIServer.shared.start(startupMode:startupMode)
-        if candidateStartup && !CLIServer.shared.healthyProtectedContinuity {
-            KeynodUpdateController.shared.refuseFailedCandidateStartup();return
-        }
-        if let ticket=startupTicket {
-            KeynodUpdateController.shared.reportStartupIfHealthy(ticket:ticket,
-                onReady:{[weak self] in
-                    self?.waitingForCandidate=false
-                    self?.startNormalUserInterface(candidateStartup:true)
-                },
-                onRecovery:{[weak self] in
-                    self?.waitingForCandidate=false
-                    self?.offerVaultDuringRecovery(ticket:ticket)
-                    KeynodUpdateController.shared.activateManualRecovery()
-                    self?.openRecoveryWindow()
-                })
-            return
-        }
+        Vault.selfTestIfRequested()
+        Backup.selfTestIfRequested()
+        PhoneLink.cleanUpIfRequested()
+        CLIServer.shared.start(startupMode:mode)
         startNormalUserInterface(candidateStartup:false)
     }
 
-    @MainActor private func offerVaultDuringRecovery(ticket:UpdateAdmissionGate.Drain?) {
-        guard let ticket else{return}
-        KeynodUpdateController.shared.openVaultFromRecovery={[weak self] lease in
-            guard let self,CLIServer.shared.grantRecoveryAccess(lease,ticket:ticket) else{return false}
-            Store.shared.updateInProgress=false
-            let window=self.recoveryWindow
-            self.recoveryWindow=nil
-            window?.close()
-            UserDefaults.standard.register(defaults:[Prefs.Key.keyCatcherEnabled:true])
-            _=KeyCatcher.rules
-            self.startNormalUserInterface(candidateStartup:true)
-            self.openMain(select:nil)
-            return true
-        }
+    /// From the recovery window, after macOS approved opening the vault.
+    @MainActor private func leaveRecovery() {
+        let window=recoveryWindow
+        recoveryWindow=nil
+        window?.close()
+        UserDefaults.standard.register(defaults:[Prefs.Key.keyCatcherEnabled:true])
+        _=KeyCatcher.rules
+        startNormalUserInterface(candidateStartup:true)
+        openMain(select:nil)
     }
 
     @MainActor private func startNormalUserInterface(candidateStartup:Bool) {
@@ -203,26 +157,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             notices.append(Notice(title: "The keynod command is unavailable",
                                   text: "Keynod couldn't set up the key that protects its command line: \(problem)."))
         }
+        if let message=KeynodUpdateController.shared.repairMessage {
+            notices.append(Notice(title:"Keynod is ready",text:message))
+        }
         present(notices)
         KeynodUpdateController.shared.startAutomaticChecks()
     }
 
-    /// No socket or vault/key loading happened yet.
-    /// Keep candidate refusal bounded for its supervising helper; a normal
-    /// launch can safely show a blocking error because no CLI is serving.
-    @MainActor private func refuseUnsafeStartup(candidateRequested:Bool) {
-        if candidateRequested {
-            KeynodUpdateController.shared.refuseFailedCandidateStartup()
-            return
-        }
+    /// The signature or the sealed updater configuration is broken: this copy
+    /// is damaged or only half replaced. No socket, vault or key was opened.
+    @MainActor private func refuseUnsafeStartup() {
         unsafeStartup=true
-        NSLog("%@", "Keynod: update coordination directory or lock is unsafe or unavailable")
+        NSLog("%@", "Keynod: this copy is damaged or incomplete")
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps:true)
         let alert=NSAlert()
         alert.alertStyle = .critical
         alert.messageText="Keynod cannot start safely"
-        alert.informativeText="The private Keynod data directory or update coordination lock could not be verified. No vault or protected keys were opened, and CLI access remains unavailable. Contact support or verify ownership and permissions before reopening Keynod."
+        alert.informativeText="This copy of Keynod is damaged or incomplete, so your vault was not opened. Your secrets were not changed. Download Keynod again from github.com/OnurrUgur/keynod/releases and put it in your Applications folder."
         alert.addButton(withTitle:"Quit")
         alert.runModal()
         exit(1)
@@ -384,11 +336,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Recovery-only window
 
     @MainActor private func openRecoveryWindow() {
-        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:520,height:380),
+        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:520,height:260),
             styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
         window.title="Keynod Update Recovery"
         window.isReleasedWhenClosed=false
-        window.contentView=NSHostingView(rootView:KeynodRecoveryView())
+        window.contentView=NSHostingView(rootView:KeynodRecoveryView{[weak self] in self?.leaveRecovery()})
         window.delegate=self;window.center()
         recoveryWindow=window
         let main=NSMenu(),holder=NSMenuItem(),menu=NSMenu(title:"Keynod")

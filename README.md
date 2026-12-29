@@ -179,7 +179,7 @@ When enabled (the default), Keynod watches the pasteboard's change count, withou
 - **Is Keynod an alternative to a .env file?** For local commands, `keynod run` can provide environment variables without storing raw keys in a plaintext project file. A reviewed `keynod.toml` maps names, not values.
 - **Does an approved command have access to the secret?** Yes. That is how it uses the key. Output masking and the MCP tool boundaries reduce accidental exposure, not malicious command behavior.
 - **Does the downloaded Mac app include iPhone approvals?** No. iPhone approvals need both apps signed with the same Apple Developer team and CloudKit container.
-- **Will it update automatically?** Not in the currently published version. Use the official signed DMG. The independent Verqod Swift updater integration is a preview with further security and release gates, including an explicitly separate stable signed metadata feed. No automatic-update recovery artifact has shipped; an ordinary universal DMG must not be treated as authority to clear a protected recovery marker. Never delete the marker manually.
+- **Will it update automatically?** Not in the published version: download the new signed DMG and replace the app. In-app updates are in the source, switched off, and never install anything without your click.
 
 ## Security
 

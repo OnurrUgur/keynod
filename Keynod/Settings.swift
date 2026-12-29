@@ -160,11 +160,6 @@ struct SettingsView: View {
                 Button("Check for Updates…") {
                     Task { @MainActor in await updates.check() }
                 }
-                if updates.checkpointNeedsRepair {
-                    Button("Resume Interrupted Initial Setup…") {
-                        Task { @MainActor in await updates.resumeInitialSetup() }
-                    }
-                }
                 SwiftUI.Link("Official GitHub Releases", destination: URL(string:"https://github.com/OnurrUgur/keynod/releases")!)
             }
 

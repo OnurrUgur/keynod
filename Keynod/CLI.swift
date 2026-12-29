@@ -1324,8 +1324,7 @@ enum CLI {
         // A running Keynod decides for itself whether it may answer while an
         // update is unfinished. The CLI only refuses to launch it then.
         if let fd = attempt() { return fd }
-        guard UpdateLaunchInterlock.app.status() == .clear
-            else{throw CLIError(UpdateLaunchInterlock.Failure().description)}
+        guard UpdateGuard.isClear else { throw CLIError(UpdateGuard.Failure().description) }
         guard Store.dataDirOverride == nil else { throw notRunning("Keynod isn't running") }
         // argv[0] is just "keynod" when run through PATH: use the real executable.
         guard let executable = executablePath() else { throw CLIError("could not find the Keynod app") }
@@ -1337,13 +1336,13 @@ enum CLI {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-gj", appURL.path]
         do {
-            try UpdateLaunchInterlock.app.withLaunchPermit {
+            try UpdateGuard.withLaunchPermit {
                 // Check and LaunchServices request are serialized with the
                 // updater's exclusive marker creation.
                 try p.run()
                 p.waitUntilExit()
             }
-        } catch let update as UpdateLaunchInterlock.Failure {
+        } catch let update as UpdateGuard.Failure {
             throw CLIError(update.description)
         } catch {
             throw CLIError("could not launch Keynod")

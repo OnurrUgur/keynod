@@ -9,8 +9,8 @@ final class Store: ObservableObject {
     static let shared = Store()
     /// Set by AppDelegate before the first store access. Recovery/candidate
     /// processes must never generate a replacement protected key.
-    private static var startupMode:UpdateLaunchInterlock.StartupMode = .normal
-    static func configureStartupMode(_ mode:UpdateLaunchInterlock.StartupMode) {startupMode=mode}
+    private static var startupMode:UpdateGuard.StartupMode = .normal
+    static func configureStartupMode(_ mode:UpdateGuard.StartupMode) {startupMode=mode}
     private let requiresExistingProtectedKeys:Bool
 
     @Published private(set) var items: [Secret] = []

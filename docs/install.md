@@ -34,11 +34,11 @@ keynod list    # "no secrets" means it works
 
 The DMG gives the Vault, Touch ID, the `keynod` command, Key Catcher, `import` and `keynod.toml`. iPhone approvals (and the Claude Code hooks that go to the iPhone) need the Mac and iPhone apps signed by the same Apple team, so for those build both from source. Why: [RELEASING.md](RELEASING.md#why-the-release-is-mac-only).
 
-## Update and recovery boundaries
+## Updating
 
-The published version is updated manually with the official signed/notarized universal DMG. Automatic Verqod updates are a development preview only. A future native arm64 recovery DMG must contain the exact signed app, pinned helper and compiled metadata policy matching the current authenticated feed; ordinary universal manual fallback lacks that authority. Do not delete a protected interruption/recovery marker, bypass signature or checkpoint checks, or attempt to manufacture recovery metadata. If a future installed version reports that recovery is required, retain its evidence and follow the corresponding official signed recovery instructions once published; these artifacts and production feed are not available yet.
+Download the newest DMG, quit Keynod and replace the app. Your vault stays where it is.
 
-If initial protected setup was interrupted, the future updater-enabled app offers an explicit **Resume Initial Setup** operation. It must match the original signed authorization and the existing protected checkpoint. If the feed has since rotated, this action rejects a mismatched grant; the current preview has no archived-evidence UI import. For an already advanced protected checkpoint whose disk evidence is missing, **Repair protected state** can verify and advance to a valid newer signed epoch (covered by a library coordinator regression, not a signed product UI test). These are distinct operations. Do not reset or delete state; contact maintainers if the supported authenticated recovery cannot complete. For an interruption lock, even malformed state is cleared only after the exact bounded private marker is independently verified, fresh authenticated helper continuity is proven, and the vault is healthy; unsafe or unreadable markers remain blocked.
+In-app updates are in the source but switched off in every published version. Once they are on, Keynod shows a new version in its menu and installs it only after your click. If an update is interrupted, open Keynod again: it usually clears this up itself, and otherwise lets you open your vault first. Don't delete Keynod's or Verqod's files by hand.
 
 ## From source
 
