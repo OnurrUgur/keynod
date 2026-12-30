@@ -13,6 +13,7 @@ struct AwakePanel: View {
     @State private var checkedSetup = false
     @State private var isTryingAgain = false
     @State private var copied: String?
+    @State private var isRemote = PhoneLink.shared.isRemote
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -22,6 +23,7 @@ struct AwakePanel: View {
                 .accessibilityAddTraits(.isHeader)
             content
             if let problem { warning(problem) }
+            if isRemote { note("Remote Mode is on. It keeps an open Mac from falling asleep too, also after the end shown here.") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .font(.system(size: 12.5))
@@ -29,6 +31,7 @@ struct AwakePanel: View {
             awake.lookElsewhere()
             awake.lookAtSetup()
         }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneLink.didChange)) { _ in isRemote = PhoneLink.shared.isRemote }
         .onChange(of: awake.phase) { _, _ in
             problem = nil
             isTryingAgain = false
