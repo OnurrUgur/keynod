@@ -23,12 +23,16 @@ enum AwakeGuard {
         /// Turn normal sleep back on because Keynod's mark was left behind; `anyones`: the user asked for it,
         /// whoever turned sleep off. Any version may ask: refusing would never be the safe answer.
         case restore(anyones: Bool)
+        /// Only try whether the sudoers rule is there. Changes nothing.
+        case check
         case stop
     }
 
     /// The guard to Keynod.
     enum Event: Codable, Equatable {
         case on
+        /// The answer to `check`: the rule is there.
+        case ready
         case notStarted(Problem)
         /// Sleep is still off and the guard keeps trying.
         case stuck(Problem)
@@ -129,6 +133,19 @@ final class AwakeGuardCore {
             _ = world.takeLock(Self.lockWait)
             guard anyones || world.mark.exists else { return finish(.restored) }
             restore(.restored)
+        case .check:
+            guard phase == .idle else { return }
+            // A session that starts now waits until this is over: a late command would end it.
+            guard world.takeLock(Self.lockWait) else { return giveUp(.busy) }
+            // Turning sleep on while it is on changes nothing. While it is off, that would.
+            guard !world.mark.exists, world.sleep.isSleepOff == false else { return giveUp(.takenByOther) }
+            switch world.sleep.setSleepOff(false) {
+            case .done:
+                phase = .done
+                world.report(.ready)
+            case .refused: giveUp(.needsSetup)
+            case .failed: giveUp(.failed)
+            }
         case .stop:
             switch phase {
             case .idle: phase = .done

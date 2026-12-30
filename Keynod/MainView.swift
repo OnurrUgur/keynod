@@ -221,63 +221,39 @@ private struct TopBarButton: View {
 private struct StayAwakeTopBarButton: View {
     @ObservedObject private var awake = StayAwake.shared
     @State private var hovering = false
-
-    private var isOn: Bool { awake.until != nil || awake.isStuck || awake.isSleepOffElsewhere }
-
-    private var text: String? {
-        if let notice = awake.notice { return notice }
-        if awake.isStuck { return "Still awake \u{00B7} Try again" }
-        if awake.session?.lid == .asking { return "Starting\u{2026}" }
-        if awake.isSleepOffElsewhere { return "Sleep is off" }
-        return awake.untilText.map { "Until \($0)" + (mustStayOpen == nil ? "" : " \u{00B7} Lid open") }
-    }
-
-    private var mustStayOpen: AwakeGuard.Problem? {
-        if case .mustStayOpen(let problem)? = awake.session?.lid { problem } else { nil }
-    }
-
-    private var help: String {
-        if awake.isStuck { return "Keynod couldn\u{2019}t turn normal sleep back on, so this Mac still won\u{2019}t sleep. It keeps trying; click to try now." }
-        if awake.isSleepOffElsewhere { return "Sleep is turned off on this Mac, but not by Keynod. Click for more." }
-        switch mustStayOpen {
-        case .needsSetup?: return "Staying awake while the lid is open. To close it, do the one-time setup in docs/stay-awake.md of Keynod\u{2019}s GitHub page first. Click to turn off."
-        case .takenByOther?: return "Staying awake while the lid is open. Another app has turned sleep off, so Keynod doesn\u{2019}t touch that setting. Click to turn off."
-        case .busy?, .failed?: return "Staying awake while the lid is open. Keynod couldn\u{2019}t cover a closed lid this time. Click to turn off."
-        case nil: return isOn ? "Staying awake \u{2014} click to turn off" : "Keep Mac awake until 09:00 for unattended agent runs"
-        }
-    }
+    @State private var isOpen = false
 
     var body: some View {
-        Button { awake.toggle() } label: {
+        let status = awake.status
+        Button { isOpen.toggle() } label: {
             HStack(spacing: 5) {
-                Image(systemName: isOn ? "moon.fill" : "moon")
+                Image(systemName: awake.isShownOn ? "moon.fill" : "moon")
                     .font(.system(size: 13))
-                if let text {
-                    Text(text)
+                if let status {
+                    Text(status)
                         .font(.system(size: 12))
                         .lineLimit(1)
                 }
             }
-            .foregroundStyle(isOn || text != nil ? Theme.accent : (hovering ? Theme.text : Theme.textSecondary))
-            .padding(.horizontal, text == nil ? 0 : 7)
-            .frame(width: text == nil ? 26 : nil, height: 24)
+            .foregroundStyle(awake.isShownOn || status != nil || isOpen ? Theme.accent : (hovering ? Theme.text : Theme.textSecondary))
+            .padding(.horizontal, status == nil ? 0 : 7)
+            .frame(width: status == nil ? 26 : nil, height: 24)
             .fixedSize()
-            .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(hovering || isOpen ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(help)
-        .accessibilityLabel("Stay awake")
-        .accessibilityValue(text ?? "Off")
+        .help("Keep Mac Awake")
+        .accessibilityLabel("Keep Mac Awake")
+        .accessibilityValue(status ?? "Off")
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            AwakePanel()
+                .padding(14)
+                .frame(width: 300)
+        }
         .onAppear { awake.lookElsewhere() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.lookElsewhere() }
-        .alert("Sleep is turned off on this Mac, but not by Keynod", isPresented: $awake.asksAboutElsewhere) {
-            Button("Leave It Off", role: .cancel) {}
-            Button("Turn Sleep Back On") { awake.restoreNormalSleep() }
-        } message: {
-            Text("Another app may be keeping it awake, or an earlier version of Keynod didn\u{2019}t turn sleep back on. While it is off, this Mac stays awake with the lid closed too, also on battery.")
-        }
     }
 }
 

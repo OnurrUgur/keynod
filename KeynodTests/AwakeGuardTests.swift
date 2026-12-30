@@ -425,14 +425,50 @@ final class AwakeGuardTests: XCTestCase {
         XCTAssertFalse(mac.log.contains("sleep"))
     }
 
+    // MARK: Checking the setup
+
+    func testACheckChangesNothing() {
+        core.handle(.check)
+        XCTAssertEqual(events, [.ready])
+        XCTAssertEqual(mac.log, ["on"], "sleep was on")
+        XCTAssertTrue(core.isDone)
+    }
+
+    func testACheckSaysThatTheRuleIsMissing() {
+        mac.answers[false] = .refused
+        core.handle(.check)
+        XCTAssertEqual(events, [.notStarted(.needsSetup)])
+    }
+
+    func testACheckThatFailsOrHasToWaitSaysSo() {
+        mac.answers[false] = .failed
+        core.handle(.check)
+        XCTAssertEqual(events, [.notStarted(.failed)])
+    }
+
+    func testNoCheckWhileAnotherGuardWorks() {
+        lockIsFree = false
+        core.handle(.check)
+        XCTAssertEqual(events, [.notStarted(.busy)])
+        XCTAssertEqual(mac.log, [])
+    }
+
+    /// Then the same command would turn it on.
+    func testNoCheckWhileSleepIsOff() {
+        mac.off = true
+        core.handle(.check)
+        XCTAssertEqual(events, [.notStarted(.takenByOther)])
+        XCTAssertEqual(mac.log, [])
+    }
+
     // MARK: Messages
 
     func testMessagesSurviveTheTrip() throws {
         for message in [AwakeGuard.Message.start(version: 1, deadline: now, seconds: 12.5, rules: AwakeRules()),
-                        .change(deadline: now, seconds: 1, rules: AwakeRules()), .restore(anyones: true), .stop] {
+                        .change(deadline: now, seconds: 1, rules: AwakeRules()), .restore(anyones: true), .check, .stop] {
             XCTAssertEqual(try JSONDecoder().decode(AwakeGuard.Message.self, from: JSONEncoder().encode(message)), message)
         }
-        for event in [AwakeGuard.Event.on, .notStarted(.busy), .stuck(.failed), .off(.deadline)] {
+        for event in [AwakeGuard.Event.on, .ready, .notStarted(.busy), .stuck(.failed), .off(.deadline)] {
             XCTAssertEqual(try JSONDecoder().decode(AwakeGuard.Event.self, from: JSONEncoder().encode(event)), event)
         }
     }

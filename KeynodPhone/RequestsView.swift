@@ -244,7 +244,7 @@ private struct MacCommandsRow: View {
             }
             if let awakeUntil {
                 Button { send("awake-off") } label: {
-                    Label("Awake until \(LinkAwake.clock(awakeUntil))", systemImage: "moon.fill")
+                    Label("Awake until \(AwakeText.clock(awakeUntil))", systemImage: "moon.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)

@@ -6,6 +6,7 @@ extension StayAwake {
         mark: AwakeMarkFile(folder: Store.dataDir),
         isSleepOff: { SystemSleepSwitch().isSleepOff },
         hasLid: { SystemSleepSwitch.hasLid },
+        hasSetupFile: { FileManager.default.fileExists(atPath: StayAwake.setupFile) },
         power: { .current() },
         holdAwake: { SystemAwakeHold(seconds: $0) },
         startGuard: { onEvent in

@@ -42,12 +42,21 @@ final class StayAwake: ObservableObject {
         case failed
     }
 
+    /// The sudoers rule, which only a closed lid needs.
+    enum Setup: Equatable {
+        /// Most likely done, but not tried since Keynod started.
+        case unknown
+        case checking
+        /// Why it doesn't work. Nil when nobody tried yet.
+        case missing(AwakeGuard.Problem?)
+        case ready
+    }
+
     @Published private(set) var phase = Phase.off
-    @Published private(set) var needsSetup = false
+    @Published private(set) var setup = Setup.unknown
     @Published private(set) var notice: String?
     /// Sleep is off, and Keynod isn't the one that turned it off.
     @Published private(set) var isSleepOffElsewhere = false
-    @Published var asksAboutElsewhere = false
 
     /// The session's end while this Mac is being kept awake, also when ending it didn't work.
     /// Nil until it is known what the session can do.
@@ -65,11 +74,20 @@ final class StayAwake: ObservableObject {
     }
     var session: Session? { if case .on(let session) = phase { session } else { nil } }
     var isStuck: Bool { if case .stuck = phase { true } else { false } }
-    var untilText: String? { until.map(LinkAwake.clock) }
+    var untilText: String? { until.map { AwakeText.clock($0) } }
+    var needsSetup: Bool { if case .missing = setup { true } else { false } }
+    /// Why power doesn't allow a session now.
+    var powerProblem: AwakeRules.Stop? { rules.stopsStart(world.power()) }
 
-    static let setupCommand =
-        "echo \"\(NSUserName()) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0\""
-        + " | sudo EDITOR=tee visudo -f /etc/sudoers.d/keynod-pmset"
+    nonisolated static let setupFile = "/etc/sudoers.d/keynod-pmset"
+    /// For the user to run in Terminal. `visudo` refuses a rule that it can't read, and asks `VISUAL` before `EDITOR`.
+    nonisolated static func setupCommand(user: String, id: UInt32) -> String {
+        // In a rule, a name with a space or a backslash (a company account) would need escaping. A number doesn't.
+        let isPlain = user.range(of: "^[A-Za-z_][A-Za-z0-9_.-]*$", options: .regularExpression) != nil
+        let who = isPlain && user != "ALL" ? user : "#\(id)"
+        return "echo '\(who) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0'"
+            + " | sudo VISUAL=tee EDITOR=tee visudo -f \(setupFile)"
+    }
 
     /// Keynod 0.6.0 and older kept the end of a session here, and nothing else.
     private static let oldKey = "stayAwakeUntil"
@@ -79,6 +97,7 @@ final class StayAwake: ObservableObject {
         var mark: AwakeMark
         var isSleepOff: () -> Bool?
         var hasLid: () -> Bool
+        var hasSetupFile: () -> Bool
         var power: () -> PowerReading
         /// Stops idle sleep for at most this long. Nil when macOS says no.
         var holdAwake: (TimeInterval) -> AwakeHold?
@@ -90,6 +109,7 @@ final class StayAwake: ObservableObject {
     }
 
     private let world: World
+    private(set) lazy var hasLid = world.hasLid()
     private let rules = AwakeRules()
     private var hold: AwakeHold?
     /// When the session is over on the clock that can't be set.
@@ -150,7 +170,7 @@ final class StayAwake: ObservableObject {
         if let stop = rules.stopsStart(power) { throw StartProblem.power(stop) }
         let seconds = end.timeIntervalSince(now)
 
-        let hasLid = world.hasLid(), isNew = phase == .off
+        let isNew = phase == .off
         var session = session ?? Session(until: end, lid: hasLid ? .asking : .covered)
         guard isNew || self.session != nil else { throw StartProblem.notOver }
         guard let newHold = world.holdAwake(seconds) else { throw StartProblem.failed }
@@ -159,7 +179,10 @@ final class StayAwake: ObservableObject {
         uptimeEnd = world.uptime() + seconds
         lastPower = power
         session.until = end
-        if isNew { restarts = 0 }
+        if isNew {
+            restarts = 0
+            dropLink() // One that checks the setup.
+        }
         if isNew || !needsClosedLid { self.needsClosedLid = needsClosedLid }
         phase = .on(session)
         notice = nil
@@ -173,7 +196,7 @@ final class StayAwake: ObservableObject {
         }
     }
 
-    /// The moon in the top bar and the iPhone's button: until the next 09:00.
+    /// The iPhone's button: until the next 09:00.
     func turnOn(needsClosedLid: Bool = false) {
         // The iPhone doesn't know that ending the last session didn't work.
         if isStuck { return turnOff() }
@@ -185,17 +208,6 @@ final class StayAwake: ObservableObject {
             case .power(.powerUnknown)?: showNotice("Can\u{2019}t tell if a charger is connected")
             default: showNotice("Couldn\u{2019}t keep the Mac awake")
             }
-        }
-    }
-
-    func toggle() {
-        switch phase {
-        case .off:
-            lookElsewhere()
-            if isSleepOffElsewhere { asksAboutElsewhere = true } else { turnOn() }
-        case .on(let session): if session.lid != .asking { turnOff() } // A second click, most likely.
-        case .stuck: turnOff()
-        case .ending: break
         }
     }
 
@@ -252,6 +264,30 @@ final class StayAwake: ObservableObject {
         }
     }
 
+    // MARK: Setup
+
+    /// A quick look without `sudo`, which writes every refusal to the system's log.
+    func lookAtSetup() {
+        guard hasLid else { return }
+        switch (setup, world.hasSetupFile()) {
+        case (.unknown, false): setup = .missing(nil)
+        case (.missing, true): checkSetup() // Someone did it a moment ago.
+        default: break
+        }
+    }
+
+    /// Tries the rule. During a session that needs an open lid, a rule that is there now covers the lid too.
+    func checkSetup() {
+        guard link == nil, hasLid else { return }
+        if let session {
+            setup = .checking
+            startGuard(until: session.until)
+        } else if phase == .off {
+            setup = .checking
+            run { $0.send(.check) }
+        }
+    }
+
     // MARK: The guard
 
     private func startGuard(until end: Date) {
@@ -289,8 +325,11 @@ final class StayAwake: ObservableObject {
 
     private func follow(_ event: AwakeGuard.Event?) {
         switch event {
+        case .ready?:
+            dropLink()
+            setup = .ready
         case .on?:
-            needsSetup = false
+            setup = .ready
             guard var session else { return } // Stop is already on its way.
             session.lid = .covered
             phase = .on(session)
@@ -299,11 +338,11 @@ final class StayAwake: ObservableObject {
             if world.mark.exists, world.isSleepOff() != false { return undo() }
             goOnWithoutGuard(problem)
         case .stuck(let problem)?:
-            if problem == .needsSetup { needsSetup = true }
+            if problem == .needsSetup { setup = .missing(problem) }
             isStuckNow()
         case .off(let end)?:
             NSLog("%@", "Keynod stay awake: sleep is back on (\(end.rawValue))")
-            needsSetup = false
+            if needsSetup || setup == .checking { setup = .unknown }
             if end == .deadline, let session, timeLeft(session.until) > 1 {
                 // It got another end while the guard was already ending it.
                 dropLink()
@@ -319,7 +358,7 @@ final class StayAwake: ObservableObject {
     /// The guard changed nothing, so the assertion alone keeps the Mac awake while the lid is open.
     private func goOnWithoutGuard(_ problem: AwakeGuard.Problem) {
         dropLink()
-        if problem == .needsSetup { needsSetup = true }
+        if problem == .needsSetup || setup == .checking { setup = .missing(problem) }
         guard var session else { return finish() }
         guard !needsClosedLid else {
             finish()
@@ -332,7 +371,10 @@ final class StayAwake: ObservableObject {
     /// The guard ended without a last word: killed, or it couldn't start. Sleep may still be off.
     private func guardIsGone() {
         dropLink()
-        guard phase != .off else { return }
+        guard phase != .off else {
+            if setup == .checking { setup = .missing(.failed) }
+            return
+        }
         NSLog("Keynod stay awake: the guard is gone")
         if let session, session.lid == .covered, restarts == 0, timeLeft(session.until) > 0 {
             restarts = 1

@@ -90,7 +90,7 @@ extension AwakeGuard.Event {
     /// Nothing of this session is left on.
     var isOver: Bool {
         switch self {
-        case .off, .notStarted: true
+        case .off, .notStarted, .ready: true
         case .on, .stuck: false
         }
     }

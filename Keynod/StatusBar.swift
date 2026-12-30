@@ -12,6 +12,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private var awakeObserver: AnyCancellable?
     private var repeatObserver: AnyCancellable?
     private var waiting = 0
+    private var isAwake = false
 
     init(onOpen: @escaping (UUID?) -> Void, onOpenSection: @escaping (MainSection) -> Void) {
         super.init()
@@ -48,6 +49,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
                 let image = NSImage(systemSymbolName: name, accessibilityDescription: Self.name)
                 image?.isTemplate = true
                 self?.item.button?.image = image
+                self?.isAwake = awake
+                self?.show(repeats: RepeatApprovals.shared.active)
             }
 
         popover.behavior = .transient
@@ -102,7 +105,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
         button.setAccessibilityLabel(Self.name + (count > 0 ? ", \(count) pending" : "")
-            + (repeats.isEmpty ? "" : ", repeats allowed"))
+            + (repeats.isEmpty ? "" : ", repeats allowed") + (isAwake ? ", keeping this Mac awake" : ""))
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -128,8 +131,11 @@ final class QuickVaultState: ObservableObject {
     @Published var selectedFieldID: UUID?
     @Published var statusMessage: String?
     @Published var focusToken = 0
+    /// Shows Keep Mac Awake in place of the secrets.
+    @Published var showsAwake = false
 
     func reset() {
+        showsAwake = false
         query = ""
         openedSecretID = nil
         selectedFieldID = nil
@@ -146,6 +152,7 @@ struct QuickVaultPopover: View {
     @ObservedObject private var pending = PendingQuestions.shared
     @ObservedObject private var repeats = RepeatApprovals.shared
     @ObservedObject private var requests = RequestWindows.shared
+    @ObservedObject private var awake = StayAwake.shared
     @State private var paired = PhoneLink.shared.isPaired
     @State private var remote = PhoneLink.shared.isRemote
     @FocusState private var searchFocused: Bool
@@ -173,6 +180,19 @@ struct QuickVaultPopover: View {
             }
             if store.updateInProgress {
                 Text("Vault requests are paused during the update.").font(.caption).foregroundStyle(.orange)
+            } else if state.showsAwake {
+                Button { state.showsAwake = false } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("Secrets")
+                            .font(.system(size: 12))
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                AwakePanel()
             } else if let id = state.openedSecretID, let secret = store.secret(id) {
                 QuickSecretView(
                     secret: secret,
@@ -356,6 +376,24 @@ struct QuickVaultPopover: View {
             }
 
             Spacer()
+
+            Button { state.showsAwake.toggle() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: awake.isShownOn ? "moon.fill" : "moon")
+                        .font(.system(size: 12))
+                    if let status = awake.shortStatus {
+                        Text(status)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                }
+                .foregroundStyle(awake.isShownOn || state.showsAwake ? Theme.accent : Theme.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .help(state.showsAwake ? "Back to your secrets" : "Keep Mac Awake")
+            .accessibilityLabel("Keep Mac Awake")
+            .accessibilityValue(awake.status ?? "Off")
+            .accessibilityAddTraits(state.showsAwake ? .isSelected : [])
 
             Button { onOpenSection(.settings) } label: {
                 Image(systemName: "gearshape")

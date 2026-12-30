@@ -31,7 +31,7 @@ final class AwakePlanTests: XCTestCase {
     }
 
     func testEveryPresetIsAllowed() throws {
-        for plan in AwakePlan.presets { XCTAssertNoThrow(try plan.end(from: Date())) }
+        for minutes in AwakeForm.lengths { XCTAssertNoThrow(try AwakePlan.minutes(minutes).end(from: Date())) }
     }
 
     // MARK: Times of day
@@ -100,6 +100,101 @@ final class AwakePlanTests: XCTestCase {
         let now = date("2026-12-30T20:00:00+03:00")
         let end = try AwakePlan.nextMorning(after: now, calendar: calendar("Europe/Istanbul")).end(from: now)
         XCTAssertEqual(end, date("2026-12-31T06:00:00Z"))
+    }
+
+    // MARK: The form
+
+    func testTheFormStartsWithAnHour() throws {
+        let now = date("2026-12-30T17:10:42Z")
+        let form = AwakeForm(now: now, calendar: calendar("Europe/Istanbul"))
+        XCTAssertEqual(try form.end(now: now), date("2026-12-30T18:10:42Z"))
+        XCTAssertEqual(form.time, date("2026-12-30T19:00:00Z"), "a full hour, more than one hour away")
+    }
+
+    func testACustomLength() throws {
+        let now = date("2026-12-30T17:10:42Z")
+        var form = AwakeForm(now: now)
+        form.choice = .custom
+        form.hours = "3"
+        form.minutes = "5"
+        XCTAssertEqual(try form.end(now: now), date("2026-12-30T20:15:42Z"))
+        form.hours = "0"
+        form.minutes = ""
+        XCTAssertThrowsError(try form.end(now: now)) { XCTAssertEqual($0 as? AwakePlan.Problem, .over) }
+        form.minutes = "90"
+        XCTAssertEqual(try form.end(now: now), date("2026-12-30T18:40:42Z"))
+        form.minutes = "0"
+        form.hours = "26"
+        XCTAssertNoThrow(try form.end(now: now))
+        form.minutes = "1"
+        XCTAssertThrowsError(try form.end(now: now)) { XCTAssertEqual($0 as? AwakePlan.Problem, .tooLong) }
+        form.minutes = "30"
+        for text in ["1.5", "1,5", "-2", "two", "99999999999999999999"] {
+            form.hours = text
+            XCTAssertThrowsError(try form.end(now: now), text) { XCTAssertEqual($0 as? AwakePlan.Problem, .over, text) }
+        }
+    }
+
+    /// The date picker keeps the day it was opened on. Only the time counts.
+    func testATimeIsTheNextOneOnTheClock() throws {
+        let istanbul = calendar("Europe/Istanbul")
+        let now = date("2026-12-30T20:10:00+03:00")
+        var form = AwakeForm(now: now, calendar: istanbul)
+        form.choice = .time
+        form.time = date("2026-12-25T07:15:00+03:00")
+        XCTAssertEqual(try form.end(now: now, calendar: istanbul), date("2026-12-31T07:15:00+03:00"))
+        form.choice = .morning
+        XCTAssertEqual(try form.end(now: now, calendar: istanbul), date("2026-12-31T09:00:00+03:00"))
+    }
+
+    /// The preview is up to two seconds old when Start is clicked.
+    func testATimeThatIsShownCanStillStart() throws {
+        let istanbul = calendar("Europe/Istanbul")
+        for second in 0..<60 {
+            let shown = date("2026-12-30T20:43:00+03:00").addingTimeInterval(TimeInterval(second))
+            guard let end = AwakePlan.next(hour: 20, minute: 45, after: shown, calendar: istanbul) else { return XCTFail("no time") }
+            XCTAssertNoThrow(try AwakePlan.until(end).end(from: shown.addingTimeInterval(4)), "\(second)")
+        }
+    }
+
+    func testWhatIsTypedIsAWholeNumberOrNone() {
+        for (text, number) in [("3", 3), (" 12 ", 12), ("0", 0), ("", 0), ("90", 90), ("1.5", nil), ("-2", nil), ("10000", nil), ("two", nil)] as [(String, Int?)] {
+            XCTAssertEqual(AwakeForm.number(text), number, text)
+        }
+    }
+
+    // MARK: As people read it
+
+    private func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ") }
+
+    func testTheClockIsTheRegions() {
+        let istanbul = calendar("Europe/Istanbul")
+        let evening = date("2026-12-30T20:45:00+03:00")
+        func clock(_ locale: String) -> String { plain(AwakeText.clock(evening, calendar: istanbul, locale: Locale(identifier: locale))) }
+        XCTAssertEqual(clock("en_US"), "8:45 PM")
+        XCTAssertEqual(clock("tr_TR"), "20:45")
+        XCTAssertEqual(clock("en_TR"), "20:45", "an app in English on a Mac in Turkey")
+        XCTAssertEqual(clock("en_US@hours=h23"), "20:45", "12 or 24 hours is a setting of its own")
+        XCTAssertEqual(clock("tr_TR@hours=h12").contains("8:45"), true)
+    }
+
+    func testTheDayIsSaid() {
+        let newYork = calendar("America/New_York"), us = Locale(identifier: "en_US")
+        let now = date("2026-12-30T23:30:00-05:00")
+        func day(_ text: String) -> String { plain(AwakeText.day(date(text), now: now, calendar: newYork, locale: us)) }
+        XCTAssertEqual(day("2026-12-30T23:45:00-05:00"), "today at 11:45 PM")
+        XCTAssertEqual(day("2026-12-31T00:30:00-05:00"), "tomorrow at 12:30 AM")
+        XCTAssertEqual(day("2027-01-01T01:00:00-05:00"), "Jan 1, 2027 at 1:00 AM")
+    }
+
+    func testLengthsAreRoundedUp() {
+        let us = Locale(identifier: "en_US")
+        XCTAssertEqual(plain(AwakeText.length(3600, isWide: true, locale: us)), "1 hour")
+        XCTAssertEqual(plain(AwakeText.length(900, isWide: true, locale: us)), "15 minutes")
+        XCTAssertEqual(plain(AwakeText.length(5400, isWide: true, locale: us)), "1 hour, 30 minutes")
+        XCTAssertEqual(plain(AwakeText.length(5399, isWide: true, locale: us)), "1 hour, 30 minutes")
+        XCTAssertEqual(plain(AwakeText.length(20, isWide: true, locale: us)), "1 minute")
+        XCTAssertEqual(plain(AwakeText.length(-5, isWide: true, locale: us)), "1 minute")
     }
 
     // MARK: Power

@@ -136,7 +136,7 @@ targets:
       - Keynod/AwakeGuard.swift
       - Keynod/AwakeGuardProcess.swift
       - Keynod/StayAwake.swift
-      - Keynod/AwakePlan.swift
+      - Keynod/AwakeRules.swift
       - Keynod/PowerSource.swift
     settings:
       base:
