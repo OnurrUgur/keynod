@@ -259,8 +259,18 @@ final class AwakePlanTests: XCTestCase {
         XCTAssertNil(PowerReading.read([about], hasLid: true).percent, "more than full")
         about["Max Capacity"] = 0
         XCTAssertNil(PowerReading.read([about], hasLid: true).percent)
+        about["Max Capacity"] = 6000
         about["Is Present"] = false
         XCTAssertNil(PowerReading.read([about], hasLid: true).percent)
+    }
+
+    func testWhetherItChargesComesFromTheBattery() {
+        for charging in [true, false] {
+            var about = battery("AC Power", 8)
+            about["Is Charging"] = charging
+            XCTAssertEqual(PowerReading.read([about], hasLid: true).isCharging, charging)
+        }
+        XCTAssertNil(PowerReading.read([battery("AC Power")], hasLid: true).isCharging)
     }
 
     private func on(_ source: PowerReading.Source, _ percent: Int? = nil, _ heat: AwakeConditions.Heat = .normal, lidClosed: Bool = false) -> AwakeConditions {

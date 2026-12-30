@@ -133,7 +133,7 @@ The Touch ID dialog is the system's, and has room for about 260 characters. A re
 - **The helper**: Keynod starts its own program again as `Keynod --awake-guard`, which runs these two commands and `pmset sleepnow`, and ends with the session. It talks to Keynod over its standard input and output, and never opens the vault, the keychain, the socket or the network. Any process of yours can start it too, and gets nothing it couldn't do with the rule itself.
 - **When Keynod is gone**: the helper notices because its input closes, whether Keynod quit, crashed or was killed, and turns sleep back on. It also ends the session by itself, without Keynod, when the time is up, the charger is gone, macOS stops saying whether there is one, or the Mac gets too hot. With **Allow on battery**, chosen for one session at the Mac, it ends it at 20% instead. Keynod says that a session is over only after the system reports that sleep is on.
 - **The mark**: `stay-awake.json` in the data folder says that Keynod turned sleep off. It is written before sleep is turned off and removed after it is back on. A process of yours can write it; all it can cause is that Keynod turns sleep on at its next start. No file can start a session.
-- **What it changes for secrets**: nothing about approvals. A Mac that doesn't sleep doesn't end what ends with sleep, such as the 5-minute window of a repeated `run`; locking the screen still does, and so do their own time limits. Set the screen to lock when the display turns off.
+- **What it changes for secrets**: nothing about approvals. A Mac that doesn't sleep doesn't end what ends with sleep, such as the 5-minute window of a repeated `run`; locking the screen still does, and so do their own time limits. Set the screen to lock when the display turns off. When the lid is closed during a session and the Mac would have gone to sleep without it, Keynod locks the screen within ten seconds.
 - **What remains**: the setting survives a power cut, a forced end of both Keynod and its helper, and a sudoers rule removed during a session, and with it the block on the sleep macOS forces when a Mac overheats or its battery is empty. The limits on battery and heat are the helper's, so they are gone then too. Keynod undoes it when it is opened again, if the rule still allows that. [docs/stay-awake.md](docs/stay-awake.md) says how to turn it off by hand.
 
 ## Development builds
@@ -164,7 +164,7 @@ The DMG on the Releases page is built from a fresh clone of a `v*` tag that is o
 
 - No read timeout on the socket: a stalled connection holds a worker thread until it closes (denial of service only; see above).
 - Handled iPhone commands are remembered in memory only, so one can be replayed within its 10 minutes after a restart (a nuisance; see above).
-- Locking the screen from the iPhone uses a private macOS function (`SACLockScreenImmediate`).
+- Locking the screen, from the iPhone or when the lid is closed during Stay Awake, uses a private macOS function (`SACLockScreenImmediate`). If macOS ever drops it, Keynod turns the display off instead, which locks as you have set it.
 
 ## Reporting vulnerabilities
 

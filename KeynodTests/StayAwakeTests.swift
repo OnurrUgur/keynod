@@ -38,6 +38,7 @@ final class StayAwakeTests: XCTestCase {
         var holds: [FakeHold] = []
         var refusesHolds = false
         var startFails = false
+        var locks = 0
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         var uptime: TimeInterval = 5000
         var patience: TimeInterval = 90
@@ -67,7 +68,7 @@ final class StayAwakeTests: XCTestCase {
                 let link = FakeLink(onEvent)
                 mac.links.append(link)
                 return link
-            }, patience: mac.patience, now: { mac.look() }, uptime: { mac.uptime }, defaults: mac.defaults))
+            }, lockScreen: { mac.locks += 1 }, patience: mac.patience, now: { mac.look() }, uptime: { mac.uptime }, defaults: mac.defaults))
         return (awake, mac)
     }
 
@@ -599,6 +600,16 @@ final class StayAwakeTests: XCTestCase {
         await wait(until: awake.phase == .off)
     }
 
+    func testAllowingTheBatteryDuringASessionCounts() throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        try awake.begin(.minutes(60))
+        try awake.begin(.minutes(60), allowsBattery: true)
+        mac.power = PowerReading(source: .battery, percent: 80)
+        awake.tick()
+        XCTAssertNotNil(awake.session)
+    }
+
     func testARefusedExtensionLeavesTheSessionAlone() throws {
         let (awake, mac) = make()
         mac.hasLid = false
@@ -629,6 +640,53 @@ final class StayAwakeTests: XCTestCase {
         awake.turnOff()
         XCTAssertNil(awake.notice)
         XCTAssertNil(awake.ended, "nothing to say about an end that was asked for")
+    }
+
+    // MARK: Closing the lid
+
+    func testClosingTheLidLocksTheScreenOnceEachTime() async {
+        let (awake, mac) = make()
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        awake.tick()
+        XCTAssertEqual(mac.locks, 0)
+        mac.conditions.isLidClosed = true
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        awake.tick()
+        XCTAssertEqual(mac.locks, 1, "someone may have unlocked it from afar")
+        mac.conditions.isLidClosed = false
+        mac.conditions.closedLidWantsSleep = false
+        awake.tick()
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 2)
+        XCTAssertNotNil(awake.session)
+    }
+
+    func testAClosedMacThatDrivesADisplayIsNotLocked() async {
+        let (awake, mac) = make()
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        mac.conditions.isLidClosed = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 0, "without a session it wouldn't sleep either")
+    }
+
+    func testAMacThatFallsAsleepWhenClosedLocksByItself() async {
+        let (awake, mac) = make()
+        awake.turnOn()
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 0, "nothing covers the lid yet")
+        await report(.on, mac.links[0])
+        XCTAssertEqual(mac.locks, 1)
+        let (other, second) = make()
+        other.turnOn()
+        await report(.notStarted(.needsSetup), second.links[0])
+        second.conditions.closedLidWantsSleep = true
+        other.tick()
+        XCTAssertEqual(second.locks, 0)
     }
 
     // MARK: The menu bar

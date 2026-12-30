@@ -20,7 +20,7 @@ The end is a moment, not a clock reading. It stays the same when you travel to a
 
 ## What it doesn't change
 
-- The display still turns off, and the screen still locks as you have set it. Approvals still need Touch ID or your iPhone. If you leave the Mac, turn on Remote Mode, so that requests go to the iPhone. Remote Mode by itself also keeps an open Mac from falling asleep, on battery too, for as long as it is on; the panel says so.
+- The display still turns off, and the screen still locks as you have set it. Closing the lid locks it too, within ten seconds: the Mac doesn't go to sleep then, so nothing else would ask for your password when someone opens it. That is so whenever closing the lid would have put the Mac to sleep, not with a display on a charger. Approvals still need Touch ID or your iPhone. If you leave the Mac, turn on Remote Mode, so that requests go to the iPhone. Remote Mode by itself also keeps an open Mac from falling asleep, on battery too, for as long as it is on; the panel says so.
 - An update that Keynod installs itself ends the session, because it restarts Keynod. When you check for updates during a session, Keynod says so first. Quitting Keynod ends it too, and it doesn't come back by itself.
 
 ## Power and heat

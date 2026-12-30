@@ -214,7 +214,8 @@ struct AwakePanel: View {
         }
 
         if session.allowsBattery { note("It may run on battery, down to \(AwakeRules.lowBattery)%.") }
-        note("The screen still turns off and locks as you have set it.")
+        note(session.lid == .covered && awake.hasLid ? "The screen still turns off and locks as you have set it. Closing the lid locks it too."
+             : "The screen still turns off and locks as you have set it.")
         switch session.lid {
         case .mustStayOpen(let why):
             warning(why.lidText)

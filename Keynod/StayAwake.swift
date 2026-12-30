@@ -128,6 +128,7 @@ final class StayAwake: ObservableObject {
         /// Stops idle sleep for at most this long. Nil when macOS says no.
         var holdAwake: (TimeInterval) -> AwakeHold?
         var startGuard: (@escaping (AwakeGuard.Event?) -> Void) throws -> AwakeGuardLink
+        var lockScreen: () -> Void
         /// How long an end may take. The guard says so when a step fails, so one that says nothing for this long hangs.
         var patience: TimeInterval = 90
         var now: () -> Date = { Date() }
@@ -143,6 +144,8 @@ final class StayAwake: ObservableObject {
     /// When the session is over on the clock that can't be set.
     private var uptimeEnd: TimeInterval = 0
     private var lastConditions: AwakeConditions?
+    /// Until the lid is opened again.
+    private var isLockedForLid = false
     /// A session that would end with the lid closed isn't wanted.
     private var needsClosedLid = false
     /// Why the session ends, to show once it is over.
@@ -308,6 +311,7 @@ final class StayAwake: ObservableObject {
         guard var session else { return }
         let conditions = world.conditions()
         defer { lastConditions = conditions }
+        lockIfClosed(conditions)
         if world.now() >= session.until || world.uptime() >= uptimeEnd {
             turnOff()
         } else if let stop = rules.ends(conditions, before: lastConditions) {
@@ -323,6 +327,15 @@ final class StayAwake: ObservableObject {
             }
             watch()
         }
+    }
+
+    /// Closing the lid puts a Mac to sleep, and waking it up asks for the password. In a session it stays awake
+    /// instead, and whoever opens the lid would find everything open. Once each time the lid is closed.
+    private func lockIfClosed(_ conditions: AwakeConditions) {
+        guard conditions.closedLidWantsSleep else { return isLockedForLid = false }
+        guard !isLockedForLid, session?.lid == .covered else { return }
+        isLockedForLid = true
+        world.lockScreen()
     }
 
     // MARK: Setup
@@ -412,6 +425,7 @@ final class StayAwake: ObservableObject {
             guard var session else { return } // Stop is already on its way.
             session.lid = .covered
             phase = .on(session)
+            lockIfClosed(world.conditions())
         case .notStarted(let problem)?:
             // The second guard of a session: the first one died and left sleep off.
             if world.mark.exists, world.isSleepOff() != false { return undo() }
@@ -512,6 +526,7 @@ final class StayAwake: ObservableObject {
         restarts = 0
         restoresAnyones = false
         needsClosedLid = false
+        isLockedForLid = false
         lookElsewhere()
         if let endNotice {
             // Whoever left the Mac to work alone comes back hours later.
