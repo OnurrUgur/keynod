@@ -28,8 +28,22 @@ Close it and it doesn't come back by itself; **Set Up Keynod…** in the Keynod 
 To link the command by hand instead:
 
 ```bash
-mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod
-keynod list    # "no secrets" means it works
+link=~/.local/bin/keynod
+mkdir -p ~/.local/bin
+if [ -e "$link" ] || [ -L "$link" ]; then
+  echo "Nothing changed, this exists already:"; ls -ld "$link"
+else
+  ln -s /Applications/Keynod.app/Contents/MacOS/Keynod "$link"
+fi
+```
+
+If it says that something exists already, look at the line it prints. A link to `/Applications/Keynod.app/Contents/MacOS/Keynod` is the right one, and you are done. Anything else, such as a file, a folder or a link to another place, belongs to something else or is out of date. Check what it is and decide yourself whether to remove it, then run the commands again.
+
+Then check which `keynod` your terminal runs:
+
+```bash
+command -v keynod    # should print the path of the link
+keynod list          # "no secrets" means it works
 ```
 
 The DMG gives the Vault, Touch ID, the `keynod` command, Key Catcher, `import` and `keynod.toml`. iPhone approvals (and the Claude Code hooks that go to the iPhone) need the Mac and iPhone apps signed by the same Apple team, so for those build both from source. Why: [RELEASING.md](RELEASING.md#why-the-release-is-mac-only).
