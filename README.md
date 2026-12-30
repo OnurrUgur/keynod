@@ -166,7 +166,7 @@ One iPhone can approve for several Macs signed in to the same iCloud account: on
 
 ## Key Catcher
 
-When enabled (the default), Keynod watches the pasteboard's change count, without recording any clipboard history, and shows a small card that doesn't take focus whenever you copy an API key, token, JWT or PEM private key: Anthropic, OpenAI, OpenRouter, fal.ai, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, AWS, Stripe, Slack, Google, Supabase, Resend, Linear, DigitalOcean, npm, PyPI, Figma, Sentry, PostHog, Doppler and Telegram bot tokens. The shapes are listed in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json); adding a provider is one entry and a test ([how](CONTRIBUTING.md#add-a-provider-to-key-catcher)).
+When enabled (the default), Keynod watches the pasteboard's change count, without recording any clipboard history, and shows a small card that doesn't take focus whenever you copy an API key, token, JWT or PEM private key: Anthropic, OpenAI, OpenRouter, fal.ai, Groq, Perplexity, Replicate, Hugging Face, ElevenLabs, GitHub, GitLab (access tokens), AWS, Stripe, Slack, Google, Supabase (access tokens and secret API keys), Resend, Linear, Notion (API tokens), DigitalOcean, Cloudflare (user and account API tokens), npm, Vercel (personal access tokens), PyPI, Figma, Sentry, PostHog, Doppler and Telegram bot tokens. It matches the documented shapes of these, not every credential a provider issues, and doesn't check whether a key works. The shapes are listed in [`Keynod/KeyCatcherRules.json`](Keynod/KeyCatcherRules.json); adding a provider is one entry and a test ([how](CONTRIBUTING.md#add-a-provider-to-key-catcher)).
 
 ## Compared with other tools
 
