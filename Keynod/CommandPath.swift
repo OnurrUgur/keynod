@@ -44,12 +44,13 @@ enum CommandPath {
                     startedAs: CommandLine.arguments.first)
     }
 
-    /// What to do when there is no link, whichever way the app was installed.
+    /// What to do when there is no link, whichever way the app was installed. `ln` without `-f`: a file or
+    /// link that is there already stays, and `-n` keeps it from following a link to a folder.
     static func howToLink(name: String = DevMode.commandName, executable: String?) -> String {
         guard let executable, !executable.hasPrefix("/Volumes/"), !executable.contains("/AppTranslocation/") else {
             return "move Keynod to Applications and open it from there first"
         }
-        return "link it first: `mkdir -p ~/.local/bin && ln -sf \(ClaudeHooks.shellQuoted(executable)) ~/.local/bin/\(name)`"
+        return "link it first: `mkdir -p ~/.local/bin && ln -sn \(ClaudeHooks.shellQuoted(executable)) ~/.local/bin/\(name)`"
     }
 
     /// For a line to paste: the home folder as `~`, unless the path needs quotes.

@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- The command Keynod suggests for linking `keynod` by hand no longer replaces a file or link that is already there.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added
