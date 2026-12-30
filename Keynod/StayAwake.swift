@@ -161,8 +161,12 @@ final class StayAwake: ObservableObject {
     /// Why the session ends, to show once it is over.
     private var endNotice: String?
     /// When someone at this Mac last started, changed or ended a session. What was asked for on an iPhone before
-    /// that, and arrives later, is out of date.
-    private(set) var changedHere: Date?
+    /// that, and arrives later, is out of date. Saved: Keynod may be opened again in between.
+    private(set) var changedHere: Date? {
+        get { world.defaults.object(forKey: Self.changedKey) as? Date }
+        set { world.defaults.set(newValue, forKey: Self.changedKey) }
+    }
+    private static let changedKey = "stayAwakeChangedHere"
 
     /// How the last session ended, when nobody asked for that. Until the next one starts.
     struct Ended: Equatable {
@@ -204,6 +208,7 @@ final class StayAwake: ObservableObject {
     /// False when sleep is still off by then. `isLoggingOut`: a closed Mac isn't put to sleep, which would hold up a restart.
     @discardableResult func stop(isLoggingOut: Bool = false) -> Bool {
         guard phase != .off || isOffAgain else { return true }
+        changedHere = world.now()
         letGo()
         if let link {
             if isLoggingOut { link.send(.skipSleep) }

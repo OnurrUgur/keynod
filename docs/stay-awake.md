@@ -23,7 +23,7 @@ On a [paired iPhone](install.md#with-the-iphone-app), **Keep awake…** on the M
 The Mac decides, with the same limits as for a session started there, and answers. Until then the card says "Waiting for your Mac…", and after 45 seconds that there is no answer yet. If the Mac refuses, the card says why. It also says when a session lasts only while the lid is open, when it may use the battery, and when normal sleep couldn't be turned back on.
 
 - A Mac that is asleep or offline doesn't get the command. One that arrives more than a few minutes late starts nothing. One that you gave before someone started, changed or stopped a session at the Mac changes nothing there.
-- During a session the Mac reports every five minutes. When it stops, the card says when it was last heard from. Don't rely on the session then: the Mac may have lost power.
+- During a session the Mac reports every five minutes. When it stops for longer than twelve, the card shows the end only as the Mac's last report, and says when that was. Don't rely on the session then: the Mac may have lost power.
 - Only one of the two apps newer than 0.6.0? Then the iPhone has the older button, **Keep awake overnight**, until the next 09:00 and only on a charger. On a laptop it needs the [setup](#setup).
 
 ## What it doesn't change

@@ -16,6 +16,7 @@ extension LinkAnswer {
         default:
             switch action {
             case "sleep": "The Mac can\u{2019}t sleep, because sleep is still turned off on it."
+            case "lock": "The Mac couldn\u{2019}t lock its screen. It turned the display off instead, which locks it only as you have set it there."
             case "awake-off": "The Mac couldn\u{2019}t turn normal sleep back on yet. It keeps trying."
             default: "The Mac couldn\u{2019}t do that."
             }

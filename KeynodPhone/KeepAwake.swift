@@ -25,8 +25,8 @@ struct KeepAwakeControls: View {
                                 .frame(maxWidth: .infinity)
                         }
                     }
-                    if let asked = state.asked.last { waiting(asked, now: context.date) }
-                    if let problem = state.commandProblem, problem.isShown(now: context.date) {
+                    if let asked = state.talk.asked.last { waiting(asked, now: context.date) }
+                    if let problem = state.talk.problem, problem.isShown(now: context.date) {
                         note(problem.text, symbol: "exclamationmark.triangle")
                     }
                 } else {
@@ -37,15 +37,15 @@ struct KeepAwakeControls: View {
         .sheet(isPresented: $isPicking) {
             KeepAwakeSheet(awake: state.awake, macName: macName) { set($0, $1) }
         }
-        .onChange(of: state.commandProblem?.text) { _, problem in
+        .onChange(of: state.talk.problem?.text) { _, problem in
             if let problem { say(problem) }
         }
         .onChange(of: state.awake) { old, new in
             guard let old, let new else { return }
             tell(old, new)
         }
-        .task(id: state.asked.last?.id) {
-            guard let asked = state.asked.last, asked.wait() == .waiting else { return }
+        .task(id: state.talk.asked.last?.id) {
+            guard let asked = state.talk.asked.last, asked.wait() == .waiting else { return }
             try? await Task.sleep(for: .seconds(asked.at.addingTimeInterval(Link.answerWait).timeIntervalSinceNow))
             if !Task.isCancelled { say(noAnswerYet) }
         }
@@ -68,8 +68,15 @@ struct KeepAwakeControls: View {
 
     @ViewBuilder private func session(_ awake: LinkAwake, end: Date, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Awake until \(AwakeText.short(end, now: now))", systemImage: "moon.fill")
-                .font(.headline)
+            // Nobody knows about a Mac that has stopped reporting, so it doesn't look like one that is awake.
+            if awake.isStale(now: now) {
+                Label("Last report: awake until \(AwakeText.short(end, now: now))", systemImage: "moon")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Label("Awake until \(AwakeText.short(end, now: now))", systemImage: "moon.fill")
+                    .font(.headline)
+            }
             if let there = AwakeText.clock(end, elsewhere: awake.zone) {
                 note("\(there) on the Mac")
             }
@@ -226,7 +233,7 @@ private struct KeepAwakeSheet: View {
                          : "Without this, the Mac needs a charger, and unplugging it ends the session.")
                 }
             }
-            .navigationTitle(isRunning ? "Change" : "Keep \(macName ?? "Mac") Awake")
+            .navigationTitle("Keep \(macName ?? "Mac") Awake")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

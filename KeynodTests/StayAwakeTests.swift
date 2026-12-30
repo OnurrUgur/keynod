@@ -365,6 +365,19 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(awake.changedHere, mac.now)
     }
 
+    func testWhatSomeoneDidHereIsRememberedAfterARestartOfKeynod() async throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        awake.stop()
+        XCTAssertNil(awake.changedHere, "nothing was ended")
+        try awake.begin(.minutes(60))
+        mac.pass(10)
+        awake.stop() // Quitting ends the session.
+        let (again, _) = make(mac)
+        again.start()
+        XCTAssertEqual(again.changedHere, mac.now)
+    }
+
     func testSleepFromTheIPhoneNeedsAMacThatCanSleep() async {
         let (awake, mac) = make()
         var canSleep = await awake.letSleep()

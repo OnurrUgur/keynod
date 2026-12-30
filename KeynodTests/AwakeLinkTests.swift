@@ -185,54 +185,118 @@ final class AwakeLinkTests: XCTestCase {
         XCTAssertFalse(LinkAwake(until: nil, at: now, answers: []).isStale(now: now.addingTimeInterval(86400)))
     }
 
+    // MARK: What the card says about commands
+
+    private func asked(_ action: String = "awake-set", _ offset: TimeInterval = 0) -> LinkAsked {
+        LinkAsked(id: UUID(), action: action, at: now.addingTimeInterval(offset))
+    }
+    private func answer(_ asked: LinkAsked, _ result: String = LinkAnswer.done) -> LinkAnswer { LinkAnswer(id: asked.id, result: result) }
+    private func talk(_ asked: LinkAsked...) -> LinkTalk {
+        var talk = LinkTalk()
+        asked.forEach { talk.ask($0) }
+        return talk
+    }
+    /// A report of the Mac, `offset` seconds after `now`, with a session for this many minutes.
+    private func report(_ minutes: Double? = nil, lidOpen: Bool = false, stuck: Bool? = nil, _ answers: [LinkAnswer] = [], at offset: TimeInterval = 1) -> LinkAwake {
+        let end = minutes.map { now.addingTimeInterval($0 * 60) }
+        return LinkAwake(until: lidOpen ? nil : end, at: now.addingTimeInterval(offset), lidOpenUntil: lidOpen ? end : nil, stuck: stuck, answers: answers)
+    }
+
     func testTheCardSaysWhatCameOfTheLastCommands() {
-        let start = LinkAsked(id: UUID(), action: "awake-set", at: now)
-        let again = LinkAsked(id: UUID(), action: "awake-set", at: now.addingTimeInterval(300))
-        let lock = LinkAsked(id: UUID(), action: "lock", at: now.addingTimeInterval(1))
-        func answer(_ asked: LinkAsked, _ result: String) -> LinkAnswer { LinkAnswer(id: asked.id, result: result) }
+        let start = asked(), again = asked("awake-set", 300), lock = asked("lock", 1)
         let unplugged = answer(start, LinkAnswer.unplugged)
 
-        var outcome = LinkAsked.settle([start], with: [])
-        XCTAssertEqual(outcome.left, [start])
-        XCTAssertNil(outcome.problem)
+        var card = talk(start)
+        card.hear(report(), after: nil, seen: now, now: now)
+        XCTAssertEqual(card.asked, [start])
+        XCTAssertNil(card.problem)
         // The lock worked, but that is no reason to hide why the session didn't start.
-        outcome = LinkAsked.settle([start, lock], with: [unplugged, answer(lock, LinkAnswer.done)])
-        XCTAssertEqual(outcome.left, [])
-        XCTAssertEqual(outcome.problem, .some(unplugged.problem(with: "awake-set")))
+        card = talk(start, lock)
+        card.hear(report(nil, [unplugged, answer(lock)]), after: nil, seen: now, now: now)
+        XCTAssertEqual(card.asked, [])
+        XCTAssertEqual(card.problem?.text, unplugged.problem(with: "awake-set"))
         // The first try was too late, the second one worked.
-        outcome = LinkAsked.settle([start, again], with: [answer(again, LinkAnswer.done), answer(start, LinkAnswer.late)])
-        XCTAssertEqual(outcome.left, [])
-        XCTAssertEqual(outcome.problem, .some(nil))
+        card = talk(start, again)
+        card.hear(report(60, [answer(again), answer(start, LinkAnswer.late)]), after: nil, seen: now, now: now)
+        XCTAssertEqual(card, LinkTalk())
         // The first one's answer was lost.
-        outcome = LinkAsked.settle([start, again, lock], with: [answer(again, LinkAnswer.done)])
-        XCTAssertEqual(outcome.left, [lock])
+        card = talk(start, again, lock)
+        card.hear(report(60, [answer(again)]), after: nil, seen: now, now: now)
+        XCTAssertEqual(card.asked, [lock])
     }
 
     func testTheCardStopsWaiting() {
-        let asked = LinkAsked(id: UUID(), action: "awake-off", at: now)
-        func wait(_ seconds: TimeInterval) -> LinkAsked.Wait { asked.wait(now: now.addingTimeInterval(seconds)) }
+        let stop = asked("awake-off")
+        func wait(_ seconds: TimeInterval) -> LinkAsked.Wait { stop.wait(now: now.addingTimeInterval(seconds)) }
         XCTAssertEqual([wait(0), wait(44), wait(45), wait(719), wait(720)], [.waiting, .waiting, .noAnswer, .noAnswer, .never])
-        // The Mac reports again and doesn't mention it, so it never got there.
-        func isOver(_ seconds: TimeInterval) -> Bool { asked.isOver(by: LinkAwake(until: nil, at: now.addingTimeInterval(seconds), answers: [])) }
-        XCTAssertFalse(isOver(600))
-        XCTAssertTrue(isOver(721))
+        // The Mac goes on with its session and doesn't mention the command, so it never got there.
+        var card = talk(stop)
+        card.hear(report(600, at: 600), after: nil, seen: now, now: now)
+        XCTAssertEqual(card.asked, [stop])
+        card.hear(report(600, at: 721), after: nil, seen: now, now: now)
+        XCTAssertEqual(card.asked, [])
+        XCTAssertNotNil(card.problem, "a Stop that came to nothing is never forgotten without a word")
+        // The session is over, so nobody misses the answer.
+        card = talk(stop)
+        card.hear(report(at: 721), after: nil, seen: now, now: now)
+        XCTAssertEqual(card, LinkTalk())
     }
 
     func testTheLastProblemGoesOnceItIsSolved() {
-        func state(_ minutes: Double?, lidOpen: Bool = false, stuck: Bool? = nil) -> LinkAwake {
-            let end = minutes.map { now.addingTimeInterval($0 * 60) }
-            return LinkAwake(until: lidOpen ? nil : end, at: now, lidOpenUntil: lidOpen ? end : nil, stuck: stuck, answers: [])
+        /// Whether the card still says it when `new` follows `old`.
+        func stays(_ action: String, _ new: LinkAwake, after old: LinkAwake?) -> Bool {
+            let one = asked(action)
+            var card = talk(one)
+            card.hear(report(60, [answer(one, LinkAnswer.failed)]), after: report(60), seen: now, now: now)
+            XCTAssertNotNil(card.problem)
+            card.hear(new, after: old, seen: now, now: now)
+            return card.problem != nil
         }
-        func isBetter(_ new: LinkAwake, than old: LinkAwake?) -> Bool { new.isBetter(than: old, now: now) }
-        XCTAssertTrue(isBetter(state(60), than: state(nil)))
-        XCTAssertTrue(isBetter(state(60), than: state(-1)), "the last one is over")
-        XCTAssertTrue(isBetter(state(60, lidOpen: true), than: state(nil)))
-        XCTAssertTrue(isBetter(state(nil), than: state(60, stuck: true)))
-        // A change that didn't work: the session is still the same one.
-        XCTAssertFalse(isBetter(state(60), than: state(60)))
-        XCTAssertFalse(isBetter(state(nil), than: state(60)))
-        XCTAssertFalse(isBetter(state(60, stuck: true), than: state(nil)))
-        XCTAssertFalse(isBetter(state(60), than: nil), "right after the app was opened")
+        XCTAssertFalse(stays("awake-set", report(60), after: report()))
+        XCTAssertFalse(stays("awake-set", report(60), after: report(-1)), "the last one is over")
+        XCTAssertFalse(stays("awake-set", report(60, lidOpen: true), after: report()))
+        XCTAssertFalse(stays("sleep", report(), after: report(60, stuck: true)))
+        XCTAssertFalse(stays("awake-off", report(), after: report(60)), "it was over a little later")
+        XCTAssertTrue(stays("awake-set", report(60), after: report(60)), "a change: the session is still the same one")
+        XCTAssertTrue(stays("awake-set", report(), after: report(60)))
+        XCTAssertTrue(stays("awake-off", report(60, stuck: true), after: report(60)))
+        XCTAssertTrue(stays("awake-set", report(60), after: nil), "right after the app was opened")
+        XCTAssertTrue(stays("lock", report(60), after: report()))
+    }
+
+    func testARefusalInTheReportThatShowsTheSessionIsSaid() {
+        let start = asked(), change = asked("awake-set", 1)
+        var card = talk(start, change)
+        card.hear(report(60, [answer(start), answer(change, LinkAnswer.unplugged)]), after: report(), seen: now, now: now)
+        XCTAssertNotNil(card.problem)
+    }
+
+    func testACommandThatWasNotSentStaysOnTheCard() {
+        let start = asked()
+        var card = talk(start)
+        card.notSent(start, why: "offline", seen: now)
+        XCTAssertEqual(card.asked, [])
+        XCTAssertEqual(card.problem?.text.contains("offline"), true)
+        card.ask(asked())
+        XCTAssertNil(card.problem, "the next try starts afresh")
+        // iCloud reports an error, but the Mac has answered already.
+        card = talk(start)
+        card.hear(report(60, [answer(start)]), after: nil, seen: now, now: now)
+        card.notSent(start, why: "offline", seen: now)
+        XCTAssertEqual(card, LinkTalk())
+    }
+
+    func testAProblemIsShownForFiveMinutesFromWhenSomeoneCanSeeIt() throws {
+        let start = asked()
+        var card = talk(start)
+        card.hear(report(nil, [answer(start, LinkAnswer.hot)]), after: nil, seen: nil, now: now)
+        // iOS ends the app, and it is opened again later.
+        card = try LinkCoding.decode(LinkTalk.self, from: LinkCoding.encode(card))
+        XCTAssertEqual(card.problem?.isShown(now: now.addingTimeInterval(86400)), true)
+        card.see(now: now.addingTimeInterval(86400))
+        card.see(now: now.addingTimeInterval(86500))
+        XCTAssertEqual(card.problem?.isShown(now: now.addingTimeInterval(86400 + 299)), true)
+        XCTAssertEqual(card.problem?.isShown(now: now.addingTimeInterval(86400 + 300)), false)
     }
 
     func testEveryProblemHasWords() {
@@ -246,7 +310,7 @@ final class AwakeLinkTests: XCTestCase {
         XCTAssertFalse(known.contains(nil))
         // From a newer Mac: a problem all the same, and none of its words are shown.
         XCTAssertEqual(problem("something <new>"), problem(LinkAnswer.failed))
-        XCTAssertNotEqual(problem(LinkAnswer.failed, "sleep"), problem(LinkAnswer.failed, "awake-off"))
+        XCTAssertEqual(Set(["sleep", "awake-off", "lock", "awake-set"].map { problem(LinkAnswer.failed, $0) }).count, 4)
     }
 
     func testTheMacsTimeIsShownOnlyWhenItDiffers() throws {

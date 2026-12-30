@@ -183,9 +183,11 @@ final class PhoneLink {
     private var awakeDirty = false
     private var awakeFlushing = false
     private var awakeSent: ContinuousClock.Instant?
-    /// What came of the iPhone's last commands.
-    private var answers: [LinkAnswer] = []
+    /// What came of the iPhone's last commands. Saved: one that was refused must not run after a restart either.
+    private var answers: [LinkAnswer] = UserDefaults.standard.data(forKey: answersKey)
+        .flatMap { try? LinkCoding.decode([LinkAnswer].self, from: $0) } ?? []
     private static let answersKept = 8
+    private static let answersKey = "phoneCommandAnswers"
     /// When the newest command that ran was given. Saved: a command must not run again after a restart.
     private static let newestCommandKey = "newestPhoneCommand"
 
@@ -315,6 +317,7 @@ final class PhoneLink {
             awakeDirty = true
         }
         UserDefaults.standard.removeObject(forKey: Self.newestCommandKey)
+        UserDefaults.standard.removeObject(forKey: Self.answersKey)
     }
 
     func unpair() {
@@ -481,7 +484,6 @@ final class PhoneLink {
         defer{gate.finish(permit)}
         refreshKeepAwake()
         repeatAwake()
-        await flushAwake()
         if let phone,let mac=try? macSigner() {
             let cloud=self.cloud(for:phone)
             if let records=try? await listZone(cloud) {
@@ -489,6 +491,8 @@ final class PhoneLink {
                 await runCommands(in:records,phone:phone,cloud:cloud)
             }
         }
+        // After the commands: the iPhone takes a report without their answers for "it never got here".
+        await flushAwake()
     }
 
     private func listZone(_ cloud: LinkCloud) async throws -> [CKRecord] {
@@ -569,6 +573,7 @@ final class PhoneLink {
         await answer(sorted.refused)
         var sleeps = false
         for command in sorted.run {
+            guard self.phone == phone else { return } // Unpaired meanwhile.
             // The lid may have been closed since they were read, or someone sat down at this Mac.
             if let result = command.refusal(changedHere: await StayAwake.shared.changedHere) {
                 await answer([LinkAnswer(id: command.id, result: result)])
@@ -597,6 +602,7 @@ final class PhoneLink {
             let new = new.filter { one in !answers.contains { $0.id == one.id } }
             guard !new.isEmpty else { return false }
             answers = Array((answers + new).suffix(Self.answersKept))
+            UserDefaults.standard.set(try? LinkCoding.encode(answers), forKey: Self.answersKey)
             awakeDirty = true
             return true
         }
@@ -607,8 +613,7 @@ final class PhoneLink {
     private func perform(_ command: LinkCommand) async -> String {
         switch command.action {
         case "lock":
-            ScreenLock.lock()
-            return LinkAnswer.done
+            return ScreenLock.lock() ? LinkAnswer.done : LinkAnswer.failed
         case "sleep":
             // macOS refuses every sleep during a session, this one too.
             guard await StayAwake.shared.letSleep() else {

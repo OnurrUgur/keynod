@@ -256,7 +256,7 @@ struct LinkAnswer: Codable, Equatable {
 }
 
 /// A command that the iPhone sent and the Mac hasn't answered.
-struct LinkAsked: Equatable {
+struct LinkAsked: Codable, Equatable {
     let id: UUID
     let action: String
     let at: Date
@@ -274,24 +274,6 @@ struct LinkAsked: Equatable {
 
     /// The Mac reported something after that, so there is nothing left to wait for.
     func isOver(by state: LinkAwake) -> Bool { state.at.timeIntervalSince(at) > Self.expires }
-
-    /// What is left after the Mac's `answers`, oldest first, and what the card has to say now: a problem, or
-    /// `.some(nil)` to take back the last one. Nil when the answers change nothing there.
-    static func settle(_ asked: [LinkAsked], with answers: [LinkAnswer]) -> (left: [LinkAsked], problem: String??) {
-        var settled = 0, problem: String??
-        for (index, one) in asked.enumerated() {
-            guard let answer = answers.last(where: { $0.id == one.id }) else { continue }
-            // The Mac runs them in order, so an older one without an answer won't get any.
-            settled = index + 1
-            if let text = answer.problem(with: one.action) {
-                problem = .some(text)
-            } else if one.action.hasPrefix("awake") {
-                // Whatever went wrong before, this one worked. A lock says nothing about that.
-                problem = .some(nil)
-            }
-        }
-        return (Array(asked.dropFirst(settled)), problem)
-    }
 }
 
 /// The iPhone's answer to one request.
@@ -460,12 +442,6 @@ struct LinkAwake: Codable, Equatable {
     func replaces(_ current: LinkAwake?, now: Date = Date()) -> Bool {
         guard let current else { return true }
         return self != current && (at > current.at || current.isFromTheFuture(now: now))
-    }
-
-    /// Whether this one, after `last`, shows that the last problem is gone: a session is there, or sleep is back on.
-    func isBetter(than last: LinkAwake?, now: Date = Date()) -> Bool {
-        guard stuck != true, let last else { return false }
-        return last.stuck == true || last.sessionEnd(now: now) == nil && sessionEnd(now: now) != nil
     }
 
     /// The time the Mac stays awake until; nil when it is off or that time has passed.

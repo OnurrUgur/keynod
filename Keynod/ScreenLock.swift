@@ -2,8 +2,9 @@ import Foundation
 
 /// Locks the screen at once, as Lock Screen in the Apple menu does, whatever the settings say about when to ask for the password.
 enum ScreenLock {
-    static func lock() {
-        guard !lockNow() else { return }
+    /// False when it could only turn the display off, which locks as the user has set it.
+    @discardableResult static func lock() -> Bool {
+        guard !lockNow() else { return true }
         NSLog("Keynod: couldn\u{2019}t lock the screen directly, turning the display off instead")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
@@ -11,6 +12,7 @@ enum ScreenLock {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { NSLog("%@", "Keynod: could not turn the display off: \(error)") }
+        return false
     }
 
     /// A private function of macOS (see SECURITY.md, "Known limitations").
