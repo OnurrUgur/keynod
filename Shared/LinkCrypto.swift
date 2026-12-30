@@ -404,7 +404,7 @@ enum LinkFlow {
     }
 
     /// Mac: accepts a command signed by the paired phone while it is fresh.
-    /// The caller runs each once (`LinkCommand.next`).
+    /// The caller runs each once (`LinkCommand.sort`).
     static func checkCommand(payload: Data, signature: Data, phone: PairedPhone, now: Date = Date()) throws -> LinkCommand {
         let command = try readCommand(payload: payload, signature: signature, phone: phone)
         guard command.refusal(now: now) == nil else { throw LinkError.expired }

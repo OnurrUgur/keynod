@@ -8,6 +8,8 @@ struct AwakeConditions: Equatable {
     var power: PowerReading
     var heat = Heat.normal
     var isLidClosed = false
+    /// The lid is closed, and nothing but the session keeps this Mac from sleeping (such as a display on a charger).
+    var closedLidWantsSleep = false
 }
 
 /// When a session may start and has to end, whatever its time. The guard and the app use the same rules.
@@ -64,7 +66,8 @@ extension AwakeConditions {
         case .serious: .serious
         default: .normal
         }
-        return AwakeConditions(power: .current(), heat: heat, isLidClosed: SystemSleepSwitch.isLidClosed)
+        return AwakeConditions(power: .current(), heat: heat, isLidClosed: SystemSleepSwitch.isLidClosed,
+                               closedLidWantsSleep: SystemSleepSwitch().closedLidWantsSleep)
     }
 }
 #endif

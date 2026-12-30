@@ -183,9 +183,11 @@ final class PhoneLink {
     private var awakeDirty = false
     private var awakeFlushing = false
     private var awakeSent: ContinuousClock.Instant?
-    /// What came of the iPhone's last commands.
-    private var answers: [LinkAnswer] = []
+    /// What came of the iPhone's last commands. Saved: one that was refused must not run after a restart either.
+    private var answers: [LinkAnswer] = UserDefaults.standard.data(forKey: answersKey)
+        .flatMap { try? LinkCoding.decode([LinkAnswer].self, from: $0) } ?? []
     private static let answersKept = 8
+    private static let answersKey = "phoneCommandAnswers"
     /// When the newest command that ran was given. Saved: a command must not run again after a restart.
     private static let newestCommandKey = "newestPhoneCommand"
 
@@ -315,6 +317,7 @@ final class PhoneLink {
             awakeDirty = true
         }
         UserDefaults.standard.removeObject(forKey: Self.newestCommandKey)
+        UserDefaults.standard.removeObject(forKey: Self.answersKey)
     }
 
     func unpair() {
@@ -481,7 +484,6 @@ final class PhoneLink {
         defer{gate.finish(permit)}
         refreshKeepAwake()
         repeatAwake()
-        await flushAwake()
         if let phone,let mac=try? macSigner() {
             let cloud=self.cloud(for:phone)
             if let records=try? await listZone(cloud) {
@@ -489,6 +491,8 @@ final class PhoneLink {
                 await runCommands(in:records,phone:phone,cloud:cloud)
             }
         }
+        // After the commands: the iPhone takes a report without their answers for "it never got here".
+        await flushAwake()
     }
 
     private func listZone(_ cloud: LinkCloud) async throws -> [CKRecord] {
@@ -551,16 +555,11 @@ final class PhoneLink {
     private func runCommands(in records: [CKRecord], phone: PairedPhone, cloud: LinkCloud) async {
         // Going to sleep: later is soon enough, and by then a command may be too old.
         guard !lock.withLock({ asleep }) else { return }
-        var commands: [LinkCommand] = [], refused: [LinkAnswer] = []
+        var commands: [LinkCommand] = []
         for record in records where record.recordType == Link.RecordType.command {
             if let payload = record.data(Link.Field.payload), let signature = record.data(Link.Field.signature) {
                 do {
-                    let command = try LinkFlow.readCommand(payload: payload, signature: signature, phone: phone)
-                    if let result = command.refusal() {
-                        refused.append(LinkAnswer(id: command.id, result: result))
-                    } else {
-                        commands.append(command)
-                    }
+                    commands.append(try LinkFlow.readCommand(payload: payload, signature: signature, phone: phone))
                 } catch {
                     NSLog("%@", "Keynod iPhone: dropped command that didn't verify: \(error)")
                 }
@@ -569,16 +568,14 @@ final class PhoneLink {
         }
         let defaults = UserDefaults.standard
         let newest = (defaults.object(forKey: Self.newestCommandKey) as? TimeInterval).map(Date.init(timeIntervalSinceReferenceDate:))
-        let toRun = LinkCommand.next(commands, after: newest)
-        // Overtaken by a newer one. (With the same time, it is the newest itself: it ran.)
-        for command in commands where !toRun.contains(command) && command.at != newest {
-            refused.append(LinkAnswer(id: command.id, result: LinkAnswer.late))
-        }
-        await answer(refused)
+        let sorted = LinkCommand.sort(commands, after: newest, answered: Set(lock.withLock { answers.map(\.id) }),
+                                      changedHere: await StayAwake.shared.changedHere)
+        await answer(sorted.refused)
         var sleeps = false
-        for command in toRun {
-            // The lid may have been closed since they were read.
-            if let result = command.refusal() {
+        for command in sorted.run {
+            guard self.phone == phone else { return } // Unpaired meanwhile.
+            // The lid may have been closed since they were read, or someone sat down at this Mac.
+            if let result = command.refusal(changedHere: await StayAwake.shared.changedHere) {
                 await answer([LinkAnswer(id: command.id, result: result)])
                 continue
             }
@@ -595,6 +592,7 @@ final class PhoneLink {
         guard sleeps else { return }
         // Last, because this Mac can't answer once it sleeps. Another write may be on its way.
         for _ in 0..<30 where lock.withLock({ awakeDirty || awakeFlushing }) { try? await Task.sleep(for: .milliseconds(100)) }
+        guard await StayAwake.shared.phase == .off else { return } // Someone started a session meanwhile.
         Self.runTool("/usr/bin/pmset", ["sleepnow"])
     }
 
@@ -604,6 +602,7 @@ final class PhoneLink {
             let new = new.filter { one in !answers.contains { $0.id == one.id } }
             guard !new.isEmpty else { return false }
             answers = Array((answers + new).suffix(Self.answersKept))
+            UserDefaults.standard.set(try? LinkCoding.encode(answers), forKey: Self.answersKey)
             awakeDirty = true
             return true
         }
@@ -614,12 +613,11 @@ final class PhoneLink {
     private func perform(_ command: LinkCommand) async -> String {
         switch command.action {
         case "lock":
-            if !Self.lockScreen() { Self.runTool("/usr/bin/pmset", ["displaysleepnow"]) }
-            return LinkAnswer.done
+            return ScreenLock.lock() ? LinkAnswer.done : LinkAnswer.failed
         case "sleep":
             // macOS refuses every sleep during a session, this one too.
-            guard await StayAwake.shared.end() else {
-                NSLog("Keynod iPhone: can't sleep, because sleep could not be turned back on")
+            guard await StayAwake.shared.letSleep() else {
+                NSLog("Keynod iPhone: can't sleep, because sleep is still turned off")
                 return LinkAnswer.failed
             }
             return LinkAnswer.done
@@ -636,16 +634,6 @@ final class PhoneLink {
             NSLog("%@", "Keynod iPhone: ignored unknown command (\(command.action.prefix(24)))")
             return LinkAnswer.failed
         }
-    }
-
-    private static func lockScreen() -> Bool {
-        guard let library = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY) else {
-            return false
-        }
-        defer { dlclose(library) }
-        guard let symbol = dlsym(library, "SACLockScreenImmediate") else { return false }
-        typealias LockScreen = @convention(c) () -> Int32
-        return unsafeBitCast(symbol, to: LockScreen.self)() == 0
     }
 
     private static func runTool(_ path: String, _ arguments: [String]) {

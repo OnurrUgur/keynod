@@ -246,7 +246,7 @@ private struct StayAwakeTopBarButton: View {
         .onHover { hovering = $0 }
         .help("Keep Mac Awake")
         .accessibilityLabel("Keep Mac Awake")
-        .accessibilityValue(status ?? "Off")
+        .accessibilityValue(awake.spokenStatus)
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             AwakePanel()
                 .padding(14)

@@ -81,6 +81,28 @@ final class StayAwake: ObservableObject {
         }
         return state
     }
+    /// What the menu bar shows, by the shape of its icon alone.
+    enum Sign: Equatable {
+        case off
+        case awake
+        /// Only while the lid is open.
+        case lidOpen
+        case stuck
+    }
+
+    nonisolated static func sign(_ phase: Phase) -> Sign {
+        switch phase {
+        case .off: .off
+        case .ending(let until): until == nil ? .off : .awake
+        case .stuck: .stuck
+        case .on(let session):
+            switch session.lid {
+            case .asking: .off
+            case .covered: .awake
+            case .mustStayOpen: .lidOpen
+            }
+        }
+    }
     var session: Session? { if case .on(let session) = phase { session } else { nil } }
     var isStuck: Bool { if case .stuck = phase { true } else { false } }
     var untilText: String? { until.map { AwakeText.clock($0) } }
@@ -92,12 +114,13 @@ final class StayAwake: ObservableObject {
 
     nonisolated static let setupFile = "/etc/sudoers.d/keynod-pmset"
     /// For the user to run in Terminal. `visudo` refuses a rule that it can't read, and asks `VISUAL` before `EDITOR`.
+    /// It adds a line, so the rule of another account on this Mac stays. The same line twice does no harm.
     nonisolated static func setupCommand(user: String, id: UInt32) -> String {
         // In a rule, a name with a space or a backslash (a company account) would need escaping. A number doesn't.
         let isPlain = user.range(of: "^[A-Za-z_][A-Za-z0-9_.-]*$", options: .regularExpression) != nil
         let who = isPlain && user != "ALL" ? user : "#\(id)"
         return "echo '\(who) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0'"
-            + " | sudo VISUAL=tee EDITOR=tee visudo -f \(setupFile)"
+            + " | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f \(setupFile)"
     }
 
     /// Keynod 0.6.0 and older kept the end of a session here, and nothing else.
@@ -113,6 +136,11 @@ final class StayAwake: ObservableObject {
         /// Stops idle sleep for at most this long. Nil when macOS says no.
         var holdAwake: (TimeInterval) -> AwakeHold?
         var startGuard: (@escaping (AwakeGuard.Event?) -> Void) throws -> AwakeGuardLink
+        var lockScreen: () -> Void
+        /// How long an end may take. The guard says so when a step fails, so one that says nothing for this long hangs.
+        var patience: TimeInterval = 90
+        /// How long the iPhone's command waits for a session to start. Several calls of sudo fit into it.
+        var startPatience: TimeInterval = 45
         var now: () -> Date = { Date() }
         /// Seconds on a clock that goes on while the Mac sleeps and that setting the time doesn't change.
         var uptime: () -> TimeInterval
@@ -126,14 +154,33 @@ final class StayAwake: ObservableObject {
     /// When the session is over on the clock that can't be set.
     private var uptimeEnd: TimeInterval = 0
     private var lastConditions: AwakeConditions?
+    /// Until the lid is opened again.
+    private var isLockedForLid = false
     /// A session that would end with the lid closed isn't wanted.
     private var needsClosedLid = false
     /// Why the session ends, to show once it is over.
     private var endNotice: String?
+    /// When someone at this Mac last started, changed or ended a session. What was asked for on an iPhone before
+    /// that, and arrives later, is out of date. Saved: Keynod may be opened again in between.
+    private(set) var changedHere: Date? {
+        get { world.defaults.object(forKey: Self.changedKey) as? Date }
+        set { world.defaults.set(newValue, forKey: Self.changedKey) }
+    }
+    private static let changedKey = "stayAwakeChangedHere"
+
+    /// How the last session ended, when nobody asked for that. Until the next one starts.
+    struct Ended: Equatable {
+        let why: String
+        let at: Date
+    }
+    @Published private(set) var ended: Ended?
 
     private var link: AwakeGuardLink?
     /// Tells the events of the current guard from those of an earlier one.
     private var linkNumber = 0
+    /// Which answer the guard owes: that the session has begun, or whether sleep is back on.
+    private var awaited: Int?
+    private var questions = 0
     private var restarts = 0
     /// The user asked for normal sleep, so it doesn't matter who turned it off.
     private var restoresAnyones = false
@@ -158,24 +205,43 @@ final class StayAwake: ObservableObject {
     }
 
     /// Keynod quits: end the session, and give that a few seconds. After them the guard goes on alone.
-    func stop() {
-        guard phase != .off else { return }
+    /// False when sleep is still off by then. `isLoggingOut`: a closed Mac isn't put to sleep, which would hold up a restart.
+    @discardableResult func stop(isLoggingOut: Bool = false) -> Bool {
+        guard phase != .off || isOffAgain else { return true }
+        changedHere = world.now()
         letGo()
-        if link == nil {
-            guard world.mark.exists else { return finish() }
-            restore()
+        if let link {
+            if isLoggingOut { link.send(.skipSleep) }
+            link.send(.stop)
         } else {
-            link?.send(.stop)
+            guard world.mark.exists else {
+                finish()
+                return true
+            }
+            restore()
+            if isLoggingOut { link?.send(.skipSleep) }
         }
-        if link?.waitUntilOver(5) == true { finish() } else { NSLog("Keynod stay awake: could not turn sleep back on before quitting") }
+        guard link?.waitUntilOver(5) == true, !(world.mark.exists && world.isSleepOff() != false) else {
+            NSLog("Keynod stay awake: could not turn sleep back on before quitting")
+            if !isStuck { isStuckNow() }
+            if link != nil { expectAnAnswer() } // For someone who doesn't quit after all.
+            return false
+        }
+        finish()
+        return true
     }
 
     // MARK: Sessions
 
-    /// Starts a session, or gives the running one another end.
+    /// Someone at this Mac starts a session, or gives the running one another end.
     /// `allowsBattery`: nil leaves it as it is, and a new session needs a charger.
+    func begin(_ plan: AwakePlan, allowsBattery: Bool? = nil) throws {
+        try launch(plan, allowsBattery: allowsBattery)
+        changedHere = world.now()
+    }
+
     /// `needsClosedLid`: for someone who can't see the Mac. Without a guard there is no session then.
-    func begin(_ plan: AwakePlan, allowsBattery: Bool? = nil, needsClosedLid: Bool = false) throws {
+    private func launch(_ plan: AwakePlan, allowsBattery: Bool? = nil, needsClosedLid: Bool = false) throws {
         let now = world.now(), end: Date
         do { end = try plan.end(from: now) } catch { throw StartProblem.plan(error as? AwakePlan.Problem ?? .over) }
         let rules = AwakeRules(allowsBattery: allowsBattery ?? session?.allowsBattery ?? false), conditions = world.conditions()
@@ -200,6 +266,7 @@ final class StayAwake: ObservableObject {
         if isNew || !needsClosedLid { self.needsClosedLid = needsClosedLid }
         phase = .on(session)
         notice = nil
+        ended = nil
         isSleepOffElsewhere = false
         watch()
         if let link {
@@ -213,9 +280,9 @@ final class StayAwake: ObservableObject {
     /// The iPhone's button: until the next 09:00.
     func turnOn(needsClosedLid: Bool = false) {
         // The iPhone doesn't know that ending the last session didn't work.
-        if isStuck { return turnOff() }
+        if isStuck { return quit() }
         guard phase == .off else { return }
-        do { try begin(.nextMorning(after: world.now()), needsClosedLid: needsClosedLid) } catch {
+        do { try launch(.nextMorning(after: world.now()), needsClosedLid: needsClosedLid) } catch {
             NSLog("%@", "Keynod stay awake: not started: \(error)")
             switch error as? StartProblem {
             case .power(.unplugged)?, .power(.batteryLow)?: showNotice("Plug in charger")
@@ -232,23 +299,33 @@ final class StayAwake: ObservableObject {
         // The iPhone's clock may be a little ahead.
         let longest = world.now().addingTimeInterval(AwakePlan.longest)
         let end = end > longest && end < longest.addingTimeInterval(Link.clockSkew) ? longest : end
-        do { try begin(.until(end), allowsBattery: allowsBattery) } catch {
+        do { try launch(.until(end), allowsBattery: allowsBattery) } catch {
             NSLog("%@", "Keynod stay awake: not started for the iPhone: \(error)")
             return (error as? StartProblem ?? .failed).answer
         }
-        for _ in 0..<100 where session?.lid == .asking { try? await Task.sleep(nanoseconds: 200_000_000) }
-        return session == nil ? LinkAnswer.failed : LinkAnswer.done
+        let deadline = world.uptime() + world.startPatience
+        while session?.lid == .asking, world.uptime() < deadline { try? await Task.sleep(nanoseconds: 200_000_000) }
+        // Without an answer from the guard, nobody knows what this Mac can do.
+        return session.map { $0.lid == .asking ? LinkAnswer.failed : LinkAnswer.done } ?? LinkAnswer.failed
     }
 
-    /// Also tries again when ending the session didn't work.
+    /// Someone at this Mac ends the session, or tries again when that didn't work.
     func turnOff() {
+        changedHere = world.now()
+        quit()
+    }
+
+    private func quit() {
         switch phase {
         case .off, .ending: return
         case .on(let session):
             letGo()
             guard link != nil || world.mark.exists else { return finish() }
             phase = .ending(until: session.until)
-        case .stuck: restarts = 0
+            if link != nil { expectAnAnswer() }
+        case .stuck:
+            restarts = 0
+            if link != nil { expectAnAnswer() }
         }
         if let link { link.send(.stop) } else { restore() }
     }
@@ -262,35 +339,71 @@ final class StayAwake: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
                 MainActor.assumeIsolated { self?.waiting.removeValue(forKey: id)?.resume(returning: false) }
             }
-            turnOff()
+            quit()
         }
+    }
+
+    /// For the iPhone's Sleep: ends the session. True when macOS will take the order to sleep, which it refuses
+    /// while sleep is off, whoever turned it off.
+    func letSleep() async -> Bool {
+        guard await end() else { return false }
+        lookElsewhere()
+        return !isSleepOffElsewhere
     }
 
     /// The user's explicit wish, whoever turned sleep off.
     func restoreNormalSleep() {
         guard phase == .off else { return }
+        changedHere = world.now()
         restoresAnyones = true
         restore()
     }
 
     /// Whether another app (or an old, unfinished session) keeps this Mac from sleeping.
     func lookElsewhere() {
+        if isOffAgain { return restore() }
         isSleepOffElsewhere = phase == .off && !world.mark.exists && world.isSleepOff() == true
     }
 
+    /// The session is over, but sleep is off with Keynod's mark: a command of the last guard came too late.
+    private var isOffAgain: Bool { phase == .off && world.mark.exists && world.isSleepOff() == true }
+
     /// Every few seconds during a session. A guard ends it by the same rules, also when Keynod hangs.
     func tick() {
-        guard let session else { return }
+        guard var session else { return }
         let conditions = world.conditions()
         defer { lastConditions = conditions }
+        lockIfClosed(conditions)
         if world.now() >= session.until || world.uptime() >= uptimeEnd {
-            turnOff()
+            quit()
         } else if let stop = rules.ends(conditions, before: lastConditions) {
             endNotice = Self.notice(.init(stop))
-            turnOff()
+            quit()
         } else {
+            // Someone set the Mac's clock back. The session doesn't get longer, so its end is earlier on that clock,
+            // and more time is added to that one.
+            let end = world.now().addingTimeInterval(uptimeEnd - world.uptime())
+            if session.until.timeIntervalSince(end) > 5 {
+                session.until = end
+                phase = .on(session)
+            }
             watch()
         }
+    }
+
+    /// Closing the lid puts a Mac to sleep, and waking it up asks for the password. In a session it stays awake
+    /// instead, and whoever opens the lid would find everything open. Once each time the lid is closed.
+    private func lockIfClosed(_ conditions: AwakeConditions) {
+        guard conditions.closedLidWantsSleep else { return isLockedForLid = false }
+        guard !isLockedForLid, session?.lid == .covered else { return }
+        isLockedForLid = true
+        world.lockScreen()
+    }
+
+    /// With the lid open, someone sat down at this Mac. They may close it again before the next look at the lid.
+    /// With the lid closed, they work from afar, and locking the screen again would lock them out.
+    func screenWasUnlocked() {
+        if !world.conditions().closedLidWantsSleep { isLockedForLid = false }
     }
 
     // MARK: Setup
@@ -327,8 +440,25 @@ final class StayAwake: ObservableObject {
     private func timeLeft(_ end: Date) -> TimeInterval { min(end.timeIntervalSince(world.now()), uptimeEnd - world.uptime()) }
 
     private func restore() {
-        phase = .ending(until: until)
+        // Still awake until it worked, for the iPhone too.
+        if !isStuck { phase = .ending(until: until) }
         run { $0.send(.restore(anyones: restoresAnyones)) }
+    }
+
+    /// Without an answer, nobody knows whether sleep is off or on. Another guard finds out.
+    private func expectAnAnswer() {
+        questions += 1
+        let number = linkNumber, question = questions
+        awaited = question
+        DispatchQueue.main.asyncAfter(deadline: .now() + world.patience) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.awaited == question, self.linkNumber == number else { return }
+                NSLog("Keynod stay awake: the guard doesn't answer")
+                self.link?.kill()
+                self.linkNumber += 1
+                self.guardIsGone()
+            }
+        }
     }
 
     private func run(_ begin: (AwakeGuardLink) -> Void) {
@@ -345,6 +475,7 @@ final class StayAwake: ObservableObject {
             }
             self.link = link
             begin(link)
+            expectAnAnswer()
         } catch {
             NSLog("%@", "Keynod stay awake: could not start the guard: \(error)")
             link = nil
@@ -353,6 +484,7 @@ final class StayAwake: ObservableObject {
     }
 
     private func follow(_ event: AwakeGuard.Event?) {
+        if event != .on { awaited = nil }
         switch event {
         case .ready?:
             dropLink()
@@ -360,8 +492,10 @@ final class StayAwake: ObservableObject {
         case .on?:
             setup = .ready
             guard var session else { return } // Stop is already on its way.
+            awaited = nil
             session.lid = .covered
             phase = .on(session)
+            lockIfClosed(world.conditions())
         case .notStarted(let problem)?:
             // The second guard of a session: the first one died and left sleep off.
             if world.mark.exists, world.isSleepOff() != false { return undo() }
@@ -462,10 +596,29 @@ final class StayAwake: ObservableObject {
         restarts = 0
         restoresAnyones = false
         needsClosedLid = false
-        lookElsewhere()
-        if let endNotice { showNotice(endNotice, for: 60) }
+        isLockedForLid = false
+        if let endNotice {
+            // Whoever left the Mac to work alone comes back hours later.
+            ended = Ended(why: endNotice, at: world.now())
+            showNotice(endNotice, for: nil)
+        }
         endNotice = nil
+        lookElsewhere()
+        guard phase == .off else { return } // Sleep is off again already.
         answer(true)
+        if world.mark.exists { lookAgain() }
+    }
+
+    /// Another guard, or its last command, was still at work when this one turned sleep back on. The next one finds out
+    /// whether that is over, and removes the mark.
+    private func lookAgain() {
+        let number = linkNumber
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.phase == .off, self.linkNumber == number, self.world.mark.exists else { return }
+                self.restore()
+            }
+        }
     }
 
     private func answer(_ isOver: Bool) {
@@ -498,14 +651,22 @@ final class StayAwake: ObservableObject {
         case .batteryLow: "Ended: battery low"
         case .hot: "Ended: the Mac got too hot"
         case .turnedOnElsewhere: "Ended: sleep was turned on outside Keynod"
-        case .deadline, .stopped, .appGone, .signal, .restored: nil
+        case .signal: "Ended by a problem" // Someone ended the guard alone.
+        case .deadline, .stopped, .appGone, .restored: nil
         }
     }
 
-    private func showNotice(_ text: String, for seconds: TimeInterval = 4) {
+    /// The panel is open and says it, with the time.
+    func sawTheEnd() {
+        if let ended, notice == ended.why { notice = nil }
+    }
+
+    /// `seconds`: nil for one that stays until it was seen.
+    private func showNotice(_ text: String, for seconds: TimeInterval? = 4) {
         noticeToken += 1
         let token = noticeToken
         notice = text
+        guard let seconds else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             if self?.noticeToken == token { self?.notice = nil }
         }

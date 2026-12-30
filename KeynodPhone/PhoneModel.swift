@@ -53,20 +53,19 @@ final class PhoneModel: ObservableObject {
         fileprivate(set) var modeChanging = false
         fileprivate(set) var awake: LinkAwake?
         fileprivate(set) var commandSending = false
-        /// This Mac's records were read, so it is known whether it has said anything about staying awake.
-        fileprivate(set) var isRead = false
-        /// Commands the Mac hasn't answered, newest last. Only for a Mac that answers.
-        fileprivate(set) var asked: [LinkAsked] = []
-        /// What the Mac couldn't do. Until the next command, or for a few minutes.
-        fileprivate(set) var commandProblem: CommandProblem?
+        /// When this Mac's records were last read, to within `readStep`. Until they are, nobody knows whether it has
+        /// said anything about staying awake.
+        fileprivate(set) var readAt: Date?
+        var isRead: Bool { readAt != nil }
+        /// An old report is the Mac's silence, not this iPhone's: it can reach iCloud.
+        func isReadNow(now: Date = Date()) -> Bool { readAt.map { now.timeIntervalSince($0) < 3 * Self.readStep } ?? false }
+        /// Not every look, because each change draws the cards again.
+        static let readStep: TimeInterval = 20
+        fileprivate(set) var talk = LinkTalk()
         fileprivate var rejectedModeSignature: Data?
         fileprivate var rejectedAwakeSignature: Data?
     }
 
-    struct CommandProblem: Equatable {
-        let text: String
-        let at: Date
-    }
 
     private var imageCache: [RequestKey: [Data]] = [:]
     private var badImages: Set<RequestKey> = []
@@ -106,8 +105,15 @@ final class PhoneModel: ObservableObject {
     private var subscribing = false
     private var answered: Set<RequestKey> = []
 
-    private init() {
+    private init() { loadMacs() }
+
+    private func loadMacs() {
         macs = Self.storedMacs()
+        for mac in macs {
+            guard let saved = UserDefaults.standard.data(forKey: Self.talkKey(mac)),
+                  let talk = try? LinkCoding.decode(LinkTalk.self, from: saved) else { continue }
+            states[mac.id, default: MacState()].talk = talk
+        }
     }
 
     private static func storedMacs() -> [PairedMac] {
@@ -128,8 +134,9 @@ final class PhoneModel: ObservableObject {
     // MARK: Lifecycle
 
     func didBecomeActive() {
-        if macs.isEmpty, pairing == .idle { macs = Self.storedMacs() }
+        if macs.isEmpty, pairing == .idle { loadMacs() }
         startPolling()
+        for mac in macs { talk(with: mac) { $0.see() } }
         guard !macs.isEmpty else { return }
         Task {
             await requestNotificationPermission()
@@ -196,7 +203,7 @@ final class PhoneModel: ObservableObject {
             guard !zones.isEmpty else { return }
         } else {
             refreshFailures = 0
-            syncProblem = nil
+            if syncProblem != nil { syncProblem = nil } // Each change draws everything again.
         }
 
         var open = requests.filter { unread.contains($0.id.zone) && $0.request.expires > startedAt }
@@ -313,7 +320,9 @@ final class PhoneModel: ObservableObject {
     }
 
     private func adoptAwake(from records: [CKRecord], mac: PairedMac) {
-        if !state(of: mac).isRead { states[mac.id, default: MacState()].isRead = true }
+        if Date().timeIntervalSince(state(of: mac).readAt ?? .distantPast) > MacState.readStep {
+            states[mac.id, default: MacState()].readAt = Date()
+        }
         guard let record = records.first(where: { $0.recordType == Link.RecordType.awake }),
               let payload = record.data(Link.Field.payload),
               let signature = record.data(Link.Field.signature) else { return }
@@ -322,11 +331,10 @@ final class PhoneModel: ObservableObject {
             let incoming = try LinkFlow.checkAwake(payload: payload, signature: signature, macKey: mac.macKey)
             guard incoming.replaces(known.awake) else { return }
             known.rejectedAwakeSignature = nil
+            let last = known.awake
             known.awake = incoming
-            let outcome = LinkAsked.settle(known.asked, with: incoming.answers ?? [])
-            known.asked = outcome.left
-            if let problem = outcome.problem { known.commandProblem = problem.map { CommandProblem(text: $0, at: Date()) } }
             states[mac.id] = known
+            talk(with: mac) { $0.hear(incoming, after: last, seen: seenNow) }
         } catch {
             if known.rejectedAwakeSignature != signature {
                 known.rejectedAwakeSignature = signature
@@ -334,6 +342,20 @@ final class PhoneModel: ObservableObject {
                 phoneLog("ignored a stay-awake record that didn't verify: \(error)")
             }
         }
+    }
+
+    /// Now, while the app is on the screen.
+    private var seenNow: Date? { pollTask == nil ? nil : Date() }
+
+    private static func talkKey(_ mac: PairedMac) -> String { "talk-" + Link.zoneName(forMac: mac.macKey) }
+
+    private func talk(with mac: PairedMac, _ change: (inout LinkTalk) -> Void) {
+        let last = state(of: mac).talk
+        var talk = last
+        change(&talk)
+        guard talk != last else { return }
+        states[mac.id, default: MacState()].talk = talk
+        UserDefaults.standard.set(try? LinkCoding.encode(talk), forKey: Self.talkKey(mac))
     }
 
     private func noteReadFailure(_ error: Error) {
@@ -628,9 +650,10 @@ final class PhoneModel: ObservableObject {
     func sendCommand(_ action: String, until: Date? = nil, battery: Bool? = nil, to mac: PairedMac) async {
         guard macs.contains(mac), !state(of: mac).commandSending else { return }
         states[mac.id, default: MacState()].commandSending = true
-        states[mac.id]?.commandProblem = nil
         defer { states[mac.id]?.commandSending = false }
         let asked = LinkAsked(id: UUID(), action: action, at: Self.nextCommandTime())
+        let answers = state(of: mac).awake?.answersCommands == true
+        if answers { talk(with: mac) { $0.ask(asked) } }
         do {
             let signed = try signedWithDenyKey(for: mac) { signer in
                 let made = try LinkFlow.makeCommand(action: action, id: asked.id, now: asked.at, until: until, battery: battery, signer: signer)
@@ -640,10 +663,10 @@ final class PhoneModel: ObservableObject {
             let record = cloud.newRecord(Link.RecordType.command, Link.commandName(asked.id))
             record[Link.Field.payload] = signed.payload
             record[Link.Field.signature] = signed.signature
-            let answers = state(of: mac).awake?.answersCommands == true
-            // Before it is sent: the answer can be here before iCloud says that it is.
-            if answers { states[mac.id]?.asked.append(asked) }
-            try await cloud.create(record)
+            do { try await cloud.create(record) } catch let error as CKError where answers && Self.maySave(error) {
+                // The card waits for the Mac, which knows.
+                phoneLog("iCloud didn't say whether it has the command: \(error)")
+            }
             // In iCloud is all it is so far: the Mac may be asleep, on battery or not set up.
             let name = callName(mac)
             switch action {
@@ -655,10 +678,16 @@ final class PhoneModel: ObservableObject {
             default: show("Command sent")
             }
         } catch {
-            states[mac.id]?.asked.removeAll { $0.id == asked.id }
             phoneLog("couldn't send command to Mac: \(error)")
-            show("Couldn't send command: \(Self.describe(error))")
+            let why = Self.describe(error)
+            // On the card it stays, for someone who has put the iPhone away already.
+            if answers { talk(with: mac) { $0.notSent(asked, why: why, seen: seenNow) } } else { show("Couldn't send command: \(why)") }
         }
+    }
+
+    /// The connection was lost on the way, so iCloud may have it all the same. Or it has it already.
+    private static func maySave(_ error: CKError) -> Bool {
+        [.networkFailure, .serverResponseLost, .serverRecordChanged].contains(error.code)
     }
 
     /// Saved, so that it also comes after the last one before a restart.
@@ -989,6 +1018,7 @@ final class PhoneModel: ObservableObject {
     private func forget(_ mac: PairedMac) async {
         mac.keys.deleteKeys()
         states[mac.id] = nil
+        UserDefaults.standard.removeObject(forKey: Self.talkKey(mac))
         requests.removeAll { $0.mac.slot == mac.slot && $0.mac.id == mac.id }
         guard !macs.contains(where: { $0.zoneName == mac.zoneName }) else { return }
         busy = busy.filter { $0.zone != mac.zoneName }

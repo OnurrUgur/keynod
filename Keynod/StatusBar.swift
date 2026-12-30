@@ -12,7 +12,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private var awakeObserver: AnyCancellable?
     private var repeatObserver: AnyCancellable?
     private var waiting = 0
-    private var isAwake = false
+    private var sign = StayAwake.Sign.off
 
     init(onOpen: @escaping (UUID?) -> Void, onOpenSection: @escaping (MainSection) -> Void) {
         super.init()
@@ -38,18 +38,21 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             .sink { [weak self] active in self?.show(repeats: active) }
 
         awakeObserver = MainActor.assumeIsolated { StayAwake.shared.$phase }
-            .map { phase in
-                if case .stuck = phase { return true }
-                return StayAwake.until(phase) != nil
-            }
+            .map(StayAwake.sign)
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] awake in
-                let name = awake ? "moon.fill" : Self.keySymbol
+            .sink { [weak self] sign in
+                let name = switch sign {
+                case .off: Self.keySymbol
+                case .awake: "moon.fill"
+                case .lidOpen: "moon"
+                case .stuck: "exclamationmark.triangle.fill"
+                }
                 let image = NSImage(systemSymbolName: name, accessibilityDescription: Self.name)
                 image?.isTemplate = true
                 self?.item.button?.image = image
-                self?.isAwake = awake
+                self?.item.button?.toolTip = sign.text.map { "\(Self.name): \($0)" }
+                self?.sign = sign
                 self?.show(repeats: RepeatApprovals.shared.active)
             }
 
@@ -105,7 +108,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
         button.setAccessibilityLabel(Self.name + (count > 0 ? ", \(count) pending" : "")
-            + (repeats.isEmpty ? "" : ", repeats allowed") + (isAwake ? ", keeping this Mac awake" : ""))
+            + (repeats.isEmpty ? "" : ", repeats allowed") + (sign.text.map { ", \($0)" } ?? ""))
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -392,7 +395,7 @@ struct QuickVaultPopover: View {
             .buttonStyle(.plain)
             .help(state.showsAwake ? "Back to your secrets" : "Keep Mac Awake")
             .accessibilityLabel("Keep Mac Awake")
-            .accessibilityValue(awake.status ?? "Off")
+            .accessibilityValue(awake.spokenStatus)
             .accessibilityAddTraits(state.showsAwake ? .isSelected : [])
 
             Button { onOpenSection(.settings) } label: {

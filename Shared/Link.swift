@@ -194,20 +194,43 @@ struct LinkCommand: Codable, Equatable {
     }
 
     /// Why the Mac doesn't run it, as a `LinkAnswer` result. Nil while its time is right.
-    func refusal(now: Date = Date()) -> String? {
+    ///
+    /// `changedHere`: when someone at the Mac itself last started, changed or ended a session. A command that took
+    /// longer must not undo that.
+    func refusal(changedHere: Date? = nil, now: Date = Date()) -> String? {
         if at >= now.addingTimeInterval(Link.clockSkew) { return LinkAnswer.badTime }
+        if isAboutSleep, let changedHere, changedHere <= now, at < changedHere { return LinkAnswer.overtaken }
         let startsSession = action == "awake-set" || action == "awake-on"
         return now.timeIntervalSince(at) < (startsSession ? Link.awakeSetTTL : Link.commandTTL) ? nil : LinkAnswer.late
     }
 
-    /// The ones to run now: newer than the last one that ran, oldest first. So a copy saved to iCloud again,
-    /// or one that arrives after a newer one, does nothing.
-    static func next(_ commands: [LinkCommand], after newest: Date?, now: Date = Date()) -> [LinkCommand] {
+    /// Each of these takes the place of the one before it.
+    private var isAboutSleep: Bool { action != "lock" }
+
+    /// What to do with the commands in iCloud: the ones to run now, oldest first, and the answers to the others.
+    ///
+    /// `newest`: when the last one that ran was given. Only newer ones run, so a copy saved to iCloud again, or one
+    /// that arrives after a newer one, does nothing. `answered` ones had their answer.
+    static func sort(_ commands: [LinkCommand], after newest: Date?, answered: Set<UUID> = [], changedHere: Date? = nil,
+                     now: Date = Date()) -> (run: [LinkCommand], refused: [LinkAnswer]) {
         // Saved while this Mac's clock was far ahead: it would block every command from now on.
         let newest = newest.map { $0 < now.addingTimeInterval(Link.clockSkew) ? $0 : .distantPast } ?? .distantPast
-        var seen: Set<UUID> = []
-        return commands.filter { $0.at > newest && seen.insert($0.id).inserted }
-            .sorted { ($0.at, $0.id.uuidString) < ($1.at, $1.id.uuidString) }
+        var seen = answered, run: [LinkCommand] = [], refused: [LinkAnswer] = []
+        for command in commands.sorted(by: { ($0.at, $0.id.uuidString) < ($1.at, $1.id.uuidString) }) {
+            // With the same time, it is the newest itself: it ran.
+            guard command.at != newest, seen.insert(command.id).inserted else { continue }
+            guard let result = command.at < newest ? LinkAnswer.late : command.refusal(changedHere: changedHere, now: now) else {
+                run.append(command)
+                continue
+            }
+            refused.append(LinkAnswer(id: command.id, result: result))
+            // Someone changed their mind, and only the first wish is still in time. Neither is what they want.
+            if command.isAboutSleep {
+                refused += run.filter(\.isAboutSleep).map { LinkAnswer(id: $0.id, result: LinkAnswer.late) }
+                run.removeAll(where: \.isAboutSleep)
+            }
+        }
+        return (run, refused)
     }
 }
 
@@ -225,34 +248,32 @@ struct LinkAnswer: Codable, Equatable {
     static let badTime = "bad-time"
     /// The command arrived too long after it was given, or after a newer one.
     static let late = "late"
+    /// Someone at the Mac itself started, changed or ended a session after the command was given.
+    static let overtaken = "overtaken"
     /// The last session is still ending.
     static let notOver = "not-over"
     static let failed = "failed"
 }
 
 /// A command that the iPhone sent and the Mac hasn't answered.
-struct LinkAsked: Equatable {
+struct LinkAsked: Codable, Equatable {
     let id: UUID
     let action: String
     let at: Date
 
-    /// What is left after the Mac's `answers`, oldest first, and what the card has to say now: a problem, or
-    /// `.some(nil)` to take back the last one. Nil when the answers change nothing there.
-    static func settle(_ asked: [LinkAsked], with answers: [LinkAnswer]) -> (left: [LinkAsked], problem: String??) {
-        var settled = 0, problem: String??
-        for (index, one) in asked.enumerated() {
-            guard let answer = answers.last(where: { $0.id == one.id }) else { continue }
-            // The Mac runs them in order, so an older one without an answer won't get any.
-            settled = index + 1
-            if let text = answer.problem(with: one.action) {
-                problem = .some(text)
-            } else if one.action.hasPrefix("awake") {
-                // Whatever went wrong before, this one worked. A lock says nothing about that.
-                problem = .some(nil)
-            }
-        }
-        return (Array(asked.dropFirst(settled)), problem)
+    /// What to say while there is no answer. The Mac looks every ten seconds, unless it is asleep or offline.
+    enum Wait { case waiting, noAnswer, never }
+
+    func wait(now: Date = Date()) -> Wait {
+        let time = now.timeIntervalSince(at)
+        return time < Link.answerWait ? .waiting : time < Self.expires ? .noAnswer : .never
     }
+
+    /// By then the Mac wouldn't run it any more, whatever the clocks say.
+    private static let expires = Link.commandTTL + Link.clockSkew
+
+    /// The Mac reported something after that, so there is nothing left to wait for.
+    func isOver(by state: LinkAwake) -> Bool { state.at.timeIntervalSince(at) > Self.expires }
 }
 
 /// The iPhone's answer to one request.

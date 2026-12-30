@@ -15,6 +15,7 @@ extension StayAwake {
                                          environment: Store.dataDirOverride.map { ["KEYNOD_DATA_DIR": $0] } ?? [:],
                                          onEvent: onEvent)
         },
+        lockScreen: { ScreenLock.lock() },
         uptime: { AwakeGuard.uptime }
     ))
 }

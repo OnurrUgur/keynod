@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var recoveryWindow:NSWindow?
     private var waitingForCandidate=false
     private var unsafeStartup=false
+    private var isLoggingOut=false
     private var awakeObserver: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -108,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         openMain(select:nil)
     }
 
+    @MainActor @objc private func screenWasUnlocked() { StayAwake.shared.screenWasUnlocked() }
+
     @MainActor private func startNormalUserInterface(candidateStartup:Bool) {
         StayAwake.shared.start()
         PasteboardWatcher.shared.start()
@@ -116,6 +119,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             .map(StayAwake.report)
             .removeDuplicates()
             .sink { PhoneLink.shared.publishAwake($0) }
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(screenWasUnlocked), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil,
+            suspensionBehavior: .deliverImmediately)
 
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = buildMainMenu()
@@ -321,12 +327,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return .terminateCancel
     }
 
-    /// Quitting while sleep couldn't be turned back on leaves a Mac that never sleeps, so say it. Not while
-    /// logging out, restarting or updating, which this must not hold up.
+    /// Quitting while sleep can't be turned back on leaves a Mac that never sleeps, so say it. Whether it can shows
+    /// only once a session was ended, so that comes first. Not while logging out, restarting or updating, which
+    /// this must not hold up.
     @MainActor private func mayLeaveMacAwake()->Bool {
         let quitReason=AEKeyword(0x7768_793F) // 'why?'
-        guard StayAwake.shared.isStuck,!Store.shared.updateInProgress,
-              NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword:quitReason)==nil else{return true}
+        isLoggingOut=NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword:quitReason) != nil
+        guard !Store.shared.updateInProgress,!isLoggingOut,!StayAwake.shared.stop() else{return true}
         let alert=NSAlert()
         alert.alertStyle = .warning
         alert.messageText="This Mac still can\u{2019}t sleep"
@@ -338,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         if unsafeStartup || recoveryWindow != nil{return}
-        StayAwake.shared.stop()
+        StayAwake.shared.stop(isLoggingOut:isLoggingOut)
         if !Store.shared.updateInProgress {PhoneLink.shared.finishPublishingAwake()}
         // An authenticated handoff has already durably saved and reverified
         // metadata. An unhealthy candidate must not make another write.
