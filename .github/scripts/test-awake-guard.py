@@ -7,11 +7,14 @@ where sudo asks for no password. Usage: test-awake-guard.py <path to the Keynod 
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
 import time
 
+REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
+RULE = "/etc/sudoers.d/keynod-pmset"
 FOLDER = pathlib.Path.home() / "Library/Application Support/Keynod"
 MARK = FOLDER / "stay-awake.json"
 REFERENCE = 978307200  # Swift counts dates from 2001
@@ -44,8 +47,9 @@ def check(condition, what):
 
 
 class Guard:
-    def __init__(self, binary):
-        self.process = subprocess.Popen([binary, "--awake-guard"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def __init__(self, binary, user=None):
+        command = ["sudo", "-H", "-u", user] if user else []
+        self.process = subprocess.Popen(command + [binary, "--awake-guard"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def send(self, message):
         self.process.stdin.write(json.dumps(message).encode() + b"\n")
@@ -57,6 +61,59 @@ class Guard:
     def event(self):
         line = self.process.stdout.readline()
         return json.loads(line) if line else None
+
+
+def set_up_rule(user):
+    """With the command from the documentation, as someone would paste it."""
+    lines = (REPOSITORY / "docs/stay-awake.md").read_text().splitlines()
+    command = next(line for line in lines if RULE in line and "$(id -un)" in line)
+    subprocess.run(["zsh", "-c", command.replace("$(id -un)", user)], check=True, stdout=subprocess.DEVNULL)
+
+
+def without_other_rights(binary):
+    """This machine's own account may run anything as root, so only another one shows what the rule does."""
+    user, folder = "keynodtest", pathlib.Path("/tmp/keynod-guard-test")
+    app = pathlib.Path(binary).resolve().parents[2]
+    subprocess.run(["sudo", "sysadminctl", "-addUser", user, "-password", os.urandom(16).hex()], check=True, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.run(["sudo", "-H", "-u", user, "sh", "-c", 'mkdir -p -m 700 "$HOME/Library/Application Support/Keynod"'], check=True)
+        shutil.copytree(app, folder / app.name, symlinks=True)
+        binary = str(folder / app.name / pathlib.Path(binary).resolve().relative_to(app))
+
+        guard = Guard(binary, user)
+        guard.send({"check": {}})
+        check(guard.event() == {"notStarted": {"_0": "needsSetup"}}, "without the rule, Check says so")
+        guard = Guard(binary, user)
+        guard.start(600)
+        check(guard.event() == {"notStarted": {"_0": "needsSetup"}} and not sleep_is_off(), "and no session turns sleep off")
+        guard = Guard(binary, user)
+        set_sleep_off(True)
+        guard.send({"restore": {"anyones": True}})
+        check(guard.event() == {"notStarted": {"_0": "needsSetup"}} and sleep_is_off(), "nor is another app's setting undone")
+        set_sleep_off(False)
+
+        set_up_rule("somebody")
+        set_up_rule(user)
+        rule = subprocess.run(["sudo", "cat", RULE], capture_output=True, text=True, check=True).stdout
+        check(rule.count("NOPASSWD") == 2 and "somebody" in rule, "the setup command leaves another account's rule")
+        guard = Guard(binary, user)
+        guard.send({"check": {}})
+        check(guard.event() == {"ready": {}} and not sleep_is_off(), "with the rule, Check says that it works")
+        guard = Guard(binary, user)
+        guard.start(600)
+        check(guard.event() == {"on": {}} and sleep_is_off(), "and so does a session")
+        subprocess.run(["sudo", "rm", RULE], check=True)
+        guard.send({"stop": {}})
+        check(guard.event() == {"stuck": {"_0": "needsSetup"}} and sleep_is_off(), "a rule that is gone is named, and nobody says off")
+        set_up_rule(user)
+        event = guard.event()
+        while event == {"stuck": {"_0": "needsSetup"}}:
+            event = guard.event()
+        check(event == {"off": {"_0": "stopped"}} and not sleep_is_off(), "with the rule back, sleep comes back on by itself")
+    finally:
+        subprocess.run(["sudo", "rm", "-f", RULE])
+        shutil.rmtree(folder, ignore_errors=True)
+        subprocess.run(["sudo", "sysadminctl", "-deleteUser", user], stderr=subprocess.DEVNULL)
 
 
 def alive(pid):
@@ -147,6 +204,9 @@ def main(binary):
     guard.send({"restore": {"anyones": False}})
     check(guard.event() == {"off": {"_0": "restored"}}, "the next guard turns it back on")
     check(not sleep_is_off() and not MARK.exists(), "sleep is on again")
+
+    print("An account that may do nothing else as root")
+    without_other_rights(binary)
 
     print("Another app turned sleep off")
     set_sleep_off(True)

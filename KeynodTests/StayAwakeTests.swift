@@ -411,7 +411,7 @@ final class StayAwakeTests: XCTestCase {
     func testTheRuleNamesTheUserInAWaySudoReads() {
         let plain = StayAwake.setupCommand(user: "jane", id: 501)
         XCTAssertEqual(plain, "echo 'jane ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0'"
-            + " | sudo VISUAL=tee EDITOR=tee visudo -f /etc/sudoers.d/keynod-pmset")
+            + " | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f /etc/sudoers.d/keynod-pmset", "adds a line, and leaves another account's")
         for user in ["CORP\\jane", "jane doe", "jane'; rm -rf ~; '", "ALL", "%admin", "#501", ""] {
             XCTAssertTrue(StayAwake.setupCommand(user: user, id: 502).hasPrefix("echo '#502 ALL=(root)"), user)
         }
@@ -537,17 +537,39 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(mac.held.count, 1)
     }
 
-    func testAReasonIsShownForOneSessionOnly() throws {
+    /// The Mac worked alone, and someone comes back in the morning.
+    func testWhyItEndedStaysUntilTheNextSession() throws {
         let (awake, mac) = make()
         mac.hasLid = false
         try awake.begin(.minutes(60))
+        mac.pass(600)
         mac.power = PowerReading(source: .battery)
         awake.tick()
         XCTAssertEqual(awake.notice, "Ended: unplugged")
+        XCTAssertEqual(awake.ended, .init(why: "Ended: unplugged", at: mac.now))
+        awake.sawTheEnd()
+        XCTAssertNil(awake.notice)
+        XCTAssertNotNil(awake.ended, "the panel goes on showing it")
         mac.power = PowerReading(source: .charger)
         try awake.begin(.minutes(60))
+        XCTAssertNil(awake.ended)
         awake.turnOff()
         XCTAssertNil(awake.notice)
+        XCTAssertNil(awake.ended, "nothing to say about an end that was asked for")
+    }
+
+    // MARK: The menu bar
+
+    func testTheMenuBarTellsTheKindsOfSessionsApart() {
+        let until = Date()
+        func sign(_ lid: StayAwake.Session.Lid) -> StayAwake.Sign { StayAwake.sign(.on(.init(until: until, lid: lid))) }
+        XCTAssertEqual(sign(.asking), .off)
+        XCTAssertEqual(sign(.covered), .awake)
+        XCTAssertEqual(sign(.mustStayOpen(.needsSetup)), .lidOpen)
+        XCTAssertEqual(StayAwake.sign(.off), .off)
+        XCTAssertEqual(StayAwake.sign(.ending(until: nil)), .off, "undoing what an earlier run left")
+        XCTAssertEqual(StayAwake.sign(.ending(until: until)), .awake)
+        XCTAssertEqual(StayAwake.sign(.stuck(until: nil)), .stuck)
     }
 
     func testAGuardThatWasAskedToEndIsAProblemWorthSaying() async {
@@ -692,7 +714,7 @@ final class StayAwakeTests: XCTestCase {
 
     func testQuittingWithoutTheGuardsWordSaysThatTheMacIsStillAwake() async {
         let (awake, mac) = make()
-        awake.toggle()
+        awake.turnOn()
         await report(.on, mac.links[0])
         XCTAssertFalse(awake.stop())
         XCTAssertTrue(awake.isStuck)
@@ -703,7 +725,7 @@ final class StayAwakeTests: XCTestCase {
 
     func testAGuardThatDidntStartIsNoWordWhenSleepIsStillOff() async {
         let (awake, mac) = make()
-        awake.toggle()
+        awake.turnOn()
         await report(.on, mac.links[0])
         mac.mark.exists = true
         mac.sleepOff = true
@@ -726,7 +748,7 @@ final class StayAwakeTests: XCTestCase {
     /// Otherwise a closed Mac would go to sleep in the middle of a restart.
     func testLoggingOutTellsTheGuardNotToPutTheMacToSleep() async {
         let (awake, mac) = make()
-        awake.toggle()
+        awake.turnOn()
         await report(.on, mac.links[0])
         mac.links[0].isOver = true
         XCTAssertTrue(awake.stop(isLoggingOut: true))
@@ -745,10 +767,10 @@ final class StayAwakeTests: XCTestCase {
         let mac = Mac()
         mac.patience = 0.05
         let (awake, _) = make(mac)
-        awake.toggle()
+        awake.turnOn()
         await report(.on, mac.links[0])
         mac.mark.exists = true
-        awake.toggle()
+        awake.turnOff()
         await wait(until: mac.links.count > 1)
         XCTAssertTrue(mac.links[0].isKilled)
         XCTAssertEqual(mac.links[1].sent, [.restore(anyones: false)])
@@ -760,9 +782,9 @@ final class StayAwakeTests: XCTestCase {
         let mac = Mac()
         mac.patience = 0.05
         let (awake, _) = make(mac)
-        awake.toggle()
+        awake.turnOn()
         await report(.on, mac.links[0])
-        awake.toggle()
+        awake.turnOff()
         await report(.stuck(.failed), mac.links[0])
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertFalse(mac.links[0].isKilled, "it says that it keeps trying")

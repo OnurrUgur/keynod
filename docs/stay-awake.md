@@ -10,11 +10,13 @@ Click the moon in the top bar of Keynod's window, or the moon in the menu bar's 
 2. Check the line below, such as "Ends tomorrow at 02:15". A time of day that has passed means tomorrow.
 3. Click **Start**.
 
-While it runs, the panel shows the time left and the end. **Extend** adds to it, **Change…** picks another end from now, and **Stop** ends it. The moon shows the end, and in the menu bar Keynod's key turns into a moon.
+While it runs, the panel shows the time left and the end. **Extend** adds to it, **Change…** picks another end, and **Stop** ends it. The moon shows the end. In the menu bar, Keynod's key turns into a moon: a full one when the Mac stays awake with the lid closed too, an outline when only an open lid keeps it awake, and a warning sign when sleep couldn't be turned back on.
+
+When a session ends for a reason you didn't ask for, such as an unplugged charger, the moon says so until you open the panel, and the panel says it with the time until the next session starts.
 
 On a paired iPhone, **Keep awake overnight** starts a session until the next 09:00, and the lit button stops any session.
 
-The end is a moment, not a clock reading. It stays the same when you travel to another time zone, and setting the Mac's clock back doesn't move it. Times are shown in your region's format, with 12 or 24 hours as you have set it.
+The end is a moment, not a clock reading. It stays the same when you travel to another time zone. Setting the Mac's clock back doesn't make a session longer: the end moves back with it. Times are shown in your region's format, with 12 or 24 hours as you have set it.
 
 ## What it doesn't change
 
@@ -31,7 +33,7 @@ A Mac without a lid needs none. On a laptop, Stay Awake works without it for as 
 Only one macOS setting keeps a Mac with a closed lid awake, `pmset disablesleep`, and it needs administrator rights. This rule lets your account use exactly these two commands without a password, and nothing else:
 
 ```bash
-echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo VISUAL=tee EDITOR=tee visudo -f /etc/sudoers.d/keynod-pmset
+echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f /etc/sudoers.d/keynod-pmset
 ```
 
 While the rule isn't there, the panel shows the same command with a **Copy** button. You run it yourself in Terminal; Terminal asks for your password, Keynod never does. Open the panel again, and Keynod tries the rule in a way that changes nothing; **Check** does the same. Adding the rule takes an administrator. If your account isn't one, or its name has a space or a backslash in it, use the panel's command, which names your account: an administrator can run it for you. A second account on the same Mac adds its own line to the same file, with the command from its own panel.

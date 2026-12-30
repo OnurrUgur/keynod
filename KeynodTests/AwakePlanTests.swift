@@ -148,6 +148,22 @@ final class AwakePlanTests: XCTestCase {
     }
 
     /// The preview is up to two seconds old when Start is clicked.
+    /// Someone who only wants to allow the battery must not get a shorter session with it.
+    func testChangingASessionKeepsItsEndUntilAnotherIsPicked() throws {
+        let istanbul = calendar("Europe/Istanbul")
+        let now = date("2026-12-30T21:00:00+03:00"), end = date("2026-12-31T22:30:20+03:00")
+        var form = AwakeForm(now: now)
+        form.change(from: end)
+        XCTAssertEqual(try form.end(now: now, calendar: istanbul), end)
+        XCTAssertEqual(try form.end(now: now.addingTimeInterval(600), calendar: istanbul), end)
+        form.choice = .minutes(15)
+        XCTAssertEqual(try form.end(now: now, calendar: istanbul), now.addingTimeInterval(900))
+        form.change(from: nil)
+        XCTAssertEqual(form.choice, .minutes(60))
+        form.choice = .same
+        XCTAssertThrowsError(try form.end(now: now, calendar: istanbul))
+    }
+
     func testATimeThatIsShownCanStillStart() throws {
         let istanbul = calendar("Europe/Istanbul")
         for second in 0..<60 {
@@ -175,6 +191,11 @@ final class AwakePlanTests: XCTestCase {
         XCTAssertEqual(clock("tr_TR"), "20:45")
         XCTAssertEqual(clock("en_TR"), "20:45", "an app in English on a Mac in Turkey")
         XCTAssertEqual(clock("en_US@hours=h23"), "20:45", "12 or 24 hours is a setting of its own")
+        let morning = date("2026-12-31T09:00:00+03:00"), night = date("2026-12-31T00:05:00+03:00")
+        for (locale, texts) in ["en_US": ["9:00 AM", "12:05 AM"], "tr_TR": ["09:00", "00:05"], "en_TR": ["09:00", "00:05"], "en_GB": ["09:00", "00:05"]] {
+            XCTAssertEqual([morning, night].map { plain(AwakeText.clock($0, calendar: istanbul, locale: Locale(identifier: locale))) }, texts,
+                           "as the system's own clock shows it in \(locale)")
+        }
         XCTAssertEqual(clock("tr_TR@hours=h12").contains("8:45"), true)
     }
 
