@@ -5,11 +5,9 @@ import SwiftUI
 /// menu bar's popover. Opening it changes nothing.
 struct AwakePanel: View {
     @ObservedObject private var awake = StayAwake.shared
-    static var pretendForm: AwakeForm?
-    static var pretendChanging = false
-    @State private var form = AwakePanel.pretendForm ?? AwakeForm(now: Date())
+    @State private var form = AwakeForm(now: Date())
     /// The form is open for a session that runs.
-    @State private var isChanging = AwakePanel.pretendChanging
+    @State private var isChanging = false
     @State private var problem: String?
     /// Someone clicked Check, so its result is worth showing.
     @State private var checkedSetup = false
@@ -85,7 +83,7 @@ struct AwakePanel: View {
 
     /// Only for what changes with the time, so that a menu or a field in use isn't drawn again.
     private func ticking(@ViewBuilder _ content: @escaping (Date) -> some View) -> some View {
-        Group { if (try? String(contentsOfFile: "/tmp/keynod-try/variant", encoding: .utf8))?.hasPrefix("5") == true { content(Date()) } else { TimelineView(.periodic(from: .now, by: 2)) { content($0.date) } } }
+        TimelineView(.periodic(from: .now, by: 2)) { content($0.date) }
     }
 
     // MARK: Picking
@@ -106,7 +104,6 @@ struct AwakePanel: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
-        .accessibilityLabel("How long")
 
         if form.choice == .custom {
             HStack(spacing: 6) {

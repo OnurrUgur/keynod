@@ -223,27 +223,13 @@ private struct StayAwakeTopBarButton: View {
     @State private var hovering = false
     @State private var isOpen = false
 
-    static let variant = (try? String(contentsOfFile: "/tmp/keynod-try/variant", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "a"
-    private var panel: some View { AwakePanel().padding(14).frame(width: 300) }
     var body: some View {
-        switch Self.variant {
-        case "3": moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { VStack { Text("Mini"); Button(awake.session == nil ? "Start" : "Stop") { if awake.session == nil { try? awake.begin(.minutes(60), allowsBattery: false) } else { awake.turnOff() } } }.padding().frame(width: 300) }
-        case "4": HStack(spacing: 0) { Color.clear.frame(width: 1, height: 24).accessibilityElement().accessibilityLabel("Panel").popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }; moon }
-        case "6": moon.accessibilityElement(children: .ignore).accessibilityLabel("Keep Mac Awake").accessibilityAddTraits(.isButton).accessibilityAction { isOpen.toggle() }.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
-        case "7": moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }.id("moon").transaction { $0.animation = nil }
-        case "c": moon.background { Color.clear.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel } }
-        case "f": HStack { moon }.accessibilityElement(children: .contain).popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
-        default: moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
-        }
-    }
-    private var moon: some View {
         let status = awake.status
-        return
         Button { isOpen.toggle() } label: {
             HStack(spacing: 5) {
                 Image(systemName: awake.isShownOn ? "moon.fill" : "moon")
                     .font(.system(size: 13))
-                if let status, Self.variant != "1" {
+                if let status {
                     Text(status)
                         .font(.system(size: 12))
                         .lineLimit(1)
@@ -259,8 +245,18 @@ private struct StayAwakeTopBarButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("Keep Mac Awake")
+        // An element of its own: SwiftUI replaces the button's when its label changes, and VoiceOver would lose the
+        // open panel below it.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Keep Mac Awake")
-        .accessibilityValue(Self.variant == "2" ? "same" : awake.spokenStatus)
+        .accessibilityValue(awake.spokenStatus)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { isOpen.toggle() }
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            AwakePanel()
+                .padding(14)
+                .frame(width: 300)
+        }
         .onAppear { awake.lookElsewhere() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.lookElsewhere() }
     }
