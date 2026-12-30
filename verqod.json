@@ -1,0 +1,12 @@
+{
+  "assetPrefix" : "Keynod-",
+  "helperIdentifier" : "dev.keynod.verqod.helper",
+  "manualDownloadURL" : "https://github.com/OnurrUgur/keynod/releases/latest",
+  "metadataBase" : "https://onurrugur.github.io/keynod-updates/stable/",
+  "minimumEpoch" : 1,
+  "minimumLaunchableBuild" : 1,
+  "minimumSequence" : 1,
+  "releaseBase" : "https://github.com/OnurrUgur/keynod/releases/download/",
+  "rootPublicKey" : "avHnRGhoYurkrXExac0gCOCr2R2wqY8CBJLNYmMoCb8=",
+  "teamID" : "247B5ATBBL"
+}

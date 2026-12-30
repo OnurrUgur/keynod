@@ -27,7 +27,7 @@ You need a Mac with macOS 14 or later. Approvals use Touch ID, or your login pas
   keynod list                                 # "no secrets" means it works
   ```
 
-The source on `main` includes a **development preview** of in-app updates built on [Verqod](https://github.com/OnurrUgur/verqod), an open-source Swift update library. It is switched off in every build and is not part of the published v0.5.0 DMG. `resolve-verqod.py` downloads the exact pinned Verqod commit next to your Keynod checkout ([details](docs/RELEASING.md#verqod-source-resolution)).
+The published app updates itself with [Verqod](https://github.com/OnurrUgur/verqod), an open-source Swift update library; a build from source doesn't. `resolve-verqod.py` downloads the exact pinned Verqod commit next to your Keynod checkout ([details](docs/RELEASING.md#verqod-source-resolution)).
 
 No paid Apple Developer account? `make dev` builds a development build with a free Apple ID, with a vault of its own: see [CONTRIBUTING.md](CONTRIBUTING.md#running-it-without-a-paid-apple-developer-account).
 
@@ -35,7 +35,7 @@ Step by step, the iPhone build, moving between builds and uninstalling: [docs/in
 
 ## Quick start with a fake key
 
-1. Download the signed DMG, drag Keynod into Applications, and open it. Old versions need a manual DMG update; automatic updates are not shipped yet.
+1. Download the signed DMG, drag Keynod into Applications, and open it. From v0.6.0 on, Keynod offers new versions itself; v0.5.0 and older need the new DMG once.
 2. Open **Set Up Keynod** from the menu and link the `keynod` command. Complete its built-in synthetic test first. Alternatively, in your own terminal:
 
    ```bash
@@ -179,7 +179,7 @@ When enabled (the default), Keynod watches the pasteboard's change count, withou
 - **Is Keynod an alternative to a .env file?** For local commands, `keynod run` can provide environment variables without storing raw keys in a plaintext project file. A reviewed `keynod.toml` maps names, not values.
 - **Does an approved command have access to the secret?** Yes. That is how it uses the key. Output masking and the MCP tool boundaries reduce accidental exposure, not malicious command behavior.
 - **Does the downloaded Mac app include iPhone approvals?** No. iPhone approvals need both apps signed with the same Apple Developer team and CloudKit container.
-- **Will it update automatically?** Not in the published version: download the new signed DMG and replace the app. In-app updates are in the source, switched off, and never install anything without your click.
+- **Will it update automatically?** Since v0.6.0 it looks for a new version once a day and shows it in its menu, but installs nothing without your click. You can turn the daily check off in Settings. From v0.5.0 or older, download the new signed DMG once and replace the app.
 
 ## Security
 

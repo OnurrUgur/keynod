@@ -18,4 +18,4 @@ No special AI keyword file is required for Google Search's AI features; [Google'
 - On 28 December 2026 the [official MCP Registry API](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.OnurrUgur%2Fkeynod) listed `io.github.OnurrUgur/keynod` at v0.4.0 (latest, active; published 24 December), while Keynod’s published GitHub release was v0.5.0. Verify that the registry entry matches the current published version and local transport/launch instructions. A directory listing is not proof of safe operation. Update only after separately authorizing a real release.
 - Update public GitHub description/topics and website copy after review; no marketing metadata should imply unfinished functionality has shipped.
 - Track organic release downloads, repository traffic and genuine external usage separately; CI clones, stars and directory mentions are not active users.
-- The update library lives in its own repository, [Verqod](https://github.com/OnurrUgur/verqod). Describe it as a preview until a Keynod release ships with it.
+- The update library lives in its own repository, [Verqod](https://github.com/OnurrUgur/verqod). Keynod ships with it since v0.6.0.

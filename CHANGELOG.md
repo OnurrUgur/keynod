@@ -4,13 +4,15 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Added
 
-- Key Catcher and `keynod scan` recognise Cloudflare account API tokens (`cfat_`). ([#75](https://github.com/OnurrUgur/keynod/issues/75))
+- **In-app updates.** Keynod looks for a new version once a day, shows it in its menu and installs it only after your click. If the new version can't open your vault, the old one comes back. The first update on each Mac asks for Touch ID once. Turn the daily check off in Settings. This version still has to be downloaded by hand; the next ones don't. Updates are built on the open-source [Verqod](https://github.com/OnurrUgur/verqod) library. ([SECURITY.md](SECURITY.md#in-app-updates))
+- Key Catcher and `keynod scan` recognise Cloudflare account API tokens (`cfat_`). ([#76](https://github.com/OnurrUgur/keynod/pull/76), by [@Jalmusta](https://github.com/Jalmusta))
 
-### Preview (not shipped)
+### Changed
 
-- In-app updates with the open-source [Verqod](https://github.com/OnurrUgur/verqod) library, switched off in every build. Verqod supplies the helper, the update window, recovery and the signing tools; one app serves Apple silicon and Intel.
 - An unreadable or damaged vault list is no longer replaced by an empty one. Keynod leaves the file alone and offers to set it aside. While the vault's seal key is unavailable, edits are blocked instead of being saved without a seal.
 - Expanded local client MCP setup and fake-key smoke tests, with clear local/cloud and approval boundaries. No client-specific production E2E guarantee.
 
@@ -98,7 +100,8 @@ First public release.
 - iPhone Face ID approvals over your private iCloud (Secure Enclave keys, no Keynod server), and Claude Code hooks (`keynod hooks install`) for permission prompts, questions, plan approvals and finished turns while Remote Mode is on.
 - Key Catcher: spots 27 kinds of copied API keys, tokens and PEM private keys locally (no clipboard history) and offers to save them.
 
-[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/OnurrUgur/keynod/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OnurrUgur/keynod/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/OnurrUgur/keynod/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OnurrUgur/keynod/compare/v0.2.0...v0.3.0

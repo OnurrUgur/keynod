@@ -36,9 +36,11 @@ The DMG gives the Vault, Touch ID, the `keynod` command, Key Catcher, `import` a
 
 ## Updating
 
-Download the newest DMG, quit Keynod and replace the app. Your vault stays where it is.
+Since v0.6.0, Keynod shows a new version in its menu and installs it only after your click. The first update on each Mac asks for Touch ID once.
 
-In-app updates are in the source but switched off in every published version. Once they are on, Keynod shows a new version in its menu and installs it only after your click. If an update is interrupted, open Keynod again: it usually clears this up itself, and otherwise lets you open your vault first. Don't delete Keynod's or Verqod's files by hand.
+From v0.5.0 or older, download the newest DMG once, quit Keynod and replace the app. That works for every version, and your vault stays where it is. A build from source is updated from source.
+
+If an update is interrupted, open Keynod again: it usually clears this up itself, and otherwise lets you open your vault first. Don't delete Keynod's or Verqod's files by hand.
 
 ## From source
 

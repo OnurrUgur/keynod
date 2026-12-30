@@ -88,13 +88,13 @@ Verqod is compiled on the Mac that signs releases, so the commit and tree pin is
 
 ## In-app updates
 
-**Not switched on yet.** There is no `verqod.json` in this repository, so every published Keynod is updated by hand from the DMG. The code is in the app and does nothing without a configuration sealed in its signature.
+Switched on since v0.6.0 by `verqod.json`. A build whose signature seals no configuration, such as every build from source, never looks for updates.
 
 Verqod does the work: its tool adds the helper, writes the archive and signs the feed, and its library checks, installs and restores. Keynod adds only what the vault needs, in `Keynod/KeynodUpdateController.swift` and `Keynod/UpdateGuard.swift`: the vault and the `keynod` command must be healthy, everything is saved and read back first, a new version must read the existing keys and vault before it may start, and the vault can be opened when an update was not finished.
 
 ### Switch it on once
 
-1. **Keys.** `verqod keygen` twice. The root key stays offline; the release key signs everyday releases. Keep both in a secret manager that asks for Touch ID, never in this repository, in CI or in a plain file.
+1. **Keys.** `verqod keygen` twice. Only `verqod authorize` needs the root key; the release key signs everyday releases. Keep both in a secret manager that asks for Touch ID, never in this repository, in CI or in a plain file.
 2. **Helper profile.** Register the identifier `<prefix>.verqod.helper` and make a Developer ID provisioning profile for it. Store it with the other signing files; the script gets it as `DEVELOPER_ID_HELPER_PROFILE`.
 3. **A host for the feed.** Two small signed files at a stable HTTPS address that never redirects, on another host than the archives.
 4. **`verqod.json`.** `verqod init` writes it. Set `helperIdentifier` to `<prefix>.verqod.helper` and `assetPrefix` to `Keynod-`. It holds only public values. Commit it in a pull request of its own.
@@ -112,6 +112,6 @@ verqod sign build/release/Keynod-<version>.aar --release-key <file> --feed feed
 
 Upload `authorization.json` and `manifest.json` together, then run `verqod status --plan verqod.json`, which reads the published files as the app does. Keep the feed's `history` folder safe and never edit it: it decides the next numbers. A manifest lasts at most 30 days; `verqod renew` signs it again without the archive. When it has ended, installed copies simply find no update.
 
-### Before the first release with updates
+### Before a release that changes the update path
 
 Test with a signed build and a separate bundle identifier: first setup, an update that keeps a synthetic vault entry, a version that refuses to start, an interrupted update, and **Open Vault…** during recovery.
