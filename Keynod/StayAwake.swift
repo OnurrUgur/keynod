@@ -255,7 +255,7 @@ final class StayAwake: ObservableObject {
 
     /// Every few seconds during a session. A guard ends it by the same rules, also when Keynod hangs.
     func tick() {
-        guard let session else { return }
+        guard var session else { return }
         let power = world.power()
         defer { lastPower = power }
         if world.now() >= session.until || world.uptime() >= uptimeEnd {
@@ -264,6 +264,13 @@ final class StayAwake: ObservableObject {
             endNotice = Self.notice(.init(stop))
             turnOff()
         } else {
+            // Someone set the Mac's clock back. The session doesn't get longer, so its end is earlier on that clock,
+            // and more time is added to that one.
+            let end = world.now().addingTimeInterval(uptimeEnd - world.uptime())
+            if session.until.timeIntervalSince(end) > 5 {
+                session.until = end
+                phase = .on(session)
+            }
             watch()
         }
     }
@@ -459,7 +466,8 @@ final class StayAwake: ObservableObject {
         case .unplugged: "Ended: unplugged"
         case .powerUnknown: "Ended: can\u{2019}t tell if a charger is connected"
         case .turnedOnElsewhere: "Ended: sleep was turned on outside Keynod"
-        case .deadline, .stopped, .appGone, .signal, .restored: nil
+        case .signal: "Ended by a problem" // Someone ended the guard alone.
+        case .deadline, .stopped, .appGone, .restored: nil
         }
     }
 
