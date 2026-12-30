@@ -254,6 +254,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
             alert.addButton(withTitle: "OK")
         }
+        // An open notice must not keep Keynod from quitting, or an update waits for it in vain.
+        alert.window.preventsApplicationTerminationWhenModal = false
         alert.beginSheetModal(for: window) { [weak self] response in
             if notice.offersTrust, response == .alertFirstButtonReturn { self?.trustCurrentVault() }
             if notice.offersStartOver, response == .alertSecondButtonReturn { Store.shared.startOverKeepingOriginal() }
