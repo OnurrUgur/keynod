@@ -26,9 +26,9 @@ held() { pmset -g assertions | grep -q "Keynod Stay Awake"; }
 panel() { ui has "Keep Mac Awake" 4 > /dev/null; ui text "Ends " > /dev/null || ui press "Keep Mac Awake*"; sleep 0.7; }
 # A root shell that stays, because this account's own right to use sudo is taken away below.
 mkdir -p /tmp/rootq; cat > /tmp/root.sh <<'S'
-while :; do for f in /tmp/rootq/*.cmd; do [ -e "$f" ] || continue; bash "$f" > "${f%.cmd}.out" 2>&1; rm "$f"; done; sleep 0.1; done
+while [ ! -e /tmp/rootq/stop ]; do for f in /tmp/rootq/*.cmd; do [ -e "$f" ] || continue; bash "$f" > "${f%.cmd}.out" 2>&1; rm "$f"; done; sleep 0.1; done
 S
-sudo bash /tmp/root.sh & sleep 0.5
+sudo bash /tmp/root.sh > /dev/null 2>&1 & sleep 0.5
 root() { echo "$1" > /tmp/rootq/x.tmp; mv /tmp/rootq/x.tmp /tmp/rootq/x.cmd; while [ -e /tmp/rootq/x.cmd ]; do sleep 0.1; done; cat /tmp/rootq/x.out; }
 root "rm -f /etc/sudoers.d/keynod-pmset; pmset -a disablesleep 0"
 
@@ -83,3 +83,4 @@ rm $T/lock; echo closed > $T/lid
 soon "the screen is locked" /tmp/locked 60; ok "the session goes on" off
 pkill -TERM -x Keynod; soon "sleep is back on in the end" "! off"
 echo; tail -40 /tmp/app.log
+touch /tmp/rootq/stop
