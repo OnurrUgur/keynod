@@ -95,7 +95,8 @@ def main(binary):
     check(event == {"on": {}} and sleep_is_off(), "sleep is off")
     keynod.send_signal(signal.SIGKILL)
     keynod.wait()
-    wait(lambda: not sleep_is_off(), "sleep to be on again")
+    # Its closed input tells the guard. Looking for the parent, which it also does, can take 10 seconds.
+    wait(lambda: not sleep_is_off(), "sleep to be on again", 5)
     wait(lambda: not alive(pid), "the guard to be gone")
     check(not MARK.exists(), "sleep is on again, and the guard is gone")
 
@@ -106,11 +107,27 @@ def main(binary):
     check(guard.event() == {"off": {"_0": "deadline"}} and not sleep_is_off(), "sleep is on again by itself")
 
     print("The guard is asked to end")
-    guard = Guard(binary)
+    for number in signal.SIGTERM, signal.SIGHUP:
+        guard = Guard(binary)
+        guard.start(600)
+        check(guard.event() == {"on": {}}, "it says on")
+        guard.process.send_signal(number)
+        check(guard.event() == {"off": {"_0": "signal"}} and not sleep_is_off(), "sleep is on again first")
+
+    print("Two guards at once")
+    guard, other = Guard(binary), Guard(binary)
     guard.start(600)
-    check(guard.event() == {"on": {}}, "it says on")
-    guard.process.send_signal(signal.SIGTERM)
-    check(guard.event() == {"off": {"_0": "signal"}} and not sleep_is_off(), "sleep is on again first")
+    check(guard.event() == {"on": {}}, "the first one says on")
+    other.start(600)
+    check(other.event() == {"notStarted": {"_0": "busy"}} and sleep_is_off(), "the second one changes nothing")
+    other = Guard(binary)
+    other.start(600)
+    time.sleep(1)
+    guard.send({"stop": {}})
+    check(guard.event() == {"off": {"_0": "stopped"}}, "the first one says off")
+    check(other.event() == {"on": {}} and sleep_is_off() and MARK.exists(), "and one that waited goes on from there")
+    other.send({"stop": {}})
+    check(other.event() == {"off": {"_0": "stopped"}} and not sleep_is_off(), "sleep is on again")
 
     print("The guard is killed too")
     guard = Guard(binary)

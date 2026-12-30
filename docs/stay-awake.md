@@ -14,7 +14,7 @@ Only one macOS setting keeps a Mac with a closed lid awake, `pmset disablesleep`
 echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo EDITOR=tee visudo -f /etc/sudoers.d/keynod-pmset
 ```
 
-Without it, the moon says "Setup needed". Any program running as you can use the rule too: it can keep the Mac from sleeping, and nothing more.
+Without it, the moon says "Setup needed". Any program running as you can use the rule too: it can keep the Mac from sleeping or let it sleep, and nothing more.
 
 To take the rule back, stop Stay Awake first, then:
 
@@ -24,13 +24,13 @@ sudo rm /etc/sudoers.d/keynod-pmset
 
 ## Turning sleep back on
 
-macOS keeps this setting until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep.
+macOS keeps this setting until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep, unless a display on a charger keeps a closed Mac awake anyway or another session has started.
 
-- **"Still awake · Try again"** means that sleep couldn't be turned back on, for example because the rule above is gone. Keynod keeps trying; clicking tries now. The iPhone doesn't show this yet. If you quit Keynod then, it warns you, and its helper gives up after two minutes: turn sleep on by hand, or open Keynod again.
-- **"Sleep is off"** means that something else turned sleep off: another app, or a Keynod up to 0.6.0 that didn't get to turn it on again. Keynod leaves it alone unless you choose **Turn Sleep Back On**.
+- **"Still awake · Try again"** means that sleep couldn't be turned back on, for example because the rule above is gone. Keynod keeps trying; clicking tries now. The iPhone doesn't show this yet. When you quit Keynod and sleep doesn't come back on, it warns you first. If you quit all the same, its helper gives up after two minutes: turn sleep on by hand, or open Keynod again.
+- **"Sleep is off"** means that something else turned sleep off: another app, or a Keynod up to 0.6.0 that didn't get to turn it on again. Keynod leaves it alone unless you choose **Turn Sleep Back On**, which needs the rule above.
 - **After a power cut or a kernel panic** during a session, sleep stays off until you open Keynod again. The same goes if both Keynod and its helper are killed (`killall -9 Keynod`).
 
-By hand, at any time (0 means that the Mac can sleep):
+By hand, at any time (the first command prints `Yes` while the Mac can't sleep; `No`, or nothing at all, means that it can):
 
 ```bash
 ioreg -r -d 1 -c IOPMrootDomain | grep SleepDisabled

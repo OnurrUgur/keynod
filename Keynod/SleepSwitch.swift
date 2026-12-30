@@ -13,7 +13,8 @@ protocol SleepSwitch: AnyObject {
     var isSleepOff: Bool? { get }
     /// `done` only means that the command ended well: the new value arrives a moment later.
     func setSleepOff(_ off: Bool) -> SleepSwitchResult
-    /// A command that took too long is still running and may change the value later.
+    /// A command to turn sleep off took too long, is still running and may do it later. (A late one that turns
+    /// sleep on does no harm.)
     var hasUnfinishedCommand: Bool { get }
     /// The lid is closed and nothing (such as an external display) normally keeps this Mac awake then.
     var closedLidWantsSleep: Bool { get }
@@ -31,12 +32,19 @@ enum SleepSwitchResult: Equatable {
 /// The real one. Runs nothing but the two commands the sudoers rule names, and `pmset sleepnow`.
 final class SystemSleepSwitch: SleepSwitch {
     /// `sudo` runs as root, so a hung one can't be ended from here, only waited for.
-    private static let timeout: TimeInterval = 10
-
+    private let timeout: TimeInterval
     private let lock = NSLock()
     private var running = 0
+    private var turningOff = 0
+    private let guardLock: AwakeLock?
 
-    var hasUnfinishedCommand: Bool { lock.withLock { running > 0 } }
+    /// `lock`: the guard's. Nobody else needs one to look.
+    init(lock: AwakeLock? = nil, timeout: TimeInterval = 10) {
+        guardLock = lock
+        self.timeout = timeout
+    }
+
+    var hasUnfinishedCommand: Bool { lock.withLock { turningOff > 0 } }
 
     /// The kernel's own value. `pmset -g` prints the saved one, and leaves the line out until it was set once.
     var isSleepOff: Bool? {
@@ -54,7 +62,7 @@ final class SystemSleepSwitch: SleepSwitch {
     }
 
     func setSleepOff(_ off: Bool) -> SleepSwitchResult {
-        switch run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", off ? "1" : "0"]) {
+        switch run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", off ? "1" : "0"], turnsOff: off) {
         case 0: .done
         case 1: .refused // sudo's own exit code; pmset uses others
         default: .failed
@@ -63,28 +71,33 @@ final class SystemSleepSwitch: SleepSwitch {
 
     func sleepNow() -> Bool { run("/usr/bin/pmset", ["sleepnow"]) == 0 }
 
-    /// The exit code, or nil when it couldn't start or is still running.
-    private func run(_ path: String, _ arguments: [String]) -> Int32? {
+    /// The exit code, or nil when it couldn't start or is still running. Not private: tests run something harmless.
+    func run(_ path: String, _ arguments: [String], turnsOff: Bool = false) -> Int32? {
         let process = Process(), ended = DispatchSemaphore(value: 0)
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
-        // Never the guard's own pipes to the app.
-        process.standardInput = FileHandle.nullDevice
+        // Never the guard's own pipes to the app. A command that turns sleep off gets the guard's lock (an empty
+        // file) to hold: should the guard be killed, the next one waits until this command can't do it any more.
+        process.standardInput = turnsOff ? guardLock?.handle ?? FileHandle.nullDevice : FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        let count = { [self] (by: Int) in
+            running += by
+            if turnsOff { turningOff += by }
+        }
         process.terminationHandler = { [self] _ in
-            lock.withLock { running -= 1 }
+            lock.withLock { count(-1) }
             ended.signal()
         }
         // Commands that hang must not pile up.
-        guard lock.withLock({ if running >= 5 { return false }; running += 1; return true }) else { return nil }
+        guard lock.withLock({ if running >= 5 { return false }; count(1); return true }) else { return nil }
         do { try process.run() } catch {
-            lock.withLock { running -= 1 }
+            lock.withLock { count(-1) }
             NSLog("%@", "Keynod stay awake: could not run \(path): \(error)")
             return nil
         }
-        guard ended.wait(timeout: .now() + Self.timeout) == .success else {
+        guard ended.wait(timeout: .now() + timeout) == .success else {
             NSLog("%@", "Keynod stay awake: \(path) is taking too long")
             return nil
         }
