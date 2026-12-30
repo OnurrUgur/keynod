@@ -23,7 +23,7 @@ soon() { local a=$(date +%s); for _ in $(seq ${3:-60}); do eval "$2" && { echo "
 shot() { screencapture -x out/$1.png; }
 run() { "$BIN" >> /tmp/app.log 2>&1 & sleep 4; open "$APP"; sleep 1; ui press OK >/dev/null; ui press Done > /dev/null; }
 held() { pmset -g assertions | grep -q "Keynod Stay Awake"; }
-panel() { ui has "Keep Mac Awake" 4 > /dev/null; ui text "Ends " > /dev/null || ui press "Keep Mac Awake*"; sleep 0.7; }
+panel() { ui reopen "Keep Mac Awake*" | tail -1; }
 # A root shell that stays, because this account's own right to use sudo is taken away below.
 mkdir -p /tmp/rootq; cat > /tmp/root.sh <<'S'
 while [ ! -e /tmp/rootq/stop ]; do for f in /tmp/rootq/*.cmd; do [ -e "$f" ] || continue; bash "$f" > "${f%.cmd}.out" 2>&1; rm "$f"; done; sleep 0.1; done
@@ -47,37 +47,37 @@ sudo -k; sudo -n true 2>&1 | head -1
 panel; shot live-01-panel
 ui press Start; soon "idle sleep is held off" held; sleep 1; ok "sleep itself is on" "! off"
 shot live-02-lid-open; ui text "Keep the lid open"
-ui press "Check"; sleep 2; ui text "Not yet"; shot live-02b-check
+panel; ui press "Check"; sleep 2; ui text "Not yet"; shot live-02b-check
 say "The setup, as the panel shows it"
 command=$(ui text "echo '"); echo "  $command"
 root "$command"; root "ls -l /etc/sudoers.d/keynod-pmset; cat /etc/sudoers.d/keynod-pmset"
-ui press Check; soon "the lid is covered now" off; sleep 1; shot live-03-covered; ui text "It works with"
+panel; ui press Check; soon "the lid is covered now" off; sleep 1; panel; shot live-03-covered; ui text "It works with"
 say "Extend and change"
-ui press Extend; sleep 0.5; shot live-04-extend; ui press "15 minutes more"; sleep 1; ui text "1 hr"; ui text "Ends "
-ui press "Change*"; sleep 0.7; ui text "Same end" ; shot live-05-change; ui press "Same end*"; sleep 0.5; ui press "30 minutes"; sleep 0.5; ui press Change; sleep 1; ui text "Ends "; ui text "30 min"; ok "still on" off
-ui press Stop; soon "Stop turns sleep back on" "! off"; ok "nothing is held" "! held"
+panel; ui press Extend; sleep 0.5; shot live-04-extend; ui press "15 minutes more"; sleep 1; panel; ui text "1 hr"; ui text "Ends "
+ui press "Change*"; sleep 0.7; ui text "Same end" ; shot live-05-change; ui press "How long*"; sleep 0.5; ui press "30 minutes"; sleep 0.5; ui text "Ends "; ui press Change; sleep 1; panel; ui text "Ends "; ui text "30 min"; ok "still on" off
+panel; ui press Stop; soon "Stop turns sleep back on" "! off"; ok "nothing is held" "! held"
 say "Unplugged"
-panel; ui press Start; soon "on" off; echo "battery 80 no" > $T/power; soon "unplugging ends it" "! off" 80; sleep 1; shot live-06-unplugged; ui text "Ended"
-panel; shot live-06b-battery; ui press "Allow on battery"; sleep 0.5; ui press Start; soon "on battery, when allowed" off; sleep 11; ok "it goes on" off
-echo "battery 20 no" > $T/power; soon "it ends at 20%" "! off" 80; ui text "Ended"; echo "charger 80 yes" > $T/power
+panel; ui press Start; soon "on" off; echo "battery 80 no" > $T/power; soon "unplugging ends it" "! off" 80; sleep 1; panel; shot live-06-unplugged; ui text "Ended"
+shot live-06b-battery; ui press "Allow on battery"; sleep 0.5; ui press Start; soon "on battery, when allowed" off; sleep 11; ok "it goes on" off
+echo "battery 20 no" > $T/power; soon "it ends at 20%" "! off" 80; panel; ui text "Ended"; echo "charger 80 yes" > $T/power
 say "Too hot"
-panel; ui press Start; soon "on" off; echo critical > $T/heat; soon "heat ends it" "! off" 80; ui text "Ended"; rm $T/heat
+panel; ui press Start; soon "on" off; echo critical > $T/heat; soon "heat ends it" "! off" 80; panel; ui text "Ended"; rm $T/heat
 say "Keynod is killed"
 panel; ui press Start; soon "on" off; pkill -9 -o -x Keynod; soon "sleep is back on" "! off"
 soon "no process is left" "! pgrep -x Keynod"
 say "Its helper is killed"
-run; panel; ui press Start; soon "on" off; pkill -9 -f awake-guard; sleep 2; soon "another one goes on" "off && pgrep -f awake-guard > /dev/null"; ui press Stop; soon "off" "! off"
+run; panel; ui press Start; soon "on" off; pkill -9 -f awake-guard; sleep 2; soon "another one goes on" "off && pgrep -f awake-guard > /dev/null"; panel; ui press Stop; soon "off" "! off"
 say "Keynod quits"
 panel; ui press Start; soon "on" off; osascript -e "tell application id \"$ID\" to quit" & soon "sleep is back on" "! off"; soon "it quit" "! pgrep -x Keynod"
 say "A closed Mac"
-run; panel; ui press "How long"; sleep 0.5; shot live-07-menu; ui press "Custom length*"; sleep 0.5; ui set 0 0; ui set 1 1; sleep 1; shot live-07-custom; ui text "Ends "
+run; panel; ui press "How long*"; sleep 0.5; shot live-07-menu; ui press "Custom length*"; sleep 0.7; ui step 0 -1; ui step 1 -29; sleep 0.7; shot live-07-custom; ui text "Ends "
 ui press Start; soon "on" off; echo closed > $T/lid; soon "closing the lid locks the screen" "[ -s $T/locks ]" 60; rm -f $T/slept
 echo open > $T/lid; /tmp/unlocked; echo closed > $T/lid
 soon "again after a quick look" "[ \"\$(cat $T/locks 2>/dev/null | wc -l)\" -ge 2 ]" 60
 soon "it ends after a minute" "! off" 280; soon "and the closed Mac is put to sleep" "[ -s $T/slept ]" 40
 echo open > $T/lid; sleep 1; shot live-08-over
 say "The clock of another time zone"
-panel; ui press Start; soon "on" off; ui text "Ends "; root "systemsetup -settimezone Asia/Tokyo" | tail -1; sleep 12; ui text "Ends "; ok "still on" off
+panel; ui press Start; soon "on" off; panel; ui text "Ends "; root "systemsetup -settimezone Asia/Tokyo" | tail -1; sleep 12; panel; ui text "Ends "; ok "still on" off
 say "Locking for real"
 rm $T/lock; echo closed > $T/lid
 soon "the screen is locked" /tmp/locked 60; ok "the session goes on" off

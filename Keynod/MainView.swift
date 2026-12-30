@@ -227,7 +227,7 @@ private struct StayAwakeTopBarButton: View {
     private var panel: some View { AwakePanel().padding(14).frame(width: 300) }
     var body: some View {
         switch Self.variant {
-        case "3": moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { VStack { Text("Mini"); Button(awake.session == nil ? "Start" : "Stop") { if awake.session == nil { try? awake.begin(.length(3600), allowsBattery: false) } else { awake.turnOff() } } }.padding().frame(width: 300) }
+        case "3": moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { VStack { Text("Mini"); Button(awake.session == nil ? "Start" : "Stop") { if awake.session == nil { try? awake.begin(.minutes(60), allowsBattery: false) } else { awake.turnOff() } } }.padding().frame(width: 300) }
         case "4": HStack(spacing: 0) { Color.clear.frame(width: 1, height: 24).accessibilityElement().accessibilityLabel("Panel").popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }; moon }
         case "6": moon.accessibilityElement(children: .ignore).accessibilityLabel("Keep Mac Awake").accessibilityAddTraits(.isButton).accessibilityAction { isOpen.toggle() }.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
         case "7": moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }.id("moon").transaction { $0.animation = nil }

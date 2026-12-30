@@ -43,6 +43,16 @@ case "hit": // what is found by position, which is how a screen reader follows t
         if AXUIElementCopyElementAtPosition(root, Float(x), Float(y), &e) == .success, let e { let w = role(e) + " " + words(e).joined(separator: " | "); if !seen.contains(w) { seen.append(w) } }
     } }
     print(seen.joined(separator: "\n"))
+case "reopen": // the panel under a button, freshly opened
+    func open() -> Bool { (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter {
+        $0[kCGWindowOwnerPID as String] as? Int32 == pid && (($0[kCGWindowBounds as String] as? [String: Any])?["Height"] as? Double ?? 0) > 80 && $0[kCGWindowName as String] as? String != "Keynod" && (($0[kCGWindowBounds as String] as? [String: Any])?["Width"] as? Double ?? 0) < 400 }.count > 0 }
+    if open() { _ = press(args[3]); usleep(500_000) }
+    if open() { print("still open") }
+    _ = press(args[3]); usleep(500_000); print("open: \(open())")
+case "step": // the nth stepper, up (+) or down (-) that many times
+    load(); let steppers = all.map(\.1).filter { role($0) == "AXIncrementor" }; let by = Int(args[4])!
+    guard steppers.count > Int(args[3])! else { print("no stepper: \(steppers.count)"); exit(1) }
+    var last: Int32 = 0; for _ in 0..<abs(by) { last = AXUIElementPerformAction(steppers[Int(args[3])!], (by < 0 ? kAXDecrementAction : kAXIncrementAction) as CFString).rawValue; usleep(30_000) }; print("step: \(last)")
 case "trusted": print("trusted:", AXIsProcessTrusted())
 case "dump": load(); for (d, e) in all { let w = words(e); if !w.isEmpty { print(String(repeating: " ", count: d) + role(e), w.joined(separator: " | ")) } }
 case "press": for n in args.dropFirst(3) where !press(n) { exit(1) }
