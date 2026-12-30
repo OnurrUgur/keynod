@@ -1087,14 +1087,15 @@ final class StayAwakeTests: XCTestCase {
 
     func testAnAnswerInTimeKeepsTheGuard() async {
         let mac = Mac()
-        mac.patience = 0.2
+        mac.patience = 0.5
         let (awake, _) = make(mac)
         awake.turnOn()
         await report(.on, mac.links[0])
-        try? await Task.sleep(nanoseconds: 150_000_000)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let asked = Date()
         awake.turnOff()
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertFalse(mac.links[0].isKilled, "the time for the start doesn't count for the end")
+        await wait(until: mac.links[0].isKilled)
+        XCTAssertGreaterThan(Date().timeIntervalSince(asked), 0.45, "the time for the start doesn't count for the end")
     }
 
     private func wait(until isTrue: @autoclosure () -> Bool, _ what: String = "", line: UInt = #line) async {
