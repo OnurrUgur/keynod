@@ -85,7 +85,7 @@ struct AwakePanel: View {
 
     /// Only for what changes with the time, so that a menu or a field in use isn't drawn again.
     private func ticking(@ViewBuilder _ content: @escaping (Date) -> some View) -> some View {
-        TimelineView(.periodic(from: .now, by: 2)) { content($0.date) }
+        Group { if (try? String(contentsOfFile: "/tmp/keynod-try/variant", encoding: .utf8))?.hasPrefix("5") == true { content(Date()) } else { TimelineView(.periodic(from: .now, by: 2)) { content($0.date) } } }
     }
 
     // MARK: Picking

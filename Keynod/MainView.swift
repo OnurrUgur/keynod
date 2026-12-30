@@ -227,6 +227,10 @@ private struct StayAwakeTopBarButton: View {
     private var panel: some View { AwakePanel().padding(14).frame(width: 300) }
     var body: some View {
         switch Self.variant {
+        case "3": moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { VStack { Text("Mini"); Button(awake.session == nil ? "Start" : "Stop") { if awake.session == nil { try? awake.begin(.length(3600), allowsBattery: false) } else { awake.turnOff() } } }.padding().frame(width: 300) }
+        case "4": HStack(spacing: 0) { Color.clear.frame(width: 1, height: 24).accessibilityElement().accessibilityLabel("Panel").popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }; moon }
+        case "6": moon.accessibilityElement(children: .ignore).accessibilityLabel("Keep Mac Awake").accessibilityAddTraits(.isButton).accessibilityAction { isOpen.toggle() }.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
+        case "7": moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }.id("moon").transaction { $0.animation = nil }
         case "c": moon.background { Color.clear.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel } }
         case "f": HStack { moon }.accessibilityElement(children: .contain).popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
         default: moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
@@ -239,7 +243,7 @@ private struct StayAwakeTopBarButton: View {
             HStack(spacing: 5) {
                 Image(systemName: awake.isShownOn ? "moon.fill" : "moon")
                     .font(.system(size: 13))
-                if let status {
+                if let status, Self.variant != "1" {
                     Text(status)
                         .font(.system(size: 12))
                         .lineLimit(1)
@@ -256,7 +260,7 @@ private struct StayAwakeTopBarButton: View {
         .onHover { hovering = $0 }
         .help("Keep Mac Awake")
         .accessibilityLabel("Keep Mac Awake")
-        .accessibilityValue(awake.spokenStatus)
+        .accessibilityValue(Self.variant == "2" ? "same" : awake.spokenStatus)
         .onAppear { awake.lookElsewhere() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.lookElsewhere() }
     }
