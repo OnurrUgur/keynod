@@ -108,7 +108,7 @@ step "Cloning $tag"
 without_signing_inputs git clone --quiet --depth 1 --branch "$tag" "$origin" "$work/src"
 src="$work/src"
 [ "$(without_signing_inputs git -C "$src" rev-parse HEAD)" = "$remote_tag" ] || die "the clone of $tag isn't commit $remote_tag"
-project_version="$(sed -n 's/^ *CFBundleShortVersionString: *"\([^"]*\)".*/\1/p' "$src/project.yml" | head -1)"
+project_version="$(sed -n 's/^ *CFBundleShortVersionString: *"\([^"]*\)".*/\1/p' "$src/project.yml" | sed -n 1p)"
 [ "$project_version" = "$version" ] || die "$tag, but project.yml says $project_version; bump project.yml first"
 
 # Materialize the exact reviewed public dependency; never read the caller's sibling
@@ -124,7 +124,7 @@ KEYNOD_ICLOUD_CONTAINER =
 KEYNOD_ENTITLEMENTS = Keynod/KeynodMac.entitlements
 EOF
 without_signing_inputs make -C "$src" project > /dev/null
-without_signing_inputs xcodebuild -version | head -1
+without_signing_inputs xcodebuild -version | sed -n 1p # head would close the pipe early, which pipefail turns into a stop
 build="$work/build"
 updater=false
 if [ -f "$src/verqod.json" ]; then
@@ -151,7 +151,7 @@ security import "$DEVELOPER_ID_P12" -k "$keychain" -f pkcs12 -P "$DEVELOPER_ID_P
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
 security list-keychains -d user -s "$keychain" "${old_keychains[@]}"
 identity="$(security find-identity -v -p codesigning "$keychain" \
-  | awk -v team="($KEYNOD_TEAM_ID)\"" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
+  | awk -v team="($KEYNOD_TEAM_ID)\"" '!found && /"Developer ID Application: / && index($0, team) { print $2; found = 1 }')"
 [ -n "$identity" ] || die "the .p12 holds no valid Developer ID Application identity for $KEYNOD_TEAM_ID"
 
 security cms -D -i "$DEVELOPER_ID_PROFILE" > "$work/profile.plist" 2> /dev/null || die "DEVELOPER_ID_PROFILE isn't a provisioning profile"
