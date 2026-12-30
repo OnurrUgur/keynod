@@ -69,9 +69,17 @@ final class StayAwake: ObservableObject {
         case .ending(let until), .stuck(let until): until
         }
     }
-    /// What the iPhone shows. It can't say that the lid has to stay open, so it doesn't show such a session.
-    nonisolated static func untilForPhone(_ phase: Phase) -> Date? {
-        if case .on(let session) = phase, session.lid != .covered { nil } else { until(phase) }
+    /// What the iPhone gets to know. `at` and the answers are added when it is sent.
+    nonisolated static func report(_ phase: Phase) -> LinkAwake {
+        var state = LinkAwake(until: until(phase), at: .distantPast)
+        switch phase {
+        case .off, .ending: break
+        case .on(let session):
+            if case .mustStayOpen = session.lid { (state.until, state.lidOpenUntil) = (nil, session.until) }
+            if session.allowsBattery, state.sessionEnd(now: .distantPast) != nil { state.battery = true }
+        case .stuck: state.stuck = true
+        }
+        return state
     }
     var session: Session? { if case .on(let session) = phase { session } else { nil } }
     var isStuck: Bool { if case .stuck = phase { true } else { false } }
@@ -216,6 +224,20 @@ final class StayAwake: ObservableObject {
             default: showNotice("Couldn\u{2019}t keep the Mac awake")
             }
         }
+    }
+
+    /// For the iPhone: starts or changes a session, and waits until it is known what it can do.
+    /// Returns a `LinkAnswer` result.
+    func set(until end: Date, allowsBattery: Bool) async -> String {
+        // The iPhone's clock may be a little ahead.
+        let longest = world.now().addingTimeInterval(AwakePlan.longest)
+        let end = end > longest && end < longest.addingTimeInterval(Link.clockSkew) ? longest : end
+        do { try begin(.until(end), allowsBattery: allowsBattery) } catch {
+            NSLog("%@", "Keynod stay awake: not started for the iPhone: \(error)")
+            return (error as? StartProblem ?? .failed).answer
+        }
+        for _ in 0..<100 where session?.lid == .asking { try? await Task.sleep(nanoseconds: 200_000_000) }
+        return session == nil ? LinkAnswer.failed : LinkAnswer.done
     }
 
     /// Also tries again when ending the session didn't work.
@@ -486,6 +508,22 @@ final class StayAwake: ObservableObject {
         notice = text
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             if self?.noticeToken == token { self?.notice = nil }
+        }
+    }
+}
+
+extension StayAwake.StartProblem {
+    /// For the iPhone, as a `LinkAnswer` result.
+    var answer: String {
+        switch self {
+        case .plan(.tooLong): LinkAnswer.badTime
+        case .plan: LinkAnswer.late
+        case .power(.unplugged): LinkAnswer.unplugged
+        case .power(.powerUnknown): LinkAnswer.powerUnknown
+        case .power(.batteryLow): LinkAnswer.batteryLow
+        case .power(.hot): LinkAnswer.hot
+        case .notOver: LinkAnswer.notOver
+        case .failed: LinkAnswer.failed
         }
     }
 }

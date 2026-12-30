@@ -246,16 +246,69 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertTrue(awake.isSleepOffElsewhere)
     }
 
-    func testTheIPhoneSeesOnlySessionsThatOutlastAClosedLid() async throws {
+    // MARK: The iPhone
+
+    func testAnOlderIPhoneIsShownOnlyASessionThatOutlastsAClosedLid() async throws {
         let (awake, mac) = make()
         try awake.begin(.minutes(60))
-        XCTAssertNil(StayAwake.untilForPhone(awake.phase))
+        XCTAssertNil(StayAwake.report(awake.phase).sessionEnd(now: mac.now))
         await report(.notStarted(.needsSetup), mac.links[0])
-        XCTAssertNotNil(awake.until)
-        XCTAssertNil(StayAwake.untilForPhone(awake.phase))
+        XCTAssertNil(StayAwake.report(awake.phase).until, "all that an older iPhone reads")
+        XCTAssertEqual(StayAwake.report(awake.phase).lidOpenUntil, awake.until)
         try awake.begin(.minutes(60))
         await report(.on, mac.links[1])
-        XCTAssertEqual(StayAwake.untilForPhone(awake.phase), awake.until)
+        XCTAssertEqual(StayAwake.report(awake.phase).until, awake.until)
+        XCTAssertNil(StayAwake.report(awake.phase).lidOpenUntil)
+    }
+
+    func testTheIPhoneIsToldAboutTheBatteryAndAboutSleepThatIsStuck() async throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        try awake.begin(.minutes(60))
+        XCTAssertNil(StayAwake.report(awake.phase).battery)
+        try awake.begin(.minutes(60), allowsBattery: true)
+        XCTAssertEqual(StayAwake.report(awake.phase).battery, true)
+        XCTAssertEqual(StayAwake.report(.stuck(until: mac.now)).stuck, true)
+        XCTAssertNil(StayAwake.report(.off).stuck)
+        XCTAssertNil(StayAwake.report(.off).until)
+    }
+
+    func testTheIPhoneStartsASessionAndHearsWhatCameOfIt() async throws {
+        let (awake, mac) = make()
+        async let first = awake.set(until: mac.now.addingTimeInterval(3600), allowsBattery: false)
+        while mac.links.isEmpty { await Task.yield() }
+        await report(.on, mac.links[0])
+        let answer = await first
+        XCTAssertEqual(answer, LinkAnswer.done)
+        XCTAssertEqual(awake.until, mac.now.addingTimeInterval(3600))
+    }
+
+    func testTheIPhoneHearsWhyASessionDidNotStart() async throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        let anHour = mac.now.addingTimeInterval(3600)
+        func answer(until: Date? = nil, battery: Bool = false) async -> String {
+            await awake.set(until: until ?? anHour, allowsBattery: battery)
+        }
+        var result = await answer(until: mac.now.addingTimeInterval(-1))
+        XCTAssertEqual(result, LinkAnswer.late)
+        result = await answer(until: mac.now.addingTimeInterval(AwakePlan.longest + Link.clockSkew))
+        XCTAssertEqual(result, LinkAnswer.badTime, "the Mac checks the length itself")
+        XCTAssertNil(awake.session)
+        mac.power = PowerReading(source: .battery, percent: 80)
+        result = await answer()
+        XCTAssertEqual(result, LinkAnswer.unplugged)
+        mac.power = PowerReading(source: .battery, percent: AwakePlan.lowBattery)
+        result = await answer(battery: true)
+        XCTAssertEqual(result, LinkAnswer.batteryLow)
+        XCTAssertNil(awake.session)
+        mac.power = PowerReading(source: .battery, percent: 80)
+        result = await answer(battery: true)
+        XCTAssertEqual(result, LinkAnswer.done)
+        // The iPhone's clock is a little ahead.
+        result = await answer(until: mac.now.addingTimeInterval(AwakePlan.longest + 10), battery: true)
+        XCTAssertEqual(result, LinkAnswer.done)
+        XCTAssertEqual(awake.until, mac.now.addingTimeInterval(AwakePlan.longest))
     }
 
     // MARK: With and without a lid

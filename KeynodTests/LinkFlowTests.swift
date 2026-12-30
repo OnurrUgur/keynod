@@ -287,6 +287,19 @@ final class LinkFlowTests: XCTestCase {
         XCTAssertThrowsError(try LinkFlow.checkCommand(payload: command.payload, signature: command.signature, phone: otherPhone, now: now))
     }
 
+    func testTheEndAndTheBatteryOfAStayAwakeCommandAreSigned() throws {
+        let made = try LinkFlow.makeCommand(action: "awake-set", now: now, until: now.addingTimeInterval(3600), battery: false, signer: phoneDeny)
+        let command = try LinkFlow.checkCommand(payload: made.payload, signature: made.signature, phone: phone, now: now)
+        XCTAssertEqual(command.until?.timeIntervalSince(now) ?? 0, 3600, accuracy: 0.01)
+        XCTAssertEqual(command.battery, false)
+        var changed = command
+        changed.battery = true
+        XCTAssertThrowsError(try LinkFlow.checkCommand(payload: try LinkCoding.encode(changed), signature: made.signature, phone: phone, now: now))
+        changed = command
+        changed.until = now.addingTimeInterval(7200)
+        XCTAssertThrowsError(try LinkFlow.checkCommand(payload: try LinkCoding.encode(changed), signature: made.signature, phone: phone, now: now))
+    }
+
     func testBothSidesAgreeOnTheZoneAtPairing() throws {
         func paired(_ offer: PairOffer) throws -> PairedPhone {
             let sent = try LinkFlow.makePairReply(offer, phoneName: "Test iPhone",

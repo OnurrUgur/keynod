@@ -113,9 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PasteboardWatcher.shared.start()
 
         awakeObserver = StayAwake.shared.$phase
-            .map(StayAwake.untilForPhone)
+            .map(StayAwake.report)
             .removeDuplicates()
-            .sink { PhoneLink.shared.publishAwake(until: $0) }
+            .sink { PhoneLink.shared.publishAwake($0) }
 
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = buildMainMenu()

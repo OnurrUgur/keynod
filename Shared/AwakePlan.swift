@@ -9,6 +9,10 @@ enum AwakePlan: Equatable {
     static let shortest: TimeInterval = 60
     /// Next 09:00 can be a little over 25 hours away on the day when daylight saving ends.
     static let longest: TimeInterval = 26 * 3600
+    /// From the iPhone: the command takes a while to get to the Mac.
+    static let shortestFromAfar: TimeInterval = 3 * 60
+    /// In percent. On battery, a session ends here and none starts.
+    static let lowBattery = 20
 
     enum Problem: Error, Equatable {
         /// No time at all, or an end that has passed.
@@ -105,6 +109,16 @@ struct AwakeForm: Equatable {
 enum AwakeText {
     static func clock(_ date: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+    }
+
+    /// The same moment on a clock in the zone with this name, such as the Mac's while the iPhone is somewhere else.
+    /// Nil when both clocks show the same, or the name isn't known here.
+    static func clock(_ date: Date, elsewhere zone: String?, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String? {
+        guard let zone = zone.flatMap(TimeZone.init(identifier:)),
+              zone.secondsFromGMT(for: date) != calendar.timeZone.secondsFromGMT(for: date) else { return nil }
+        var there = calendar
+        there.timeZone = zone
+        return clock(date, calendar: there, locale: locale)
     }
 
     /// "today at 8:45 PM", "tomorrow at 09:00", or with the date when it is further away.

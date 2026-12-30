@@ -19,7 +19,7 @@ struct AwakeRules: Codable, Equatable {
     var allowsBattery = false
 
     /// At or below this, on battery, there is no session.
-    static let lowBattery = 20
+    static let lowBattery = AwakePlan.lowBattery
     /// At or below this, a charger that doesn't charge is too weak, and the Mac would run empty on it.
     static let emptyOnCharger = 10
 

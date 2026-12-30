@@ -53,8 +53,25 @@ final class PhoneModel: ObservableObject {
         fileprivate(set) var modeChanging = false
         fileprivate(set) var awake: LinkAwake?
         fileprivate(set) var commandSending = false
+        /// This Mac's records were read, so it is known whether it has said anything about staying awake.
+        fileprivate(set) var isRead = false
+        /// Commands the Mac hasn't answered, newest last. Only for a Mac that answers.
+        fileprivate(set) var asked: [Asked] = []
+        /// What the Mac couldn't do. Until the next command, or for a few minutes.
+        fileprivate(set) var commandProblem: CommandProblem?
         fileprivate var rejectedModeSignature: Data?
         fileprivate var rejectedAwakeSignature: Data?
+    }
+
+    struct Asked: Equatable {
+        let id: UUID
+        let action: String
+        let at: Date
+    }
+
+    struct CommandProblem: Equatable {
+        let text: String
+        let at: Date
     }
 
     private var imageCache: [RequestKey: [Data]] = [:]
@@ -302,15 +319,21 @@ final class PhoneModel: ObservableObject {
     }
 
     private func adoptAwake(from records: [CKRecord], mac: PairedMac) {
+        if !state(of: mac).isRead { states[mac.id, default: MacState()].isRead = true }
         guard let record = records.first(where: { $0.recordType == Link.RecordType.awake }),
               let payload = record.data(Link.Field.payload),
               let signature = record.data(Link.Field.signature) else { return }
         var known = state(of: mac)
         do {
             let incoming = try LinkFlow.checkAwake(payload: payload, signature: signature, macKey: mac.macKey)
-            if let current = known.awake, incoming.at <= current.at { return }
+            guard incoming.replaces(known.awake) else { return }
             known.rejectedAwakeSignature = nil
             known.awake = incoming
+            for answer in incoming.answers ?? [] {
+                guard let i = known.asked.firstIndex(where: { $0.id == answer.id }) else { continue }
+                let asked = known.asked.remove(at: i)
+                if let text = answer.problem(with: asked.action) { known.commandProblem = CommandProblem(text: text, at: Date()) }
+            }
             states[mac.id] = known
         } catch {
             if known.rejectedAwakeSignature != signature {
@@ -609,20 +632,25 @@ final class PhoneModel: ObservableObject {
 
     // MARK: Mac commands
 
-    func sendCommand(_ action: String, to mac: PairedMac) async {
+    /// `until` and `battery` are for "awake-set", which only a Mac that answers knows.
+    func sendCommand(_ action: String, until: Date? = nil, battery: Bool? = nil, to mac: PairedMac) async {
         guard macs.contains(mac), !state(of: mac).commandSending else { return }
         states[mac.id, default: MacState()].commandSending = true
+        states[mac.id]?.commandProblem = nil
         defer { states[mac.id]?.commandSending = false }
+        let asked = Asked(id: UUID(), action: action, at: Self.nextCommandTime())
         do {
-            let id = UUID()
             let signed = try signedWithDenyKey(for: mac) { signer in
-                let made = try LinkFlow.makeCommand(action: action, id: id, signer: signer)
+                let made = try LinkFlow.makeCommand(action: action, id: asked.id, now: asked.at, until: until, battery: battery, signer: signer)
                 return (made.payload, made.signature)
             }
             let cloud = mac.cloud
-            let record = cloud.newRecord(Link.RecordType.command, Link.commandName(id))
+            let record = cloud.newRecord(Link.RecordType.command, Link.commandName(asked.id))
             record[Link.Field.payload] = signed.payload
             record[Link.Field.signature] = signed.signature
+            let answers = state(of: mac).awake?.answersCommands == true
+            // Before it is sent: the answer can be here before iCloud says that it is.
+            if answers { states[mac.id]?.asked.append(asked) }
             try await cloud.create(record)
             // In iCloud is all it is so far: the Mac may be asleep, on battery or not set up.
             let name = callName(mac)
@@ -630,13 +658,23 @@ final class PhoneModel: ObservableObject {
             case "lock": show("Asked \(name) to lock")
             case "sleep": show("Asked \(name) to sleep")
             case "awake-on": show("Asked \(name) to stay awake. It\u{2019}s on when the button shows a time.")
+            case _ where answers: break // The card says that it waits.
             case "awake-off": show("Asked \(name) to stop staying awake")
             default: show("Command sent")
             }
         } catch {
+            states[mac.id]?.asked.removeAll { $0.id == asked.id }
             phoneLog("couldn't send command to Mac: \(error)")
             show("Couldn't send command: \(Self.describe(error))")
         }
+    }
+
+    /// Saved, so that it also comes after the last one before a restart.
+    private static func nextCommandTime() -> Date {
+        let key = "lastCommandAt"
+        let next = LinkCommand.time(after: UserDefaults.standard.object(forKey: key) as? Date)
+        UserDefaults.standard.set(next, forKey: key)
+        return next
     }
 
     // MARK: Pairing
