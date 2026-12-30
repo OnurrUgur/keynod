@@ -89,10 +89,12 @@ struct KeepAwakeControls: View {
             stale(awake, now: now)
         }
         HStack(spacing: 10) {
-            Button("Change\u{2026}") { isPicking = true }
-                .frame(maxWidth: .infinity)
-            Button("Stop") { send("awake-off") }
-                .frame(maxWidth: .infinity)
+            Button { isPicking = true } label: {
+                Text("Change\u{2026}").frame(maxWidth: .infinity)
+            }
+            Button { send("awake-off") } label: {
+                Text("Stop").frame(maxWidth: .infinity)
+            }
         }
     }
 
