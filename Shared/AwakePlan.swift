@@ -147,6 +147,17 @@ enum AwakeText {
         return "\(day) at \(clock)"
     }
 
+    /// A clock alone is today's.
+    static func short(_ date: Date, now: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
+        calendar.isDate(date, inSameDayAs: now) ? clock(date, calendar: calendar, locale: locale) : day(date, now: now, calendar: calendar, locale: locale)
+    }
+
+    /// "09:00" or "9:00 AM", for `AwakeForm.Choice.morning`.
+    static func morning(now: Date = Date(), calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
+        guard case .until(let date) = AwakePlan.nextMorning(after: now, calendar: calendar) else { return "morning" }
+        return clock(date, calendar: calendar, locale: locale)
+    }
+
     /// "1 hr, 24 min", or "1 hour, 24 minutes" when `isWide`. A started minute counts.
     static func length(_ seconds: TimeInterval, isWide: Bool = false, locale: Locale = .autoupdatingCurrent) -> String {
         let minutes = max(1, Int((seconds / 60).rounded(.up)))

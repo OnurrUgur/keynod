@@ -206,6 +206,11 @@ final class AwakePlanTests: XCTestCase {
         XCTAssertEqual(day("2026-12-30T23:45:00-05:00"), "today at 11:45 PM")
         XCTAssertEqual(day("2026-12-31T00:30:00-05:00"), "tomorrow at 12:30 AM")
         XCTAssertEqual(day("2027-01-01T01:00:00-05:00"), "Jan 1, 2027 at 1:00 AM")
+        func short(_ text: String) -> String { plain(AwakeText.short(date(text), now: now, calendar: newYork, locale: us)) }
+        XCTAssertEqual(short("2026-12-30T23:45:00-05:00"), "11:45 PM")
+        XCTAssertEqual(short("2026-12-31T23:45:00-05:00"), "tomorrow at 11:45 PM", "more than a day away, a clock alone would say today")
+        XCTAssertEqual(plain(AwakeText.morning(now: now, calendar: newYork, locale: us)), "9:00 AM")
+        XCTAssertEqual(AwakeText.morning(now: now, calendar: newYork, locale: Locale(identifier: "tr_TR")), "09:00")
     }
 
     func testLengthsAreRoundedUp() {

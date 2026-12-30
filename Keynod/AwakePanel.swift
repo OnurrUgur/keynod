@@ -98,7 +98,7 @@ struct AwakePanel: View {
                 Text(AwakeText.length(TimeInterval(minutes) * 60, isWide: true)).tag(AwakeForm.Choice.minutes(minutes))
             }
             Divider()
-            Text("Until \(morning)").tag(AwakeForm.Choice.morning)
+            Text("Until \(AwakeText.morning())").tag(AwakeForm.Choice.morning)
             Text("Until\u{2026}").tag(AwakeForm.Choice.time)
             Text("Custom length\u{2026}").tag(AwakeForm.Choice.custom)
         }
@@ -155,11 +155,6 @@ struct AwakePanel: View {
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityHidden(true)
         }
-    }
-
-    private var morning: String {
-        guard case .until(let date) = AwakePlan.nextMorning(after: Date()) else { return "morning" }
-        return AwakeText.clock(date)
     }
 
     private func begin(_ plan: AwakePlan, allowsBattery: Bool? = nil) {

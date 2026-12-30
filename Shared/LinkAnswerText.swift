@@ -11,10 +11,11 @@ extension LinkAnswer {
         case Self.hot: "The Mac is too hot right now."
         case Self.badTime: "The Mac\u{2019}s clock and this iPhone\u{2019}s differ too much. Set both to the right time, then try again."
         case Self.late: "The Mac got this too late and did nothing. Try again, and if that doesn\u{2019}t help, check that both clocks are right."
+        case Self.overtaken: "Someone changed this at the Mac after you did, so it did nothing."
         case Self.notOver: "The last session is still ending. Try again in a moment."
         default:
             switch action {
-            case "sleep": "The Mac can\u{2019}t sleep, because normal sleep couldn\u{2019}t be turned back on."
+            case "sleep": "The Mac can\u{2019}t sleep, because sleep is still turned off on it."
             case "awake-off": "The Mac couldn\u{2019}t turn normal sleep back on yet. It keeps trying."
             default: "The Mac couldn\u{2019}t do that."
             }

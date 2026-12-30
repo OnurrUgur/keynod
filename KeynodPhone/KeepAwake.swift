@@ -26,7 +26,7 @@ struct KeepAwakeControls: View {
                         }
                     }
                     if let asked = state.asked.last { waiting(asked, now: context.date) }
-                    if let problem = state.commandProblem, context.date.timeIntervalSince(problem.at) < 5 * 60 {
+                    if let problem = state.commandProblem, problem.isShown(now: context.date) {
                         note(problem.text, symbol: "exclamationmark.triangle")
                     }
                 } else {
@@ -37,16 +37,39 @@ struct KeepAwakeControls: View {
         .sheet(isPresented: $isPicking) {
             KeepAwakeSheet(awake: state.awake, macName: macName) { set($0, $1) }
         }
-        .onChange(of: state.commandProblem) { _, problem in
-            if let problem { AccessibilityNotification.Announcement(problem.text).post() }
+        .onChange(of: state.commandProblem?.text) { _, problem in
+            if let problem { say(problem) }
+        }
+        .onChange(of: state.awake) { old, new in
+            guard let old, let new else { return }
+            tell(old, new)
+        }
+        .task(id: state.asked.last?.id) {
+            guard let asked = state.asked.last, asked.wait() == .waiting else { return }
+            try? await Task.sleep(for: .seconds(asked.at.addingTimeInterval(Link.answerWait).timeIntervalSinceNow))
+            if !Task.isCancelled { say(noAnswerYet) }
         }
     }
 
+    /// What came of Change and Stop: the button that asked for it is gone by then.
+    private func tell(_ old: LinkAwake, _ new: LinkAwake) {
+        let now = Date()
+        if new.stuck == true {
+            if old.stuck != true { say(stuckText) }
+        } else if let end = new.sessionEnd(now: now) {
+            if end != old.sessionEnd(now: now) || old.stuck == true { say("\(macName ?? "Your Mac") stays awake until \(AwakeText.short(end, now: now))") }
+        } else if old.isRepeated(now: now) {
+            say("\(macName ?? "Your Mac") can sleep again")
+        }
+    }
+
+    /// For VoiceOver, about something that changed away from where the user is.
+    private func say(_ text: String) { AccessibilityNotification.Announcement(text).post() }
+
     @ViewBuilder private func session(_ awake: LinkAwake, end: Date, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Awake until \(AwakeText.clock(end))", systemImage: "moon.fill")
+            Label("Awake until \(AwakeText.short(end, now: now))", systemImage: "moon.fill")
                 .font(.headline)
-                .accessibilityLabel("Awake until \(AwakeText.day(end, now: now))")
             if let there = AwakeText.clock(end, elsewhere: awake.zone) {
                 note("\(there) on the Mac")
             }
@@ -71,33 +94,46 @@ struct KeepAwakeControls: View {
             note("Its clock and this iPhone\u{2019}s differ, so this may be out of date.", symbol: "exclamationmark.triangle")
         } else if awake.isStale(now: now) {
             let heard = awake.at.formatted(.relative(presentation: .numeric))
-            note("Last heard from it \(heard). It may be asleep, off or offline.", symbol: "exclamationmark.triangle")
+            // Right after the app was opened, or without a network, the silence may be this iPhone's.
+            note("Last heard from it \(heard). " + (state.isReadNow(now: now) ? "It may be asleep, off or offline." : "Checking\u{2026}"),
+                 symbol: "exclamationmark.triangle")
         }
     }
 
     @ViewBuilder private func stuck(_ awake: LinkAwake, now: Date) -> some View {
-        note("\(macName ?? "Your Mac") can\u{2019}t turn normal sleep back on, so it stays awake, with the lid closed too. It keeps trying.",
-             symbol: "exclamationmark.triangle")
+        note(stuckText, symbol: "exclamationmark.triangle")
         stale(awake, now: now)
         Button { send("awake-off") } label: {
             Text("Try Again").frame(maxWidth: .infinity)
         }
     }
 
+    private var stuckText: String {
+        "\(macName ?? "Your Mac") can\u{2019}t turn normal sleep back on, so it stays awake, with the lid closed too. It keeps trying."
+    }
+    private var noAnswerYet: String { "No answer from \(name) yet. It may be asleep or offline." }
+
     @ViewBuilder private func waiting(_ asked: LinkAsked, now: Date) -> some View {
-        let time = now.timeIntervalSince(asked.at)
-        if time < Link.answerWait {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Waiting for \(name)\u{2026}")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        } else if time < Link.commandTTL + Link.clockSkew {
-            note("No answer from \(name) yet. It may be asleep or offline.", symbol: "questionmark.circle")
+        if state.commandSending {
+            // Not on its way to the Mac before iCloud has it.
+            progress("Sending\u{2026}")
         } else {
-            note("No answer from \(name). If it hasn\u{2019}t happened by now, it won\u{2019}t.", symbol: "questionmark.circle")
+            switch asked.wait(now: now) {
+            case .waiting: progress("Waiting for \(name)\u{2026}")
+            case .noAnswer: note(noAnswerYet, symbol: "questionmark.circle")
+            case .never: note("No answer from \(name). If it hasn\u{2019}t happened by now, it won\u{2019}t.", symbol: "questionmark.circle")
+            }
         }
+    }
+
+    private func progress(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// A Mac with Keynod 0.6.0 or older, or one that hasn't said anything yet: one button, until the next 09:00.
@@ -142,7 +178,8 @@ private struct KeepAwakeSheet: View {
         self.macName = macName
         self.set = set
         var form = AwakeForm(now: Date())
-        // Someone who changes a session shouldn't take its battery away without noticing.
+        // Someone who changes one thing shouldn't change the other without noticing.
+        form.change(from: awake?.sessionEnd())
         form.allowsBattery = awake?.sessionEnd() != nil && awake?.battery == true
         _form = State(initialValue: form)
     }
@@ -159,10 +196,13 @@ private struct KeepAwakeSheet: View {
             Form {
                 Section {
                     Picker("How long", selection: $form.choice) {
+                        if let end = form.current {
+                            Text("Same end, \(AwakeText.clock(end))").tag(AwakeForm.Choice.same)
+                        }
                         ForEach(AwakeForm.lengths, id: \.self) { minutes in
                             Text(AwakeText.length(TimeInterval(minutes) * 60, isWide: true)).tag(AwakeForm.Choice.minutes(minutes))
                         }
-                        Text("Until the next 09:00").tag(AwakeForm.Choice.morning)
+                        Text("Until \(AwakeText.morning())").tag(AwakeForm.Choice.morning)
                         Text("Until a time").tag(AwakeForm.Choice.time)
                         Text("Custom length").tag(AwakeForm.Choice.custom)
                     }

@@ -551,16 +551,11 @@ final class PhoneLink {
     private func runCommands(in records: [CKRecord], phone: PairedPhone, cloud: LinkCloud) async {
         // Going to sleep: later is soon enough, and by then a command may be too old.
         guard !lock.withLock({ asleep }) else { return }
-        var commands: [LinkCommand] = [], refused: [LinkAnswer] = []
+        var commands: [LinkCommand] = []
         for record in records where record.recordType == Link.RecordType.command {
             if let payload = record.data(Link.Field.payload), let signature = record.data(Link.Field.signature) {
                 do {
-                    let command = try LinkFlow.readCommand(payload: payload, signature: signature, phone: phone)
-                    if let result = command.refusal() {
-                        refused.append(LinkAnswer(id: command.id, result: result))
-                    } else {
-                        commands.append(command)
-                    }
+                    commands.append(try LinkFlow.readCommand(payload: payload, signature: signature, phone: phone))
                 } catch {
                     NSLog("%@", "Keynod iPhone: dropped command that didn't verify: \(error)")
                 }
@@ -569,16 +564,13 @@ final class PhoneLink {
         }
         let defaults = UserDefaults.standard
         let newest = (defaults.object(forKey: Self.newestCommandKey) as? TimeInterval).map(Date.init(timeIntervalSinceReferenceDate:))
-        let toRun = LinkCommand.next(commands, after: newest)
-        // Overtaken by a newer one. (With the same time, it is the newest itself: it ran.)
-        for command in commands where !toRun.contains(command) && command.at != newest {
-            refused.append(LinkAnswer(id: command.id, result: LinkAnswer.late))
-        }
-        await answer(refused)
+        let sorted = LinkCommand.sort(commands, after: newest, answered: Set(lock.withLock { answers.map(\.id) }),
+                                      changedHere: await StayAwake.shared.changedHere)
+        await answer(sorted.refused)
         var sleeps = false
-        for command in toRun {
-            // The lid may have been closed since they were read.
-            if let result = command.refusal() {
+        for command in sorted.run {
+            // The lid may have been closed since they were read, or someone sat down at this Mac.
+            if let result = command.refusal(changedHere: await StayAwake.shared.changedHere) {
                 await answer([LinkAnswer(id: command.id, result: result)])
                 continue
             }
@@ -595,6 +587,7 @@ final class PhoneLink {
         guard sleeps else { return }
         // Last, because this Mac can't answer once it sleeps. Another write may be on its way.
         for _ in 0..<30 where lock.withLock({ awakeDirty || awakeFlushing }) { try? await Task.sleep(for: .milliseconds(100)) }
+        guard await StayAwake.shared.phase == .off else { return } // Someone started a session meanwhile.
         Self.runTool("/usr/bin/pmset", ["sleepnow"])
     }
 
@@ -618,8 +611,8 @@ final class PhoneLink {
             return LinkAnswer.done
         case "sleep":
             // macOS refuses every sleep during a session, this one too.
-            guard await StayAwake.shared.end() else {
-                NSLog("Keynod iPhone: can't sleep, because sleep could not be turned back on")
+            guard await StayAwake.shared.letSleep() else {
+                NSLog("Keynod iPhone: can't sleep, because sleep is still turned off")
                 return LinkAnswer.failed
             }
             return LinkAnswer.done

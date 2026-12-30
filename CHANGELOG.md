@@ -25,7 +25,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 - Opening Keynod no longer turns sleep back on when another app turned it off. It shows "Sleep is off" and asks first. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - When the lid is closed at the end of a Stay Awake session, the Mac goes to sleep. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - **Sleep** on the iPhone also works while Stay Awake is on: it ends the session first. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
-- The Mac runs commands from the iPhone in the order they were given, and none twice, also after Keynod restarts. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- The Mac runs commands from the iPhone in the order they were given, and none twice, also after Keynod restarts. A command that arrives late no longer undoes what someone did at the Mac in the meantime. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - The iPhone no longer says that the Mac stays awake, locks or sleeps before the Mac did it. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - The command Keynod suggests for linking `keynod` by hand no longer replaces a file or link that is already there.
 

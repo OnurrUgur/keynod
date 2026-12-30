@@ -41,6 +41,22 @@ final class LinkModeTests: XCTestCase {
     func testAwakeInThePastIsNotActive() {
         let awake = LinkAwake(until: Date().addingTimeInterval(-60), at: Date().addingTimeInterval(-3600))
         XCTAssertNil(awake.activeUntil())
+        XCTAssertNil(awake.sessionEnd())
+        XCTAssertNil(LinkAwake(until: nil, at: awake.at, lidOpenUntil: awake.until).sessionEnd())
+    }
+
+    func testEveryFieldOfTheAwakeStateArrives() throws {
+        let at = Date(timeIntervalSince1970: 1_800_000_000), key = mac.publicKey.x963Representation
+        var state = LinkAwake(until: at.addingTimeInterval(120), at: at, lidOpenUntil: at.addingTimeInterval(60), battery: true, stuck: true,
+                              zone: "Europe/Berlin", answers: [LinkAnswer(id: UUID(), result: LinkAnswer.hot)])
+        var signed = try LinkFlow.makeAwake(state, signer: mac)
+        XCTAssertEqual(try LinkFlow.checkAwake(payload: signed.payload, signature: signed.signature, macKey: key), state)
+        // An iPhone with another version reads these names.
+        let names = try XCTUnwrap(JSONSerialization.jsonObject(with: signed.payload) as? [String: Any]).keys.sorted()
+        XCTAssertEqual(names, ["answers", "at", "battery", "lidOpenUntil", "stuck", "until", "v", "zone"])
+        state.v = 2
+        signed = try LinkFlow.makeAwake(state, signer: mac)
+        XCTAssertThrowsError(try LinkFlow.checkAwake(payload: signed.payload, signature: signed.signature, macKey: key))
     }
 
     func testARemoteModeChangeOfTheMacIsNotAnAwakeState() throws {
