@@ -73,7 +73,7 @@ say "A closed Mac"
 run; panel; ui press "How long"; sleep 0.5; shot live-07-menu; ui press "Custom length*"; sleep 0.5; ui set 0 0; ui set 1 1; sleep 1; shot live-07-custom; ui text "Ends "
 ui press Start; soon "on" off; echo closed > $T/lid; soon "closing the lid locks the screen" "[ -s $T/locks ]" 60; rm -f $T/slept
 echo open > $T/lid; /tmp/unlocked; echo closed > $T/lid
-soon "again after a quick look" "[ \$(wc -l < $T/locks) -ge 2 ]" 60
+soon "again after a quick look" "[ \"\$(cat $T/locks 2>/dev/null | wc -l)\" -ge 2 ]" 60
 soon "it ends after a minute" "! off" 280; soon "and the closed Mac is put to sleep" "[ -s $T/slept ]" 40
 echo open > $T/lid; sleep 1; shot live-08-over
 say "The clock of another time zone"

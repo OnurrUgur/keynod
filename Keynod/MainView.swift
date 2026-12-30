@@ -223,8 +223,18 @@ private struct StayAwakeTopBarButton: View {
     @State private var hovering = false
     @State private var isOpen = false
 
+    static let variant = (try? String(contentsOfFile: "/tmp/keynod-try/variant", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "a"
+    private var panel: some View { AwakePanel().padding(14).frame(width: 300) }
     var body: some View {
+        switch Self.variant {
+        case "c": moon.background { Color.clear.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel } }
+        case "f": HStack { moon }.accessibilityElement(children: .contain).popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
+        default: moon.popover(isPresented: $isOpen, arrowEdge: .bottom) { panel }
+        }
+    }
+    private var moon: some View {
         let status = awake.status
+        return
         Button { isOpen.toggle() } label: {
             HStack(spacing: 5) {
                 Image(systemName: awake.isShownOn ? "moon.fill" : "moon")
@@ -247,11 +257,6 @@ private struct StayAwakeTopBarButton: View {
         .help("Keep Mac Awake")
         .accessibilityLabel("Keep Mac Awake")
         .accessibilityValue(awake.spokenStatus)
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-            AwakePanel()
-                .padding(14)
-                .frame(width: 300)
-        }
         .onAppear { awake.lookElsewhere() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.lookElsewhere() }
     }

@@ -1,5 +1,13 @@
 #!/bin/bash
-swiftc -O -o /tmp/ui cloud-try/ui.swift && swiftc -o /tmp/mini cloud-try/mini.swift || exit 1
-mini() { /tmp/mini & M=$!; sleep 3; [ "$1" = enhanced ] && /tmp/ui $M enhance
-  for n in A B C D E F; do echo "=== $1 $n"; /tmp/ui $M press "Moon $n"; /tmp/ui $M press "Start $n"; sleep 0.5; /tmp/ui $M dump | grep -E "panel $n|left $n|Start $n|Stop $n|Moon $n"; [ $n = A ] && { screencapture -x out/mini-$1.png; echo "-- by position"; /tmp/ui $M hit | grep " $n"; }; /tmp/ui $M press "Stop $n"; /tmp/ui $M press "Moon $n" > /dev/null; sleep 0.5; done; kill $M; }
-mkdir -p out; mini plain; mini enhanced
+APP=$1; BIN=$APP/Contents/MacOS/Keynod; T=/tmp/keynod-try; mkdir -p $T out; echo open > $T/lid; echo "charger 80 yes" > $T/power; echo log > $T/lock
+swiftc -O -o /tmp/ui cloud-try/ui.swift || exit 1
+for v in a c f; do
+  echo "=== variant $v"; echo $v > $T/variant
+  "$BIN" >> /tmp/app.log 2>&1 & P=$!; sleep 4; open "$APP"; sleep 1; ui() { /tmp/ui $P "$@"; }
+  ui press OK > /dev/null; ui press Done > /dev/null
+  ui press "Keep Mac Awake*"; sleep 1; echo "-- open"; ui dump | cut -c1-110 | grep -v "Vault\|Store API" | head -40
+  ui press Start; sleep 0.5; echo "-- after Start"; ui dump | cut -c1-110 | head -60; sleep 3; echo "-- 3 s later"; ui dump | cut -c1-110 | grep -c .; screencapture -x out/ax-$v.png
+  echo "-- by position"; ui hit | cut -c1-110 | head -40
+  ui press Stop; sleep 1; echo "-- after Stop"; ui dump | cut -c1-110 | head -50
+  kill $P; sleep 1
+done
