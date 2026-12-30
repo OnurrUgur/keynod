@@ -10,11 +10,13 @@ Click the moon in the top bar of Keynod's window, or the moon in the menu bar's 
 2. Check the line below, such as "Ends tomorrow at 02:15". A time of day that has passed means tomorrow.
 3. Click **Start**.
 
-While it runs, the panel shows the time left and the end. **Extend** adds to it, **Change…** picks another end from now, and **Stop** ends it. The moon shows the end, and in the menu bar Keynod's key turns into a moon.
+While it runs, the panel shows the time left and the end. **Extend** adds to it, **Change…** picks another end, and **Stop** ends it. The moon shows the end. In the menu bar, Keynod's key turns into a moon: a full one when the Mac stays awake with the lid closed too, an outline when only an open lid keeps it awake, and a warning sign when sleep couldn't be turned back on.
+
+When a session ends for a reason you didn't ask for, such as an unplugged charger, the moon says so until you open the panel, and the panel says it with the time until the next session starts.
 
 On a paired iPhone, **Keep awake overnight** starts a session until the next 09:00, and the lit button stops any session.
 
-The end is a moment, not a clock reading. It stays the same when you travel to another time zone, and setting the Mac's clock back doesn't move it. Times are shown in your region's format, with 12 or 24 hours as you have set it.
+The end is a moment, not a clock reading. It stays the same when you travel to another time zone. Setting the Mac's clock back doesn't make a session longer: the end moves back with it. Times are shown in your region's format, with 12 or 24 hours as you have set it.
 
 ## What it doesn't change
 
@@ -37,12 +39,14 @@ A Mac without a lid needs none. On a laptop, Stay Awake works without it for as 
 Only one macOS setting keeps a Mac with a closed lid awake, `pmset disablesleep`, and it needs administrator rights. This rule lets your account use exactly these two commands without a password, and nothing else:
 
 ```bash
-echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo VISUAL=tee EDITOR=tee visudo -f /etc/sudoers.d/keynod-pmset
+echo "$(id -un) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0" | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f /etc/sudoers.d/keynod-pmset
 ```
 
-While the rule isn't there, the panel shows the same command with a **Copy** button. You run it yourself in Terminal, from an administrator account; Terminal asks for its password, Keynod never does. Open the panel again, and Keynod tries the rule in a way that changes nothing; **Check** does the same. If your account name has a space or a backslash in it, use the panel's command: it names your account by its number. A second account on the same Mac needs its rule in a file of its own, such as `keynod-pmset-2`.
+While the rule isn't there, the panel shows the same command with a **Copy** button. You run it yourself in Terminal; Terminal asks for your password, Keynod never does. Open the panel again, and Keynod tries the rule in a way that changes nothing; **Check** does the same. Adding the rule takes an administrator. If your account isn't one, or its name has a space or a backslash in it, use the panel's command, which names your account: an administrator can run it for you. A second account on the same Mac adds its own line to the same file, with the command from its own panel.
 
-If a session already runs, a closed lid is covered from then on. Any program running as you can use the rule too: it can keep the Mac from sleeping, and nothing more.
+If a session already runs, a closed lid is covered from then on. Any program running as you can use the rule too: it can keep the Mac from sleeping or let it sleep, and nothing more.
+
+If you don't want the setup, click **Not Now**. The panel then only keeps a small **Set up…** button for it.
 
 Also turn on **Launch at Login** in the Keynod menu. After a power cut during a session, sleep stays off until Keynod opens again.
 
@@ -54,13 +58,13 @@ sudo rm /etc/sudoers.d/keynod-pmset
 
 ## Turning sleep back on
 
-Against idle sleep, Keynod holds an ordinary power assertion, which macOS drops when Keynod is gone (`pmset -g assertions` lists it as "Keynod Stay Awake"). The setting for a closed lid is different: macOS keeps it until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when power or heat doesn't allow it any more, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep.
+Against idle sleep, Keynod holds an ordinary power assertion, which macOS drops when Keynod is gone (`pmset -g assertions` lists it as "Keynod Stay Awake"). The setting for a closed lid is different: macOS keeps it until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when power or heat doesn't allow it any more, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep, unless a display on a charger keeps a closed Mac awake anyway or another session has started.
 
-- **"Still awake · Try again"** means that sleep couldn't be turned back on, for example because the rule above is gone. Keynod keeps trying; **Try Again** in the panel tries now. The iPhone doesn't show this yet. If you quit Keynod then, it warns you, and its helper gives up after two minutes: turn sleep on by hand, or open Keynod again.
-- **"Sleep is off"** means that something else turned sleep off: another app, or a Keynod up to 0.6.0 that didn't get to turn it on again. Keynod leaves it alone unless you click **Turn Sleep Back On** in the panel.
+- **"Still awake · Try again"** means that sleep couldn't be turned back on, for example because the rule above is gone. Keynod keeps trying; **Try Again** in the panel tries now. The iPhone doesn't show this yet. When you quit Keynod and sleep doesn't come back on, it warns you first. If you quit all the same, its helper gives up after two minutes: turn sleep on by hand, or open Keynod again.
+- **"Sleep is off"** means that something else turned sleep off: another app, or a Keynod up to 0.6.0 that didn't get to turn it on again. Keynod leaves it alone unless you click **Turn Sleep Back On** in the panel, which needs the rule above.
 - **After a power cut or a kernel panic** during a session, sleep stays off until you open Keynod again. The same goes if both Keynod and its helper are killed (`killall -9 Keynod`).
 
-By hand, at any time (0 means that the Mac can sleep):
+By hand, at any time (the first command prints `Yes` while the Mac can't sleep; `No`, or nothing at all, means that it can):
 
 ```bash
 ioreg -r -d 1 -c IOPMrootDomain | grep SleepDisabled

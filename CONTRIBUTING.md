@@ -11,7 +11,7 @@ python3 scripts/resolve-verqod.py --locked  # fetches the pinned Verqod source n
 make test     # unit tests, no Apple Developer Team ID needed
 ```
 
-In-app updates are a preview built on [Verqod](https://github.com/OnurrUgur/verqod) and are switched off in every build. Send changes to the update library itself to the Verqod repository ([source resolution](docs/RELEASING.md#verqod-source-resolution)).
+In-app updates are built on [Verqod](https://github.com/OnurrUgur/verqod) and are switched on in the published app since v0.6.0: it shows a new version in its menu and installs it only after your click ([Updating](docs/install.md#updating)). A normal source or development build does not ship the production updater configuration, so it never looks for updates — update it from source instead, and don't test the in-app update path with it ([In-app updates](docs/RELEASING.md#in-app-updates)). Send changes to the update library itself to the Verqod repository ([source resolution](docs/RELEASING.md#verqod-source-resolution)).
 
 To run the app itself you need your own Team ID; see "Install" in the README. Never commit `Local.xcconfig`: it is git-ignored and holds your Team ID.
 
