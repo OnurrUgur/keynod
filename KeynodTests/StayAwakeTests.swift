@@ -260,7 +260,65 @@ final class StayAwakeTests: XCTestCase {
         await report(.on, mac.links[0])
         mac.links[0].isOver = true
         XCTAssertTrue(awake.stop(isLoggingOut: true))
-        XCTAssertEqual(mac.links[0].sent.suffix(2), [.stop, .stop])
+        XCTAssertEqual(mac.links[0].sent.suffix(2), [.skipSleep, .stop])
+    }
+
+    /// The guard couldn't be sure that it was alone, so the mark stayed. Then the late command turned sleep off.
+    func testSleepThatIsOffAgainIsNoticed() async {
+        let (awake, mac) = make()
+        mac.mark.exists = true
+        awake.start()
+        await report(.off(.restored), mac.links[0])
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertTrue(awake.stop(), "so far everything is fine")
+        mac.sleepOff = true
+        XCTAssertFalse(awake.stop(), "quitting says so")
+        await report(.off(.restored), mac.links[1])
+        XCTAssertEqual(awake.phase, .off)
+        awake.lookElsewhere() // The panel opens.
+        XCTAssertFalse(awake.isSleepOffElsewhere)
+        XCTAssertEqual(mac.links.count, 3)
+        XCTAssertEqual(mac.links.last?.sent, [.restore(anyones: false)])
+        XCTAssertNotEqual(awake.phase, .off)
+    }
+
+    /// Someone quits, reads that this Mac still can't sleep, and cancels.
+    func testAGuardThatHangsIsReplacedAlsoWhenKeynodStays() async {
+        let mac = Mac()
+        mac.patience = 0.05
+        let (awake, _) = make(mac)
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        (mac.mark.exists, mac.sleepOff) = (true, true)
+        XCTAssertFalse(awake.stop())
+        await wait(until: mac.links.count == 2)
+        XCTAssertTrue(mac.links[0].isKilled)
+        // Another one that reports once and hangs then.
+        await report(.stuck(.failed), mac.links[1])
+        awake.turnOff() // Try Again
+        await wait(until: mac.links[1].isKilled)
+    }
+
+    func testAGuardThatHangsAtTheStartIsNoticed() async {
+        let mac = Mac()
+        mac.patience = 0.05
+        let (awake, _) = make(mac)
+        awake.turnOn()
+        await wait(until: mac.links[0].isKilled)
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertNotNil(awake.notice)
+    }
+
+    func testAnAnswerInTimeKeepsTheGuard() async {
+        let mac = Mac()
+        mac.patience = 0.2
+        let (awake, _) = make(mac)
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        awake.turnOff()
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertFalse(mac.links[0].isKilled, "the time for the start doesn't count for the end")
     }
 
     private func wait(until isTrue: @autoclosure () -> Bool, _ what: String = "", line: UInt = #line) async {
