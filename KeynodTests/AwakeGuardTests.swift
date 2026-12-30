@@ -13,6 +13,8 @@ final class AwakeGuardTests: XCTestCase {
         var hasUnfinishedCommand = false
         var closedLidWantsSleep = false
         var refusesSleep = 0
+        var turnsOffAnyway = false
+        var onCommand: (Bool) -> Void = { _ in }
         private(set) var log: [String] = []
         var exists = false
         var placing: Error?
@@ -29,7 +31,8 @@ final class AwakeGuardTests: XCTestCase {
         func setSleepOff(_ off: Bool) -> SleepSwitchResult {
             log.append(off ? "off" : "on")
             let answer = answers[off] ?? .done
-            if answer == .done { saved = off; looks = 0 }
+            if answer == .done || (off && turnsOffAnyway) { saved = off; looks = 0 }
+            onCommand(off)
             return answer
         }
 
@@ -55,10 +58,12 @@ final class AwakeGuardTests: XCTestCase {
     private var now = Date(timeIntervalSince1970: 1_800_000_000)
     private var uptime: TimeInterval = 5000
     private var lockIsFree = true
+    private var hasLock = false
     private var conditions = AwakeConditions(power: PowerReading(source: .charger, percent: 100))
     private var events: [AwakeGuard.Event] = []
     private lazy var core = AwakeGuardCore(world: AwakeGuardWorld(
-        sleep: mac, mark: mac, conditions: { [unowned self] in conditions }, takeLock: { [unowned self] _ in lockIsFree }, now: { [unowned self] in now },
+        sleep: mac, mark: mac, conditions: { [unowned self] in conditions }, takeLock: { [unowned self] _ in hasLock = lockIsFree; return lockIsFree },
+        dropLock: { [unowned self] in hasLock = false }, now: { [unowned self] in now },
         uptime: { [unowned self] in uptime }, pause: { [unowned self] in pass($0) },
         report: { [unowned self] in events.append($0) }))
 
@@ -132,6 +137,32 @@ final class AwakeGuardTests: XCTestCase {
         core.handle(.stop)
         XCTAssertFalse(mac.off)
         XCTAssertFalse(mac.exists)
+    }
+
+    /// The command said that it failed, and the value changed all the same.
+    func testAStartThatHalfWorkedKeepsTheMarkAndTriesAgain() {
+        mac.answers = [true: .failed]
+        mac.turnsOffAnyway = true
+        mac.delay = 0
+        mac.onCommand = { [mac] off in if off { mac.answers = [false: .failed] } }
+        start()
+        XCTAssertEqual(events, [.stuck(.failed)])
+        XCTAssertTrue(mac.exists)
+        XCTAssertFalse(core.isDone)
+        mac.answers = [:]
+        pass(core.untilNextTick)
+        core.tick()
+        XCTAssertEqual(events.last, .off(.restored))
+        XCTAssertFalse(mac.off)
+    }
+
+    func testAFullDiskKeepsTheMarkOfASessionThatEndedBadly() {
+        mac.off = true
+        mac.exists = true
+        mac.placing = CocoaError(.fileWriteOutOfSpace)
+        start()
+        XCTAssertEqual(events, [.notStarted(.failed)])
+        XCTAssertTrue(mac.exists)
     }
 
     func testNoSessionWithoutAMarkOnDisk() {
@@ -337,7 +368,17 @@ final class AwakeGuardTests: XCTestCase {
         conditions.heat = .critical
         core.tick()
         XCTAssertEqual(events, [.on, .off(.hot)])
+        leave()
         XCTAssertEqual(mac.log.last, "sleep")
+    }
+
+    func testAnOpenMacThatIsTooHotIsNotPutToSleep() {
+        start()
+        conditions.heat = .critical
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.hot)])
+        leave()
+        XCTAssertFalse(mac.log.contains("sleep"))
     }
 
     func testAChangeCanTakeTheBatteryAway() {
@@ -381,6 +422,22 @@ final class AwakeGuardTests: XCTestCase {
         XCTAssertEqual(Array(mac.log[before...]), ["unmark"])
     }
 
+    func testOneWrongReadingEndsNothing() {
+        start()
+        mac.off = false // `saved` is still off, so the next look is right again.
+        mac.delay = 0
+        core.tick()
+        XCTAssertEqual(events, [.on])
+        XCTAssertTrue(mac.off)
+    }
+
+    func testTheNextLookIsSoonAndNeverAfterTheEnd() {
+        start(3600)
+        XCTAssertLessThanOrEqual(core.untilNextTick, 15)
+        pass(3597)
+        XCTAssertEqual(core.untilNextTick, 3, accuracy: 0.5)
+    }
+
     func testAFailedReadDuringASessionProvesNothing() {
         start()
         mac.readable = false
@@ -404,7 +461,8 @@ final class AwakeGuardTests: XCTestCase {
         mac.answers = [false: .failed]
         core.appIsGone()
         let began = uptime
-        while !core.isDone { pass(max(0.1, core.untilNextTick)); core.tick() }
+        // As `run` does it: Keynod is still gone at every look.
+        while !core.isDone, uptime - began < 1000 { pass(max(0.1, core.untilNextTick)); core.appIsGone() }
         XCTAssertLessThan(uptime - began, AwakeGuardCore.patience + 60)
         XCTAssertGreaterThanOrEqual(uptime - began, AwakeGuardCore.patience)
         XCTAssertTrue(mac.exists)
@@ -442,7 +500,25 @@ final class AwakeGuardTests: XCTestCase {
         core.handle(.restore(anyones: false))
         XCTAssertEqual(events, [.off(.restored)])
         XCTAssertFalse(mac.off)
-        XCTAssertFalse(mac.exists)
+        XCTAssertTrue(mac.exists, "the other one may still have a command on its way, so the next start looks again")
+    }
+
+    func testARestoreThatIsRefusedKeepsTrying() {
+        mac.off = true
+        mac.exists = true
+        mac.answers = [false: .refused]
+        core.handle(.restore(anyones: false))
+        XCTAssertEqual(events, [.stuck(.needsSetup)])
+        XCTAssertFalse(core.isDone)
+        XCTAssertTrue(mac.exists)
+    }
+
+    func testAnotherAppsSettingWithoutTheRuleIsNotKeynodsProblem() {
+        mac.off = true
+        mac.answers = [false: .refused]
+        core.handle(.restore(anyones: true))
+        XCTAssertEqual(events, [.notStarted(.needsSetup)])
+        XCTAssertTrue(core.isDone)
     }
 
     func testRestoreWithoutAMarkNeedsTheUsersWord() {
@@ -450,6 +526,7 @@ final class AwakeGuardTests: XCTestCase {
         core.handle(.restore(anyones: false))
         XCTAssertEqual(mac.log, [])
         XCTAssertTrue(mac.off)
+        XCTAssertEqual(events, [.off(.restored)])
     }
 
     func testTheUserMayUndoWhatAnotherAppDid() {
@@ -468,12 +545,74 @@ final class AwakeGuardTests: XCTestCase {
         pass(5)
         core.tick()
         XCTAssertEqual(events.last, .off(.deadline))
+        XCTAssertFalse(mac.log.contains("sleep"), "Keynod gets a moment to tell the iPhone")
+        leave()
         XCTAssertEqual(mac.log.suffix(3), ["unmark", "sleep", "sleep"], "the kernel may need a moment")
+    }
+
+    /// What `AwakeGuard.run` does until the guard is done.
+    private func leave(isAppGone: Bool = false) {
+        let began = uptime
+        while !core.isDone, uptime - began < 60 {
+            pass(max(0.05, core.untilNextTick))
+            if isAppGone { core.appIsGone() } else { core.tick() }
+        }
+        XCTAssertTrue(core.isDone)
+    }
+
+    func testAClosedMacIsPutToSleepWhenKeynodCrashed() {
+        start()
+        mac.closedLidWantsSleep = true
+        core.appIsGone()
+        leave(isAppGone: true)
+        XCTAssertEqual(mac.log.filter { $0 == "sleep" }.count, 1)
+    }
+
+    /// Stop and Start on the iPhone, one right after the other.
+    func testTheLastSessionDoesntPutTheMacToSleepOverTheNextOne() {
+        start()
+        mac.closedLidWantsSleep = true
+        core.handle(.stop)
+        XCTAssertEqual(events.last, .off(.stopped))
+        XCTAssertFalse(hasLock, "the next one starts at once")
+        mac.exists = true
+        leave()
+        XCTAssertFalse(mac.log.contains("sleep"))
+    }
+
+    func testNorOverAnotherAppsSetting() {
+        start()
+        mac.closedLidWantsSleep = true
+        core.handle(.stop)
+        mac.off = true
+        mac.saved = true
+        leave()
+        XCTAssertFalse(mac.log.contains("sleep"))
+    }
+
+    func testKeynodCanSayThatTheMacMustNotSleepNow() {
+        start()
+        mac.closedLidWantsSleep = true
+        core.handle(.stop)
+        core.handle(.stop)
+        XCTAssertTrue(core.isDone)
+        XCTAssertFalse(mac.log.contains("sleep"))
     }
 
     func testAnOpenMacIsNot() {
         start()
         core.handle(.stop)
+        XCTAssertEqual(events.last, .off(.stopped))
+        XCTAssertTrue(core.isDone)
+        XCTAssertFalse(mac.log.contains("sleep"))
+    }
+
+    func testNorOneThatWasOpenedMeanwhile() {
+        start()
+        mac.closedLidWantsSleep = true
+        core.handle(.stop)
+        mac.closedLidWantsSleep = false
+        leave()
         XCTAssertFalse(mac.log.contains("sleep"))
     }
 
@@ -481,6 +620,18 @@ final class AwakeGuardTests: XCTestCase {
         start()
         mac.closedLidWantsSleep = true
         core.terminate()
+        XCTAssertEqual(events.last, .off(.signal))
+        XCTAssertFalse(mac.log.contains("sleep"))
+    }
+
+    func testNorAfterSomeoneRanPmset() {
+        start()
+        mac.closedLidWantsSleep = true
+        mac.saved = false
+        mac.off = false
+        core.tick()
+        XCTAssertEqual(events.last, .off(.turnedOnElsewhere))
+        XCTAssertTrue(core.isDone)
         XCTAssertFalse(mac.log.contains("sleep"))
     }
 
@@ -581,12 +732,54 @@ final class AwakeGuardTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: sign.path))
     }
 
+    func testAGuardThatHangsCanBeEnded() throws {
+        let gone = expectation(description: "gone")
+        let guardProcess = try AwakeGuardProcess(executable: script("trap '' TERM; while :; do sleep 0.1; done")) {
+            if $0 == nil { gone.fulfill() }
+        }
+        guardProcess.kill()
+        wait(for: [gone], timeout: 10)
+    }
+
+    #if os(macOS)
+    // MARK: The real switch, with a command that changes nothing
+
+    /// `sudo` can't be ended once it runs, and may turn sleep off after the guard that started it was killed.
+    func testACommandThatIsLateKeepsTheNextGuardOut() throws {
+        let folder = try folder(), lock = AwakeLock(folder: folder), next = AwakeLock(folder: folder)
+        XCTAssertTrue(lock.take(for: 0))
+        XCTAssertFalse(next.take(for: 0))
+        let sleep = SystemSleepSwitch(lock: lock, timeout: 0.1)
+        XCTAssertNil(sleep.run("/bin/sleep", ["2"], turnsOff: true))
+        XCTAssertTrue(sleep.hasUnfinishedCommand)
+        lock.drop() // As if the guard was killed.
+        XCTAssertFalse(next.take(for: 0))
+        XCTAssertTrue(next.take(for: 10))
+    }
+
+    func testALateCommandThatTurnsSleepOnDoesNoHarm() throws {
+        let sleep = SystemSleepSwitch(timeout: 0.1)
+        XCTAssertNil(sleep.run("/bin/sleep", ["1"]))
+        XCTAssertFalse(sleep.hasUnfinishedCommand)
+        XCTAssertEqual(sleep.run("/usr/bin/true", []), 0)
+    }
+    #endif
+
     // MARK: The mark
 
-    func testTheMarkFile() throws {
+    private func folder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    func testAMarkThatCantBeWrittenThrows() {
+        XCTAssertThrowsError(try AwakeMarkFile(folder: URL(fileURLWithPath: "/nowhere-\(UUID().uuidString)")).place())
+    }
+
+    func testTheMarkFile() throws {
+        let folder = try folder()
         let mark = AwakeMarkFile(folder: folder), file = folder.appendingPathComponent(AwakeMarkFile.fileName)
         XCTAssertFalse(mark.exists)
         try mark.place()

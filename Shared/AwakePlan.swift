@@ -61,6 +61,8 @@ struct AwakeForm: Equatable {
         case custom
         /// Until `time`.
         case time
+        /// Until `current`, for someone who changes something else.
+        case same
     }
 
     static let lengths = [15, 30, 60, 120, 240]
@@ -73,11 +75,19 @@ struct AwakeForm: Equatable {
     var time: Date
     /// Never remembered from one session to the next.
     var allowsBattery = false
+    /// The end of the session that is being changed.
+    var current: Date?
 
     /// `time` starts at a full hour, one to two hours from now.
     init(now: Date, calendar: Calendar = .current) {
         let inAnHour = now.addingTimeInterval(3600)
         time = calendar.nextDate(after: inAnHour, matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime) ?? inAnHour
+    }
+
+    /// For a session that runs: it keeps its end until another one is picked.
+    mutating func change(from end: Date?) {
+        current = end
+        choice = end == nil ? .minutes(60) : .same
     }
 
     func plan(now: Date, calendar: Calendar = .current) -> AwakePlan {
@@ -88,6 +98,7 @@ struct AwakeForm: Equatable {
             // Nothing to start when either isn't a number.
             guard let hours = Self.number(hours), let minutes = Self.number(minutes) else { return .minutes(0) }
             return .minutes(hours * 60 + minutes)
+        case .same: return current.map(AwakePlan.until) ?? .minutes(0)
         case .time:
             let parts = calendar.dateComponents([.hour, .minute], from: time)
             return AwakePlan.next(hour: parts.hour ?? 0, minute: parts.minute ?? 0, after: now, calendar: calendar).map(AwakePlan.until) ?? .minutes(0)
@@ -108,7 +119,13 @@ struct AwakeForm: Equatable {
 /// Times and lengths as people read them: their region's format, and 12 or 24 hours as they set it.
 enum AwakeText {
     static func clock(_ date: Date, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
-        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+        // Not `Date.FormatStyle`: with 24 hours it writes "9:00" where the system's own clock says "09:00".
+        let format = DateFormatter()
+        format.calendar = calendar
+        format.locale = locale
+        format.timeZone = calendar.timeZone
+        format.setLocalizedDateFormatFromTemplate("jmm")
+        return format.string(from: date)
     }
 
     /// The same moment on a clock in the zone with this name, such as the Mac's while the iPhone is somewhere else.

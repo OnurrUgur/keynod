@@ -14,6 +14,8 @@ struct AwakePanel: View {
     @State private var isTryingAgain = false
     @State private var copied: String?
     @State private var isRemote = PhoneLink.shared.isRemote
+    /// Someone who works with the lid open doesn't need to be asked every time.
+    @AppStorage("stayAwakeSetupDeclined") private var declinesSetup = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -30,13 +32,16 @@ struct AwakePanel: View {
         .onAppear {
             awake.lookElsewhere()
             awake.lookAtSetup()
+            awake.sawTheEnd()
         }
+        .onChange(of: form) { _, _ in problem = nil }
         .onReceive(NotificationCenter.default.publisher(for: PhoneLink.didChange)) { _ in isRemote = PhoneLink.shared.isRemote }
-        .onChange(of: awake.phase) { _, _ in
+        .onChange(of: awake.phase) { old, new in
+            tell(old, new)
             problem = nil
             isTryingAgain = false
             if awake.session == nil {
-                isChanging = false
+                stopChanging()
                 form.allowsBattery = false
             }
         }
@@ -51,6 +56,10 @@ struct AwakePanel: View {
         switch awake.phase {
         case .off:
             if awake.isSleepOffElsewhere { elsewhere }
+            if let ended = awake.ended {
+                note("\(ended.why) (\(AwakeText.day(ended.at, now: Date())))")
+                    .accessibilityLabel("The last session: \(ended.why), \(AwakeText.day(ended.at, now: Date()))")
+            }
             picker
             if awake.needsSetup || awake.setup == .checking || checkedSetup { setup }
         case .on(let session):
@@ -81,6 +90,10 @@ struct AwakePanel: View {
 
     @ViewBuilder private var picker: some View {
         Picker("How long", selection: $form.choice) {
+            if let end = form.current {
+                Text("Same end, \(AwakeText.clock(end))").tag(AwakeForm.Choice.same)
+                Divider()
+            }
             ForEach(AwakeForm.lengths, id: \.self) { minutes in
                 Text(AwakeText.length(TimeInterval(minutes) * 60, isWide: true)).tag(AwakeForm.Choice.minutes(minutes))
             }
@@ -117,11 +130,11 @@ struct AwakePanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 switch end {
                 case .success(let date): note("Ends \(AwakeText.day(date, now: now))")
-                case .failure(let error): warning((error as? AwakePlan.Problem ?? .over).text)
+                case .failure(let error): warning((error as? AwakePlan.Problem ?? .over).text(for: form.choice))
                 }
                 if let stop { warning(stop.text) }
                 HStack {
-                    if isChanging { Button("Cancel") { isChanging = false } }
+                    if isChanging { Button("Cancel") { stopChanging() } }
                     Spacer()
                     Button(isChanging ? "Change" : "Start") { begin(form.plan(now: now), allowsBattery: form.allowsBattery) }
                         .keyboardShortcut(.defaultAction)
@@ -153,12 +166,18 @@ struct AwakePanel: View {
         do {
             try awake.begin(plan, allowsBattery: allowsBattery)
             problem = nil
-            isChanging = false
+            stopChanging()
         } catch {
-            let text = (error as? StayAwake.StartProblem ?? .failed).text
+            let why = error as? StayAwake.StartProblem ?? .failed
+            let text = if case .plan(let problem) = why { problem.text(for: form.choice) } else { why.text }
             problem = text
             say(text)
         }
+    }
+
+    private func stopChanging() {
+        isChanging = false
+        if form.current != nil { form.change(from: nil) }
     }
 
     // MARK: Running
@@ -186,6 +205,7 @@ struct AwakePanel: View {
             }
             .fixedSize()
             Button("Change\u{2026}") {
+                form.change(from: session.until)
                 form.allowsBattery = session.allowsBattery
                 isChanging = true
             }
@@ -194,7 +214,8 @@ struct AwakePanel: View {
         }
 
         if session.allowsBattery { note("It may run on battery, down to \(AwakeRules.lowBattery)%.") }
-        note("The screen still turns off and locks as you have set it.")
+        note(session.lid == .covered && awake.hasLid ? "The screen still turns off and locks as you have set it. Closing the lid locks it too."
+             : "The screen still turns off and locks as you have set it.")
         switch session.lid {
         case .mustStayOpen(let why):
             warning(why.lidText)
@@ -240,9 +261,16 @@ struct AwakePanel: View {
 
     @ViewBuilder private var elsewhere: some View {
         warning("Sleep is turned off on this Mac, but not by Keynod. Another app may be keeping it awake, or an earlier version of Keynod didn\u{2019}t turn sleep back on. While it is off, the Mac stays awake with the lid closed too, also on battery.")
+        if case .missing(.needsSetup?) = awake.setup {
+            note("Keynod can\u{2019}t turn it back on without the setup below. You can do it yourself in Terminal:")
+            code("sudo pmset -a disablesleep 0")
+        }
         HStack {
             Spacer()
-            Button("Turn Sleep Back On") { awake.restoreNormalSleep() }
+            Button("Turn Sleep Back On") {
+                declinesSetup = false
+                awake.restoreNormalSleep()
+            }
         }
         Divider()
     }
@@ -250,6 +278,15 @@ struct AwakePanel: View {
     // MARK: Setup
 
     @ViewBuilder private var setup: some View {
+        if declinesSetup, awake.needsSetup {
+            Button("Set up for a closed lid\u{2026}") { declinesSetup = false }
+                .controlSize(.small)
+        } else {
+            setupCard
+        }
+    }
+
+    private var setupCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(awake.setup == .ready ? "Works with the lid closed" : "With the lid closed too")
                 .font(.system(size: 12, weight: .semibold))
@@ -268,6 +305,7 @@ struct AwakePanel: View {
                     SwiftUI.Link("More", destination: Self.guide)
                         .help("What it changes, and how to take it back")
                     Spacer()
+                    Button("Not Now") { declinesSetup = true }
                     Button("Open Terminal") { openTerminal() }
                     Button("Check") {
                         checkedSetup = true
@@ -329,6 +367,19 @@ struct AwakePanel: View {
         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.border))
     }
 
+    /// What came of Start and Stop: the button is gone by then.
+    private func tell(_ old: StayAwake.Phase, _ new: StayAwake.Phase) {
+        if case .on(let session) = new, session.lid != .asking {
+            if case .on(let before) = old, before.lid != .asking { return }
+            if case .mustStayOpen(let why) = session.lid { return say(why.lidText) }
+            say("Awake until \(AwakeText.clock(session.until))")
+        } else if case .stuck = new {
+            say("This Mac still can\u{2019}t sleep")
+        } else if new == .off, old != .off {
+            say("Keep Mac Awake is off")
+        }
+    }
+
     /// For VoiceOver, about something that changed away from where the user is.
     private func say(_ text: String) { AccessibilityNotification.Announcement(text).post() }
 }
@@ -337,6 +388,8 @@ struct AwakePanel: View {
 
 extension StayAwake {
     var isShownOn: Bool { until != nil || isStuck || isSleepOffElsewhere }
+    /// For VoiceOver, on the moon that opens the panel.
+    var spokenStatus: String { status ?? (needsSetup ? "Off. A closed lid needs a one-time setup" : "Off") }
 
     /// A few words next to the moon. Nil when there is nothing to say.
     var status: String? {
@@ -350,10 +403,30 @@ extension StayAwake {
     }
 
     /// The same where there is little room.
-    var shortStatus: String? { isStuck ? "Still awake" : untilText.map { "Until \($0)" } }
+    var shortStatus: String? {
+        if isStuck { return "Still awake" }
+        if notice != nil, notice == ended?.why { return "Ended" }
+        guard let untilText else { return nil }
+        if case .mustStayOpen? = session?.lid { return "Until \(untilText) \u{00B7} Lid open" }
+        return "Until \(untilText)"
+    }
+}
+
+extension StayAwake.Sign {
+    /// After Keynod's name. Nil when there is nothing to say.
+    var text: String? {
+        switch self {
+        case .off: nil
+        case .awake: "keeping this Mac awake"
+        case .lidOpen: "keeping this Mac awake while its lid is open"
+        case .stuck: "this Mac can\u{2019}t sleep"
+        }
+    }
 }
 
 private extension AwakePlan.Problem {
+    func text(for choice: AwakeForm.Choice) -> String { choice == .custom || self == .tooLong ? text : "That time has passed. Pick another." }
+
     var text: String {
         switch self {
         case .over, .tooShort: "Enter whole hours and minutes, at least one minute in all."

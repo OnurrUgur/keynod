@@ -614,7 +614,7 @@ final class PhoneLink {
     private func perform(_ command: LinkCommand) async -> String {
         switch command.action {
         case "lock":
-            if !Self.lockScreen() { Self.runTool("/usr/bin/pmset", ["displaysleepnow"]) }
+            ScreenLock.lock()
             return LinkAnswer.done
         case "sleep":
             // macOS refuses every sleep during a session, this one too.
@@ -636,16 +636,6 @@ final class PhoneLink {
             NSLog("%@", "Keynod iPhone: ignored unknown command (\(command.action.prefix(24)))")
             return LinkAnswer.failed
         }
-    }
-
-    private static func lockScreen() -> Bool {
-        guard let library = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY) else {
-            return false
-        }
-        defer { dlclose(library) }
-        guard let symbol = dlsym(library, "SACLockScreenImmediate") else { return false }
-        typealias LockScreen = @convention(c) () -> Int32
-        return unsafeBitCast(symbol, to: LockScreen.self)() == 0
     }
 
     private static func runTool(_ path: String, _ arguments: [String]) {
