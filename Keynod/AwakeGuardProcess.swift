@@ -5,6 +5,8 @@ protocol AwakeGuardLink: AnyObject {
     func send(_ message: AwakeGuard.Message)
     /// Blocks until the guard says that nothing of the session is left on, for quitting. False when it can't say so in time.
     func waitUntilOver(_ timeout: TimeInterval) -> Bool
+    /// For one that hangs.
+    func kill()
 }
 
 final class AwakeGuardProcess: AwakeGuardLink {
@@ -84,6 +86,11 @@ final class AwakeGuardProcess: AwakeGuardLink {
     }
 
     func waitUntilOver(_ timeout: TimeInterval) -> Bool { over.wait(until: Date().addingTimeInterval(timeout)) }
+
+    func kill() {
+        guard process.isRunning else { return }
+        _ = Foundation.kill(process.processIdentifier, SIGKILL)
+    }
 }
 
 extension AwakeGuard.Event {

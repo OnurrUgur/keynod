@@ -83,6 +83,8 @@ final class StayAwake: ObservableObject {
         /// Stops idle sleep for at most this long. Nil when macOS says no.
         var holdAwake: (TimeInterval) -> AwakeHold?
         var startGuard: (@escaping (AwakeGuard.Event?) -> Void) throws -> AwakeGuardLink
+        /// How long an end may take. The guard says so when a step fails, so one that says nothing for this long hangs.
+        var patience: TimeInterval = 90
         var now: () -> Date = { Date() }
         /// Seconds on a clock that goes on while the Mac sleeps and that setting the time doesn't change.
         var uptime: () -> TimeInterval
@@ -103,6 +105,8 @@ final class StayAwake: ObservableObject {
     private var link: AwakeGuardLink?
     /// Tells the events of the current guard from those of an earlier one.
     private var linkNumber = 0
+    /// The guard that owes an answer: whether sleep is back on.
+    private var awaited: Int?
     private var restarts = 0
     /// The user asked for normal sleep, so it doesn't matter who turned it off.
     private var restoresAnyones = false
@@ -127,16 +131,27 @@ final class StayAwake: ObservableObject {
     }
 
     /// Keynod quits: end the session, and give that a few seconds. After them the guard goes on alone.
-    func stop() {
-        guard phase != .off else { return }
+    /// False when sleep is still off by then. `isLoggingOut`: a closed Mac isn't put to sleep, which would hold up a restart.
+    @discardableResult func stop(isLoggingOut: Bool = false) -> Bool {
+        guard phase != .off else { return true }
         letGo()
         if link == nil {
-            guard world.mark.exists else { return finish() }
+            guard world.mark.exists else {
+                finish()
+                return true
+            }
             restore()
         } else {
             link?.send(.stop)
         }
-        if link?.waitUntilOver(5) == true { finish() } else { NSLog("Keynod stay awake: could not turn sleep back on before quitting") }
+        guard link?.waitUntilOver(5) == true, !(world.mark.exists && world.isSleepOff() != false) else {
+            NSLog("Keynod stay awake: could not turn sleep back on before quitting")
+            if !isStuck { isStuckNow() }
+            return false
+        }
+        if isLoggingOut { link?.send(.stop) }
+        finish()
+        return true
     }
 
     // MARK: Sessions
@@ -207,6 +222,7 @@ final class StayAwake: ObservableObject {
             letGo()
             guard link != nil || world.mark.exists else { return finish() }
             phase = .ending(until: session.until)
+            if link != nil { expectAnEnd() }
         case .stuck: restarts = 0
         }
         if let link { link.send(.stop) } else { restore() }
@@ -262,8 +278,25 @@ final class StayAwake: ObservableObject {
     private func timeLeft(_ end: Date) -> TimeInterval { min(end.timeIntervalSince(world.now()), uptimeEnd - world.uptime()) }
 
     private func restore() {
-        phase = .ending(until: until)
+        // Still awake until it worked, for the iPhone too.
+        if !isStuck { phase = .ending(until: until) }
         run { $0.send(.restore(anyones: restoresAnyones)) }
+        if link != nil { expectAnEnd() }
+    }
+
+    /// Without an answer, nobody knows whether sleep is back on. Another guard finds out.
+    private func expectAnEnd() {
+        let number = linkNumber
+        awaited = number
+        DispatchQueue.main.asyncAfter(deadline: .now() + world.patience) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.awaited == number, self.linkNumber == number else { return }
+                NSLog("Keynod stay awake: the guard doesn't answer")
+                self.link?.kill()
+                self.linkNumber += 1
+                self.guardIsGone()
+            }
+        }
     }
 
     private func run(_ begin: (AwakeGuardLink) -> Void) {
@@ -288,6 +321,7 @@ final class StayAwake: ObservableObject {
     }
 
     private func follow(_ event: AwakeGuard.Event?) {
+        if event != .on { awaited = nil }
         switch event {
         case .on?:
             needsSetup = false

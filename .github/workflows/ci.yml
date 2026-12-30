@@ -28,6 +28,7 @@ jobs:
       - name: Generate Xcode project
         run: make project
       - name: Run unit tests
+        timeout-minutes: 15
         run: |
           xcodebuild -project Keynod.xcodeproj -scheme KeynodTests \
             -destination 'platform=macOS' -derivedDataPath build \
