@@ -963,6 +963,17 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(awake.phase, .off)
     }
 
+    func testAGuardThatStartedASessionIsLeftAlone() async {
+        let mac = Mac()
+        mac.patience = 0.05
+        let (awake, _) = make(mac)
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertFalse(mac.links[0].isKilled, "it has nothing to say until the end")
+        XCTAssertNotNil(awake.until)
+    }
+
     func testAnAnswerInTimeKeepsTheGuard() async {
         let mac = Mac()
         mac.patience = 0.5
