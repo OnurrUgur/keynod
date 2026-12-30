@@ -27,7 +27,7 @@ final class KeynodUpdateController: ObservableObject {
     /// The vault was opened although an update is unfinished.
     private var openedWithoutUpdating = false
 
-    private var isHealthy: Bool { Store.shared.healthyProtectedContinuity && CLIServer.shared.healthyProtectedContinuity }
+    private var isHealthy: Bool { Store.shared.healthyProtectedContinuity && CLIServer.shared.healthyProtectedContinuity && KeyCatcher.rulesAreUsable }
 
     // MARK: Launch
 
@@ -157,7 +157,7 @@ final class KeynodUpdateController: ObservableObject {
     var recoveryMessage: String {
         if recoveryCompleted { return "Done. Quit Keynod and open it again." }
         if !isHealthy {
-            return "The last update was not finished, and this version can’t open your vault. Your secrets were not changed. Quit Keynod, download it again, put it in your Applications folder and open it."
+            return "The last update was not finished, and this version can’t open your vault. Your secrets were not changed. Quit Keynod, download the version you had before, put it in your Applications folder and open it."
         }
         if let problem = recoveryProblem { return problem }
         if let copy = updater?.otherCopy { return "An update of another copy of Keynod was not finished. Your secrets were not changed. Open that copy once, or delete it: \(copy)" }

@@ -66,6 +66,9 @@ enum KeyCatcher {
         }
     }()
 
+    /// Whether `rules` can be used without stopping the app.
+    static let rulesAreUsable = rulesURL.flatMap { try? loadRules(from: Data(contentsOf: $0)) } != nil
+
     private static let ruleKeys: Set<String> = ["kind", "label", "pattern", "needsDigit"]
 
     /// Parses the rules file strictly: `{"rules": [{"kind", "label", "pattern", "needsDigit"?}, ...]}`.

@@ -29,7 +29,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let startedByHelper=UpdateGuard.isConfigured && CommandLine.arguments.contains("--verqod-ready-socket")
         // Before anything is claimed: the app is being replaced right now.
         if !startedByHelper && UpdateGuard.helperIsActive {exit(0)}
-        let isOnlyCopy=Self.claimSingleInstance()
+        var isOnlyCopy=Self.claimSingleInstance()
+        // Someone may have opened Keynod during the update; that copy is just
+        // quitting and must not make a good new version look broken.
+        for _ in 0..<30 where startedByHelper && !isOnlyCopy {
+            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.1)) // lets the list of running apps catch up
+            isOnlyCopy=Self.claimSingleInstance()
+        }
         guard isOnlyCopy || startedByHelper else {
             NSLog("%@", "Keynod: another copy is already running; quitting")
             exit(0)
@@ -62,8 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if mode == .candidate {
             // Read only. If this version turns out broken, the old one must
             // still find everything as it was.
-            let rulesLoad=KeyCatcher.rulesURL.flatMap{try? KeyCatcher.loadRules(from:Data(contentsOf:$0))} != nil
-            let healthy=isOnlyCopy && Store.shared.healthyProtectedContinuity && rulesLoad
+            let healthy=isOnlyCopy && Store.shared.healthyProtectedContinuity && KeyCatcher.rulesAreUsable
             if healthy {
                 UserDefaults.standard.register(defaults:[Prefs.Key.keyCatcherEnabled:true])
                 _=KeyCatcher.rules

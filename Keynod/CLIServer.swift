@@ -165,7 +165,7 @@ final class CLIServer {
         guard UpdateGuard.admitsRequests(isClear: UpdateGuard.isClear,
                                          vaultAccessGranted: recoveryAccessGranted),
               let permit = updateAdmission.admit() else {
-            let refusal = CLIResponse.failure("Keynod update or recovery has paused vault requests. Review the Keynod app before retrying.")
+            let refusal = CLIResponse.failure((UpdateGuard.obstacle ?? .init()).pausedRequests)
             if let data = try? JSONEncoder().encode(refusal) { try? session.send(data) }
             return
         }
