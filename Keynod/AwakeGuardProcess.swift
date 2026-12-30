@@ -73,6 +73,9 @@ final class AwakeGuardProcess: AwakeGuardLink {
         reader.start()
     }
 
+    /// A guard that nobody listens to any more has to turn sleep back on.
+    deinit { try? toGuard.fileHandleForWriting.close() }
+
     func send(_ message: AwakeGuard.Message) {
         guard var line = try? JSONEncoder().encode(message) else { return }
         line.append(0x0A)
