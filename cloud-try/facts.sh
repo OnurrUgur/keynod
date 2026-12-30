@@ -1,55 +1,47 @@
 #!/bin/bash
 mkdir -p out
-echo "== system"; sw_vers; uname -m; sysctl -n hw.model; csrutil status; id; stat -f '%Su' /dev/console
-echo "== sudoers.d"; ls -ld /etc/sudoers.d; ls -l /etc/sudoers.d; sudo ls -l /etc/sudoers.d; sudo -V | head -1
-echo "== power"; pmset -g batt; ioreg -r -d 1 -c IOPMrootDomain | grep -E 'SleepDisabled|Clamshell|Sleep'
-echo "== setup command as shown, twice, tee"
-c="echo '$(id -un) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0' | sudo VISUAL=tee EDITOR=tee visudo -f /etc/sudoers.d/keynod-pmset"
-for sh in zsh bash; do $sh -c "$c"; echo "exit $?"; done
-sudo ls -l /etc/sudoers.d/keynod-pmset; sudo cat /etc/sudoers.d/keynod-pmset; test -e /etc/sudoers.d/keynod-pmset && echo "visible to a normal user"
-echo "== tee -a"
-a="echo 'other ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0' | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f /etc/sudoers.d/keynod-pmset"
-for sh in zsh bash; do $sh -c "$a"; echo "exit $?"; done
-sudo cat /etc/sudoers.d/keynod-pmset; sudo ls -l /etc/sudoers.d/keynod-pmset; sudo visudo -c
-sudo rm /etc/sudoers.d/keynod-pmset
-c2="echo 'fresh ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0' | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f /etc/sudoers.d/keynod-pmset"
-zsh -c "$c2"; echo "exit $?"; sudo cat /etc/sudoers.d/keynod-pmset; sudo ls -l /etc/sudoers.d/keynod-pmset; sudo rm /etc/sudoers.d/keynod-pmset
-echo "== who may what in sudo -l"; sudo -l | tail -5
-echo "== formats"
 cat > /tmp/f.swift <<'S'
 import Foundation
 let z = TimeZone(identifier: "Europe/Istanbul")!
 var c = Calendar(identifier: .gregorian); c.timeZone = z
-for (h, m) in [(9, 0), (1, 45), (20, 45), (0, 5)] {
-  let d = c.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: h, minute: m))!
-  for id in ["en_US", "tr_TR", "en_TR", "en_GB", "de_DE", "en_US@hours=h23", "en_TR@hours=h12", "ar_SA"] {
-    let l = Locale(identifier: id); c.locale = l
-    let f = DateFormatter(); f.locale = l; f.timeZone = z; f.dateStyle = .none; f.timeStyle = .short
-    let s = d.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: l, calendar: c, timeZone: z))
-    print(id, "style:", s, "| formatter:", f.string(from: d), "|", Duration.seconds(5040).formatted(Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes], width: .abbreviated).locale(l)))
-  }
+let times = [(9, 0), (20, 45), (0, 5)].map { c.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: $0.0, minute: $0.1))! }
+func show(_ name: String, _ l: Locale) {
+  c.locale = l
+  func f(_ set: (DateFormatter) -> Void) -> String { let f = DateFormatter(); f.locale = l; f.timeZone = z; set(f); return times.map(f.string).joined(separator: " ") }
+  print(name, "| style:", times.map { $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: l, calendar: c, timeZone: z)) }.joined(separator: " "),
+    "| short:", f { $0.dateStyle = .none; $0.timeStyle = .short }, "| jmm:", f { $0.setLocalizedDateFormatFromTemplate("jmm") }, "| jjmm:", f { $0.setLocalizedDateFormatFromTemplate("jjmm") })
 }
-print("current:", Locale.autoupdatingCurrent.identifier, Date().formatted(date: .omitted, time: .shortened))
+if CommandLine.arguments.contains("all") { for id in ["en_US", "tr_TR", "en_TR", "en_GB", "de_DE", "fr_FR", "ja_JP", "ar_SA", "es_ES", "pt_PT", "en_US@hours=h23", "en_TR@hours=h12", "de_DE@hours=h12"] { show(id, Locale(identifier: id)) } }
+show("current \(Locale.autoupdatingCurrent.identifier)", .autoupdatingCurrent)
 S
-swiftc -o /tmp/f /tmp/f.swift && /tmp/f
-echo "-- as a Turkish region with English language"
-/tmp/f -AppleLocale en_TR -AppleLanguages '(en)' | tail -1
-/tmp/f -AppleLocale tr_TR -AppleLanguages '(tr)' | tail -1
-/tmp/f -AppleLocale en_US -AppleLanguages '(en)' -AppleICUForce24HourTime YES | tail -1
-/tmp/f -AppleLocale en_TR -AppleLanguages '(en)' -AppleICUForce12HourTime YES | tail -1
-echo "== a command that outlives its Process"
-cat > /tmp/p.swift <<'S'
+swiftc -o /tmp/f /tmp/f.swift && /tmp/f all
+try() { echo "-- $*"; /tmp/f; }
+defaults write -g AppleLocale en_TR; try en_TR
+defaults write -g AppleICUForce12HourTime -bool true; try en_TR, 12 hours forced
+defaults delete -g AppleICUForce12HourTime; defaults write -g AppleLocale en_US; defaults write -g AppleICUForce24HourTime -bool true; try en_US, 24 hours forced
+defaults delete -g AppleICUForce24HourTime
+echo "== the rule, for an account that may do nothing else"
+sudo sysadminctl -addUser kntest -password "$(uuidgen)" 2>&1 | tail -1
+sudo -u kntest sudo -n /usr/bin/pmset -a disablesleep 0; echo "without the rule: $?"
+echo "echo 'kntest ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0' | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f /etc/sudoers.d/keynod-pmset" > /tmp/c; zsh -c "$(cat /tmp/c)" >/dev/null; zsh -c "$(cat /tmp/c)" > /dev/null
+sudo ls -l /etc/sudoers.d/keynod-pmset
+for a in "-a disablesleep 1" "-a disablesleep 0" "-a disablesleep 2" "-a sleep 0" "-a disablesleep 1 sleep 0"; do sudo -u kntest sudo -n /usr/bin/pmset $a; echo "$a: $?"; done
+sudo -u kntest sudo -n /usr/bin/true; echo "something else: $?"
+id=$(id -u kntest); sudo sh -c "echo '#$id ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0' > /etc/sudoers.d/keynod-pmset"
+sudo -u kntest sudo -n /usr/bin/pmset -a disablesleep 0; echo "by number: $?"
+sudo rm /etc/sudoers.d/keynod-pmset
+echo "== locking the screen"
+cat > /tmp/l.swift <<'S'
+import CoreGraphics
 import Foundation
-final class R { let lock = NSLock(); var running = 0
- func run(_ s: String) -> Bool { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sleep"); p.arguments = [s]; let e = DispatchSemaphore(value: 0)
-  p.terminationHandler = { [self] _ in lock.withLock { running -= 1 }; e.signal() }
-  lock.withLock { running += 1 }; try! p.run(); return e.wait(timeout: .now() + 1) == .success } }
-let r = R(); print("in time:", r.run("3"), "running:", r.running); Thread.sleep(forTimeInterval: 4); print("later running:", r.running)
+func locked() -> Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false }
+print("before:", locked())
+let library = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY)!
+typealias F = @convention(c) () -> Int32
+print("result:", unsafeBitCast(dlsym(library, "SACLockScreenImmediate")!, to: F.self)())
+for _ in 0..<20 { usleep(200_000); if locked() { break } }
+print("after:", locked())
 S
-swiftc -o /tmp/p /tmp/p.swift && /tmp/p
-echo "== screen"
-screencapture -x out/screen.png; ls -l out
-osascript -e 'tell application "System Events" to get name of every process whose background only is false'
-osascript -e 'tell application "System Events" to UI elements enabled'
-sysadminctl -screenLock status
-echo "== simulators"; xcodebuild -version; xcrun simctl list runtimes | tail -5; xcrun simctl list devices available | grep -m5 iPhone
+swiftc -o /tmp/l /tmp/l.swift && /tmp/l
+sleep 2; screencapture -x out/locked.png
+pmset displaysleepnow; sleep 3; ioreg -r -d 1 -c IOPMrootDomain | grep -E '"SleepDisabled"'
