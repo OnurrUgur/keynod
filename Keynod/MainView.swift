@@ -245,8 +245,13 @@ private struct StayAwakeTopBarButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("Keep Mac Awake")
+        // An element of its own: SwiftUI replaces the button's when its label changes, and VoiceOver would lose the
+        // open panel below it.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Keep Mac Awake")
         .accessibilityValue(awake.spokenStatus)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { isOpen.toggle() }
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             AwakePanel()
                 .padding(14)

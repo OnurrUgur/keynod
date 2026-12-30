@@ -101,7 +101,6 @@ struct AwakePanel: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
-        .accessibilityLabel("How long")
 
         if form.choice == .custom {
             HStack(spacing: 6) {
