@@ -84,7 +84,7 @@ struct KeepAwakeControls: View {
         }
     }
 
-    @ViewBuilder private func waiting(_ asked: PhoneModel.Asked, now: Date) -> some View {
+    @ViewBuilder private func waiting(_ asked: LinkAsked, now: Date) -> some View {
         let time = now.timeIntervalSince(asked.at)
         if time < Link.answerWait {
             HStack(spacing: 8) {
@@ -96,7 +96,7 @@ struct KeepAwakeControls: View {
         } else if time < Link.commandTTL + Link.clockSkew {
             note("No answer from \(name) yet. It may be asleep or offline.", symbol: "questionmark.circle")
         } else {
-            note("No answer from \(name). What you asked for is too old now, and it won\u{2019}t do it any more.", symbol: "questionmark.circle")
+            note("No answer from \(name). If it hasn\u{2019}t happened by now, it won\u{2019}t.", symbol: "questionmark.circle")
         }
     }
 

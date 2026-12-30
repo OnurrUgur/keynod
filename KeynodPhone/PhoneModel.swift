@@ -56,17 +56,11 @@ final class PhoneModel: ObservableObject {
         /// This Mac's records were read, so it is known whether it has said anything about staying awake.
         fileprivate(set) var isRead = false
         /// Commands the Mac hasn't answered, newest last. Only for a Mac that answers.
-        fileprivate(set) var asked: [Asked] = []
+        fileprivate(set) var asked: [LinkAsked] = []
         /// What the Mac couldn't do. Until the next command, or for a few minutes.
         fileprivate(set) var commandProblem: CommandProblem?
         fileprivate var rejectedModeSignature: Data?
         fileprivate var rejectedAwakeSignature: Data?
-    }
-
-    struct Asked: Equatable {
-        let id: UUID
-        let action: String
-        let at: Date
     }
 
     struct CommandProblem: Equatable {
@@ -329,11 +323,9 @@ final class PhoneModel: ObservableObject {
             guard incoming.replaces(known.awake) else { return }
             known.rejectedAwakeSignature = nil
             known.awake = incoming
-            for answer in incoming.answers ?? [] {
-                guard let i = known.asked.firstIndex(where: { $0.id == answer.id }) else { continue }
-                let asked = known.asked.remove(at: i)
-                if let text = answer.problem(with: asked.action) { known.commandProblem = CommandProblem(text: text, at: Date()) }
-            }
+            let outcome = LinkAsked.settle(known.asked, with: incoming.answers ?? [])
+            known.asked = outcome.left
+            if let problem = outcome.problem { known.commandProblem = problem.map { CommandProblem(text: $0, at: Date()) } }
             states[mac.id] = known
         } catch {
             if known.rejectedAwakeSignature != signature {
@@ -638,7 +630,7 @@ final class PhoneModel: ObservableObject {
         states[mac.id, default: MacState()].commandSending = true
         states[mac.id]?.commandProblem = nil
         defer { states[mac.id]?.commandSending = false }
-        let asked = Asked(id: UUID(), action: action, at: Self.nextCommandTime())
+        let asked = LinkAsked(id: UUID(), action: action, at: Self.nextCommandTime())
         do {
             let signed = try signedWithDenyKey(for: mac) { signer in
                 let made = try LinkFlow.makeCommand(action: action, id: asked.id, now: asked.at, until: until, battery: battery, signer: signer)

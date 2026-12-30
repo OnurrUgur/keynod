@@ -205,7 +205,8 @@ struct LinkCommand: Codable, Equatable {
     static func next(_ commands: [LinkCommand], after newest: Date?, now: Date = Date()) -> [LinkCommand] {
         // Saved while this Mac's clock was far ahead: it would block every command from now on.
         let newest = newest.map { $0 < now.addingTimeInterval(Link.clockSkew) ? $0 : .distantPast } ?? .distantPast
-        return commands.filter { $0.at > newest }
+        var seen: Set<UUID> = []
+        return commands.filter { $0.at > newest && seen.insert($0.id).inserted }
             .sorted { ($0.at, $0.id.uuidString) < ($1.at, $1.id.uuidString) }
     }
 }
@@ -227,6 +228,31 @@ struct LinkAnswer: Codable, Equatable {
     /// The last session is still ending.
     static let notOver = "not-over"
     static let failed = "failed"
+}
+
+/// A command that the iPhone sent and the Mac hasn't answered.
+struct LinkAsked: Equatable {
+    let id: UUID
+    let action: String
+    let at: Date
+
+    /// What is left after the Mac's `answers`, oldest first, and what the card has to say now: a problem, or
+    /// `.some(nil)` to take back the last one. Nil when the answers change nothing there.
+    static func settle(_ asked: [LinkAsked], with answers: [LinkAnswer]) -> (left: [LinkAsked], problem: String??) {
+        var settled = 0, problem: String??
+        for (index, one) in asked.enumerated() {
+            guard let answer = answers.last(where: { $0.id == one.id }) else { continue }
+            // The Mac runs them in order, so an older one without an answer won't get any.
+            settled = index + 1
+            if let text = answer.problem(with: one.action) {
+                problem = .some(text)
+            } else if one.action.hasPrefix("awake") {
+                // Whatever went wrong before, this one worked. A lock says nothing about that.
+                problem = .some(nil)
+            }
+        }
+        return (Array(asked.dropFirst(settled)), problem)
+    }
 }
 
 /// The iPhone's answer to one request.

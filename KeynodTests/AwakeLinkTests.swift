@@ -61,6 +61,7 @@ final class AwakeLinkTests: XCTestCase {
         XCTAssertEqual(LinkCommand.next([ran], after: ran.at, now: now), [])
         XCTAssertEqual(LinkCommand.next([ran, new], after: ran.at, now: now), [new])
         XCTAssertEqual(LinkCommand.next([ran], after: new.at, now: now), [], "it was overtaken")
+        XCTAssertEqual(LinkCommand.next([new, new], after: ran.at, now: now), [new], "a copy next to it")
     }
 
     func testAClockThatWasFarAheadDoesNotBlockCommands() {
@@ -130,6 +131,29 @@ final class AwakeLinkTests: XCTestCase {
         XCTAssertTrue(stuck.isStale(now: now.addingTimeInterval(86400)))
         // Without a session the Mac has nothing to repeat.
         XCTAssertFalse(LinkAwake(until: nil, at: now, answers: []).isStale(now: now.addingTimeInterval(86400)))
+    }
+
+    func testTheCardSaysWhatCameOfTheLastCommands() {
+        let start = LinkAsked(id: UUID(), action: "awake-set", at: now)
+        let again = LinkAsked(id: UUID(), action: "awake-set", at: now.addingTimeInterval(300))
+        let lock = LinkAsked(id: UUID(), action: "lock", at: now.addingTimeInterval(1))
+        func answer(_ asked: LinkAsked, _ result: String) -> LinkAnswer { LinkAnswer(id: asked.id, result: result) }
+        let unplugged = answer(start, LinkAnswer.unplugged)
+
+        var outcome = LinkAsked.settle([start], with: [])
+        XCTAssertEqual(outcome.left, [start])
+        XCTAssertNil(outcome.problem)
+        // The lock worked, but that is no reason to hide why the session didn't start.
+        outcome = LinkAsked.settle([start, lock], with: [unplugged, answer(lock, LinkAnswer.done)])
+        XCTAssertEqual(outcome.left, [])
+        XCTAssertEqual(outcome.problem, .some(unplugged.problem(with: "awake-set")))
+        // The first try was too late, the second one worked.
+        outcome = LinkAsked.settle([start, again], with: [answer(again, LinkAnswer.done), answer(start, LinkAnswer.late)])
+        XCTAssertEqual(outcome.left, [])
+        XCTAssertEqual(outcome.problem, .some(nil))
+        // The first one's answer was lost.
+        outcome = LinkAsked.settle([start, again, lock], with: [answer(again, LinkAnswer.done)])
+        XCTAssertEqual(outcome.left, [lock])
     }
 
     func testEveryProblemHasWords() {

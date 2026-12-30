@@ -577,6 +577,11 @@ final class PhoneLink {
         await answer(refused)
         var sleeps = false
         for command in toRun {
+            // The lid may have been closed since they were read.
+            if let result = command.refusal() {
+                await answer([LinkAnswer(id: command.id, result: result)])
+                continue
+            }
             // Before it runs: twice would be worse than not at all.
             defaults.set(command.at.timeIntervalSinceReferenceDate, forKey: Self.newestCommandKey)
             let result = await perform(command)
