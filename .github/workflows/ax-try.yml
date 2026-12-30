@@ -1,0 +1,21 @@
+name: Ax try (temporary)
+on:
+  push:
+    branches: [claude/project-thread-6cy48g]
+permissions:
+  contents: read
+jobs:
+  ax:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash cloud-try/ax.sh 2>&1
+      - if: always()
+        run: bash cloud-try/show.sh out 900

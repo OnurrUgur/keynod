@@ -2,8 +2,9 @@
 import AppKit
 import ApplicationServices
 let args = CommandLine.arguments
-guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: args[1]).first else { print("not running"); exit(2) }
-let root = AXUIElementCreateApplication(app.processIdentifier)
+let pid = Int32(args[1]) ?? NSRunningApplication.runningApplications(withBundleIdentifier: args[1]).first?.processIdentifier
+guard let pid else { print("not running"); exit(2) }
+let root = AXUIElementCreateApplication(pid)
 func get(_ e: AXUIElement, _ name: String) -> Any? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil }
 func words(_ e: AXUIElement) -> [String] {
     [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute].compactMap { (get(e, $0) as? CustomStringConvertible)?.description }.filter { !$0.isEmpty }
@@ -34,6 +35,14 @@ func press(_ needle: String) -> Bool {
     print("not found: \(needle)"); return false
 }
 switch args[2] {
+case "enhance": print("enhance:", AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue).rawValue)
+case "hit": // what is found by position, which is how a screen reader follows the pointer
+    var seen: [String] = []
+    for y in stride(from: 30, to: 760, by: 14) { for x in stride(from: 100, to: 1020, by: 24) {
+        var e: AXUIElement?
+        if AXUIElementCopyElementAtPosition(root, Float(x), Float(y), &e) == .success, let e { let w = role(e) + " " + words(e).joined(separator: " | "); if !seen.contains(w) { seen.append(w) } }
+    } }
+    print(seen.joined(separator: "\n"))
 case "trusted": print("trusted:", AXIsProcessTrusted())
 case "dump": load(); for (d, e) in all { let w = words(e); if !w.isEmpty { print(String(repeating: " ", count: d) + role(e), w.joined(separator: " | ")) } }
 case "press": for n in args.dropFirst(3) where !press(n) { exit(1) }
