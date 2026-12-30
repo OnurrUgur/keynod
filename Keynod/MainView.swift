@@ -222,12 +222,20 @@ private struct StayAwakeTopBarButton: View {
     @ObservedObject private var awake = StayAwake.shared
     @State private var hovering = false
 
-    private var isOn: Bool { awake.until != nil }
+    private var isOn: Bool { awake.until != nil || awake.isStuck || awake.isSleepOffElsewhere }
 
     private var text: String? {
         if let notice = awake.notice { return notice }
+        if awake.isStuck { return "Still awake \u{00B7} Try again" }
         if awake.needsSetup { return "Setup needed" }
+        if awake.isSleepOffElsewhere { return "Sleep is off" }
         return awake.untilText.map { "Until \($0)" }
+    }
+
+    private var help: String {
+        if awake.isStuck { return "Keynod couldn\u{2019}t turn normal sleep back on, so this Mac still won\u{2019}t sleep. It keeps trying; click to try now." }
+        if awake.isSleepOffElsewhere { return "Sleep is turned off on this Mac, but not by Keynod. Click for more." }
+        return isOn ? "Staying awake overnight \u{2014} click to turn off" : "Keep Mac awake until 09:00 for unattended agent runs"
     }
 
     var body: some View {
@@ -250,8 +258,17 @@ private struct StayAwakeTopBarButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(isOn ? "Staying awake overnight — click to turn off" : "Keep Mac awake until 09:00 for unattended agent runs")
+        .help(help)
         .accessibilityLabel("Stay awake overnight")
+        .accessibilityValue(text ?? "Off")
+        .onAppear { awake.lookElsewhere() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.lookElsewhere() }
+        .alert("Sleep is turned off on this Mac, but not by Keynod", isPresented: $awake.asksAboutElsewhere) {
+            Button("Leave It Off", role: .cancel) {}
+            Button("Turn Sleep Back On") { awake.restoreNormalSleep() }
+        } message: {
+            Text("Another app may be keeping it awake, or an earlier version of Keynod didn\u{2019}t turn sleep back on. While it is off, this Mac stays awake with the lid closed too, also on battery.")
+        }
     }
 }
 

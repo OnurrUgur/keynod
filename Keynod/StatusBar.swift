@@ -36,8 +36,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] active in self?.show(repeats: active) }
 
-        awakeObserver = MainActor.assumeIsolated { StayAwake.shared.$until }
-            .map { $0 != nil }
+        awakeObserver = MainActor.assumeIsolated { StayAwake.shared.$phase }
+            .map { phase in
+                if case .stuck = phase { return true }
+                return StayAwake.until(phase) != nil
+            }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] awake in

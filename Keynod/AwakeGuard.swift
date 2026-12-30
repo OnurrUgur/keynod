@@ -1,0 +1,356 @@
+import Foundation
+
+/// The process that turns sleep off for one Stay Awake session, and back on again.
+///
+/// It is Keynod's own program, started as `Keynod --awake-guard`, and lives only as long as the session.
+/// Keynod can't do this itself: `pmset disablesleep` stays on when the app that set it crashes, even across
+/// a restart. The guard hears that Keynod is gone, for whatever reason, because its standard input closes.
+/// It knows nothing of the vault, the keychain or the socket, and does nothing until it is told to.
+///
+/// Another process of the user could start it too, and would get what the sudoers rule already gives it.
+enum AwakeGuard {
+    static let argument = "--awake-guard"
+
+    /// Both ends are the same program, except while a copy of Keynod is replaced under a running one.
+    static let version = 1
+
+    /// Keynod to the guard, one JSON line each.
+    enum Message: Codable, Equatable {
+        /// `seconds` is the same time from now as `deadline`, for a clock that nobody can set.
+        case start(version: Int, deadline: Date, seconds: TimeInterval)
+        /// Turn normal sleep back on because Keynod's mark was left behind; `anyones`: the user asked for it,
+        /// whoever turned sleep off. Any version may ask: refusing would never be the safe answer.
+        case restore(anyones: Bool)
+        case stop
+    }
+
+    /// The guard to Keynod.
+    enum Event: Codable, Equatable {
+        case on
+        case notStarted(Problem)
+        /// Sleep is still off and the guard keeps trying.
+        case stuck(Problem)
+        /// Sleep is back on: the system said so.
+        case off(End)
+    }
+
+    enum Problem: String, Codable {
+        /// The sudoers rule is missing.
+        case needsSetup
+        /// Something else turned sleep off before.
+        case takenByOther
+        /// The guard of the last session isn't done yet.
+        case busy
+        case failed
+    }
+
+    enum End: String, Codable {
+        case deadline, stopped, appGone, signal, restored
+        /// Someone turned normal sleep back on during the session.
+        case turnedOnElsewhere
+    }
+}
+
+/// What the guard needs from the world. Tests bring their own.
+struct AwakeGuardWorld {
+    let sleep: SleepSwitch
+    let mark: AwakeMark
+    /// Waits up to this long for the guard of an earlier session to finish.
+    let takeLock: (TimeInterval) -> Bool
+    let now: () -> Date
+    /// Seconds on a clock that goes on while the Mac sleeps and that setting the time doesn't change.
+    let uptime: () -> TimeInterval
+    let pause: (TimeInterval) -> Void
+    let report: (AwakeGuard.Event) -> Void
+}
+
+/// The guard's rules. Everything happens in order on one queue; a step may take some seconds.
+final class AwakeGuardCore {
+    /// How long the system may take to use a new value.
+    static let settling: TimeInterval = 5
+    static let lockWait: TimeInterval = 10
+    static let tick: TimeInterval = 10
+    /// The longest session (next 09:00 can be almost 25 hours away when daylight saving ends).
+    static let longest: TimeInterval = 25 * 3600
+    /// How long the guard goes on trying after Keynod is gone. The mark stays for Keynod's next start.
+    static let patience: TimeInterval = 120
+    /// Time for Keynod to tell the iPhone before the Mac sleeps.
+    static let sleepDelay: TimeInterval = 3
+
+    private enum Phase: Equatable {
+        case idle
+        case on(deadline: Date, end: TimeInterval)
+        case restoring(AwakeGuard.End, next: TimeInterval)
+        case done
+    }
+
+    private let world: AwakeGuardWorld
+    private var phase = Phase.idle
+    private var attempts = 0
+    private var appGoneAt: TimeInterval?
+
+    init(world: AwakeGuardWorld) { self.world = world }
+
+    var isDone: Bool { phase == .done }
+    var isIdle: Bool { phase == .idle }
+
+    /// Seconds until `tick` has something to do.
+    var untilNextTick: TimeInterval {
+        switch phase {
+        case .idle, .done: Self.tick
+        case .on(let deadline, let end):
+            max(0, min(Self.tick, deadline.timeIntervalSince(world.now()), end - world.uptime()))
+        case .restoring(_, let next): max(0, min(Self.tick, next - world.uptime()))
+        }
+    }
+
+    func handle(_ message: AwakeGuard.Message) {
+        switch message {
+        case .start(let version, let deadline, let seconds):
+            guard phase == .idle else { return }
+            guard version == AwakeGuard.version else { return giveUp(.failed) }
+            start(deadline: deadline, seconds: seconds)
+        case .restore(let anyones):
+            guard phase == .idle else { return }
+            // Turning normal sleep on twice does no harm, so a guard that hangs can't be in the way.
+            _ = world.takeLock(Self.lockWait)
+            guard anyones || world.mark.exists else { return finish(.restored) }
+            restore(.restored)
+        case .stop:
+            switch phase {
+            case .idle: phase = .done
+            case .on: restore(.stopped)
+            case .restoring(let end, _): restore(end)
+            case .done: break
+            }
+        }
+    }
+
+    /// Keynod quit, crashed or was killed.
+    func appIsGone() {
+        if appGoneAt == nil { appGoneAt = world.uptime() }
+        switch phase {
+        case .idle: phase = .done
+        case .on: restore(.appGone)
+        case .restoring(let end, _): restore(end)
+        case .done: break
+        }
+    }
+
+    /// Asked to end by the system (logging out) or by someone (`killall`): one try, then go.
+    func terminate() {
+        switch phase {
+        case .idle, .done: break
+        case .on: restore(.signal)
+        case .restoring(let end, _): restore(end)
+        }
+        phase = .done
+    }
+
+    func tick() {
+        switch phase {
+        case .idle, .done: break
+        case .on(let deadline, let end):
+            if world.now() >= deadline || world.uptime() >= end { return restore(.deadline) }
+            guard world.sleep.isSleepOff == false else { return }
+            world.pause(1)
+            // Someone wants normal sleep back. Don't fight over it.
+            guard world.sleep.isSleepOff == false else { return }
+            world.mark.remove()
+            finish(.turnedOnElsewhere)
+        case .restoring(let end, let next):
+            if world.uptime() >= next { restore(end) }
+        }
+    }
+
+    private func start(deadline: Date, seconds: TimeInterval) {
+        guard deadline > world.now(), seconds > 0 else { return giveUp(.failed) }
+        guard world.takeLock(Self.lockWait) else { return giveUp(.busy) }
+        // With a mark, sleep is off because of a session that ended badly, and it is ours to turn back on.
+        if !world.mark.exists {
+            switch world.sleep.isSleepOff {
+            case true?: return giveUp(.takenByOther)
+            case nil: return giveUp(.failed)
+            case false?: break
+            }
+        }
+        do { try world.mark.place() } catch {
+            NSLog("%@", "Keynod stay awake: could not save that sleep will be off: \(error)")
+            if world.sleep.isSleepOff == false { world.mark.remove() }
+            return giveUp(.failed)
+        }
+        // The way back first. Sleep is on, so this changes nothing, and shows that it can be turned on again.
+        var result = world.sleep.setSleepOff(false)
+        if result == .done { result = world.sleep.setSleepOff(true) }
+        if result == .done, settles(on: true) {
+            phase = .on(deadline: deadline, end: world.uptime() + min(seconds, Self.longest))
+            world.report(.on)
+            return
+        }
+        let problem = result == .refused ? AwakeGuard.Problem.needsSetup : .failed
+        if isBackOn(after: result == .refused ? .refused : world.sleep.setSleepOff(false)) {
+            world.mark.remove()
+            giveUp(problem)
+        } else {
+            phase = .restoring(.restored, next: world.uptime() + 5)
+            world.report(.stuck(problem))
+        }
+    }
+
+    private func giveUp(_ problem: AwakeGuard.Problem) {
+        phase = .done
+        world.report(.notStarted(problem))
+    }
+
+    /// One try at turning normal sleep back on. The mark goes only when it certainly is.
+    private func restore(_ end: AwakeGuard.End) {
+        let result = world.sleep.setSleepOff(false)
+        if isBackOn(after: result) {
+            world.mark.remove()
+            return finish(end)
+        }
+        if let appGoneAt, world.uptime() - appGoneAt >= Self.patience {
+            NSLog("Keynod stay awake: sleep is still off; Keynod tries again when it starts")
+            phase = .done
+            return
+        }
+        attempts += 1
+        phase = .restoring(end, next: world.uptime() + (attempts <= 12 ? 5 : 60))
+        if attempts == 1 || result == .refused { world.report(.stuck(result == .refused ? .needsSetup : .failed)) }
+    }
+
+    /// Never the command's word alone: the value has to read "on", with no late command left to change it.
+    private func isBackOn(after result: SleepSwitchResult) -> Bool {
+        switch result {
+        case .done: settles(on: false) && !world.sleep.hasUnfinishedCommand
+        // Nothing was changed by it. Sleep can be on all the same, for example when nothing ever turned it off.
+        case .refused, .failed: world.sleep.isSleepOff == false && !world.sleep.hasUnfinishedCommand
+        }
+    }
+
+    private func settles(on off: Bool) -> Bool {
+        let end = world.uptime() + Self.settling
+        while world.sleep.isSleepOff != off {
+            guard world.uptime() < end else { return false }
+            world.pause(0.1)
+        }
+        return true
+    }
+
+    private func finish(_ end: AwakeGuard.End) {
+        phase = .done
+        world.report(.off(end))
+        // macOS doesn't look at the lid again when sleep is allowed again: a closed Mac would stay awake.
+        // Not when the user is logging out or runs `pmset` themselves.
+        guard end != .signal, end != .turnedOnElsewhere, world.sleep.closedLidWantsSleep else { return }
+        world.pause(Self.sleepDelay)
+        for _ in 0..<3 where world.sleep.closedLidWantsSleep {
+            if world.sleep.sleepNow() { return }
+            world.pause(1)
+        }
+    }
+}
+
+#if os(macOS)
+extension AwakeGuard {
+    /// Runs the guard and never returns. `folder` is Keynod's data folder.
+    static func run(folder: URL) -> Never {
+        // Keynod may be gone when the guard reports: that must not end it before sleep is back on.
+        signal(SIGPIPE, SIG_IGN)
+        // launchd ends what is left of an app's process group when the app dies.
+        setpgid(0, 0)
+
+        let queue = DispatchQueue(label: "dev.keynod.awake-guard")
+        let core = AwakeGuardCore(world: AwakeGuardWorld(
+            sleep: SystemSleepSwitch(), mark: AwakeMarkFile(folder: folder),
+            takeLock: { takeLock(folder.appendingPathComponent("stay-awake.lock").path, for: $0) },
+            now: { Date() },
+            uptime: { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000 },
+            pause: { Thread.sleep(forTimeInterval: $0) },
+            report: { event in
+                guard var line = try? JSONEncoder().encode(event) else { return }
+                line.append(0x0A)
+                _ = line.withUnsafeBytes { write(STDOUT_FILENO, $0.baseAddress!, $0.count) }
+            }))
+
+        let parent = getppid()
+        let started = Date()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        /// After every step: leave, or say when to look again.
+        func settle() {
+            if core.isDone { exit(0) }
+            timer.schedule(deadline: .now() + max(0.05, core.untilNextTick), leeway: .milliseconds(100))
+        }
+        timer.setEventHandler {
+            // Keynod's end of the pipe could be open in another process; its pid can't.
+            if getppid() != parent { core.appIsGone() } else { core.tick() }
+            if core.isIdle, Date().timeIntervalSince(started) > 60 { exit(0) }
+            settle()
+        }
+
+        var signals: [DispatchSourceSignal] = []
+        for number in [SIGTERM, SIGINT, SIGHUP] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: queue)
+            source.setEventHandler {
+                core.terminate()
+                exit(0)
+            }
+            source.resume()
+            signals.append(source)
+        }
+
+        var lines = AwakeGuardLines()
+        let input = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: queue)
+        input.setEventHandler {
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            let count = read(STDIN_FILENO, &buffer, buffer.count)
+            if count < 0, errno == EINTR || errno == EAGAIN { return }
+            if count <= 0 {
+                input.cancel()
+                core.appIsGone()
+            } else {
+                for line in lines.add(buffer.prefix(count)) {
+                    // Not from this version of Keynod: treat it like one that is gone.
+                    if let message = try? JSONDecoder().decode(Message.self, from: line) { core.handle(message) } else { core.appIsGone() }
+                }
+            }
+            settle()
+        }
+        queue.async { settle() }
+        timer.resume()
+        input.resume()
+        withExtendedLifetime(signals) { dispatchMain() }
+    }
+
+    /// Held until the process ends.
+    private static func takeLock(_ path: String, for seconds: TimeInterval) -> Bool {
+        let fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return false }
+        let end = Date().addingTimeInterval(seconds)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard Date() < end else {
+                close(fd)
+                return false
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return true
+    }
+}
+#endif
+
+/// Cuts a stream into lines.
+struct AwakeGuardLines {
+    private var rest = Data()
+
+    mutating func add(_ bytes: some Sequence<UInt8>) -> [Data] {
+        rest.append(contentsOf: bytes)
+        var lines: [Data] = []
+        while let end = rest.firstIndex(of: 0x0A) {
+            lines.append(Data(rest[rest.startIndex..<end]))
+            rest = Data(rest[rest.index(after: end)...])
+        }
+        return lines.filter { !$0.isEmpty }
+    }
+}

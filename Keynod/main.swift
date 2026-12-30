@@ -7,6 +7,11 @@ if URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == DevMode.c
     CLI.run()
 }
 
+// Started by Keynod itself for a Stay Awake session. No app, vault, keychain or socket.
+if CommandLine.arguments.dropFirst().first == AwakeGuard.argument {
+    AwakeGuard.run(folder: Store.dataDir)
+}
+
 let delegate = AppDelegate()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.run()

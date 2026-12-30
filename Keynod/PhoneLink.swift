@@ -542,6 +542,11 @@ final class PhoneLink {
         case "lock":
             if !Self.lockScreen() { Self.runTool("/usr/bin/pmset", ["displaysleepnow"]) }
         case "sleep":
+            // macOS refuses every sleep during a session, this one too.
+            guard await StayAwake.shared.end() else {
+                NSLog("Keynod iPhone: can't sleep, because sleep could not be turned back on")
+                return
+            }
             Self.runTool("/usr/bin/pmset", ["sleepnow"])
         case "awake-on":
             await MainActor.run { StayAwake.shared.turnOn() }

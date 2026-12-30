@@ -624,12 +624,13 @@ final class PhoneModel: ObservableObject {
             record[Link.Field.payload] = signed.payload
             record[Link.Field.signature] = signed.signature
             try await cloud.create(record)
+            // In iCloud is all it is so far: the Mac may be asleep, on battery or not set up.
             let name = callName(mac)
             switch action {
-            case "lock": show("Locking \(name)")
-            case "sleep": show("Putting \(name) to sleep")
-            case "awake-on": show("\(hasSeveralMacs ? name : "Mac") will stay awake overnight")
-            case "awake-off": show("\(hasSeveralMacs ? name : "Mac") can sleep again")
+            case "lock": show("Asked \(name) to lock")
+            case "sleep": show("Asked \(name) to sleep")
+            case "awake-on": show("Asked \(name) to stay awake. It\u{2019}s on when the button shows a time.")
+            case "awake-off": show("Asked \(name) to stop staying awake")
             default: show("Command sent")
             }
         } catch {
