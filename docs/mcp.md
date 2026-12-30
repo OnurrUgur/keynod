@@ -12,6 +12,7 @@ Install Keynod and use **Set Up Keynod** to link the CLI at `~/.local/bin/keynod
 | --- | --- | --- |
 | Claude Code | CLI, or a trusted project .mcp.json | Published v0.5.0 and unsigned preview: actual local CLI list reported Connected in isolated HOME; approval/cancellation not run. |
 | Codex CLI / desktop local host | CLI, or config.toml | Published v0.5.0 and unsigned preview: actual local CLI add/list enabled in isolated HOME; tool execution/approval not run. |
+| Grok Build, formerly Cursor (local editor / Agents Window) | `~/.cursor/mcp.json` | Config shape checked against the official documentation only; live client/approval test pending. |
 | Claude Desktop (local MCP) | Developer config JSON | Standard local stdio config documented by MCP; live client/approval test pending. |
 | Google Antigravity App / CLI / IDE | MCP CLI or config JSON | Published v0.5.0 and unsigned preview: actual Antigravity CLI add/list enabled in isolated HOME; tool execution/approval and App/IDE not run. |
 | Remote cloud-only session, Windows, Linux | Not supported | No local macOS Keychain or approval app on that machine. |
@@ -56,6 +57,30 @@ tool_timeout_sec = 600
 ```
 
 Confirm the path and connection in the desktop MCP settings or CLI list; restart the local session as needed. See [OpenAI's MCP guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli). This is separate from the Keynod plugin/hook integration.
+
+### Grok Build (formerly Cursor)
+
+This is for the editor and the Agents Window on the same Mac as Keynod. Open `~/.cursor/mcp.json`, or create it if it doesn't exist, and merge this entry into the existing `mcpServers` object. Do not overwrite other servers.
+
+```json
+{
+  "mcpServers": {
+    "keynod": {
+      "type": "stdio",
+      "command": "/Users/YOUR_NAME/.local/bin/keynod",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Replace the path with the one printed by `command -v keynod`. For a single trusted project you can use `.cursor/mcp.json` in the project instead, but do not commit a machine-specific config with your username.
+
+Open **Customize** in the sidebar and check that `keynod` is there and turned on. Its tools are listed under **Available Tools** in the chat. Grok Build asks before it uses an MCP tool by default; keep it that way for Keynod instead of adding its tools to an allowlist. Then run the [fake-key test](#first-connection-and-fake-key-smoke-test).
+
+To remove Keynod, delete only the `keynod` entry from the file.
+
+Hosted Cloud Agents don't read `~/.cursor/mcp.json` and can't reach the vault on your Mac. See the [official MCP configuration guide](https://docs.grok.com/build/agents-window/mcp#configuration-locations).
 
 ### Claude Desktop
 
