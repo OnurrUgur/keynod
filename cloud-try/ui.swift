@@ -11,7 +11,7 @@ func words(_ e: AXUIElement) -> [String] {
 func role(_ e: AXUIElement) -> String { get(e, kAXRoleAttribute) as? String ?? "?" }
 func children(_ e: AXUIElement) -> [AXUIElement] { get(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
 var all: [(Int, AXUIElement)] = []
-func walk(_ e: AXUIElement, _ depth: Int) { guard depth < 40, all.count < 4000 else { return }; all.append((depth, e)); children(e).forEach { walk($0, depth + 1) } }
+func walk(_ e: AXUIElement, _ depth: Int) { guard depth < 40, all.count < 6000 else { return }; all.append((depth, e)); children(e).forEach { walk($0, depth + 1) } }
 func load() {
     all = []
     (get(root, kAXWindowsAttribute) as? [AXUIElement] ?? []).forEach { walk($0, 0) }
@@ -40,7 +40,7 @@ case "press": for n in args.dropFirst(3) where !press(n) { exit(1) }
 case "has":
     for _ in 0..<(Int(args.count > 4 ? args[4] : "20")!) { load(); if all.contains(where: { words($0.1).contains { $0.contains(args[3]) } }) { print("shown: \(args[3])"); exit(0) }; usleep(250_000) }
     print("NOT SHOWN: \(args[3])"); exit(1)
-case "text": load(); for (_, e) in all { for w in words(e) where w.hasPrefix(args[3]) { print(w); exit(0) } }; exit(1)
+case "text": usleep(200_000); load(); for (_, e) in all { for w in words(e) where w.hasPrefix(args[3]) { print(w); exit(0) } }; exit(1)
 case "set": // set the nth text field
     load(); let fields = all.map(\.1).filter { role($0) == "AXTextField" }
     let f = fields[Int(args[3])!]; AXUIElementSetAttributeValue(f, kAXFocusedAttribute as CFString, kCFBooleanTrue)

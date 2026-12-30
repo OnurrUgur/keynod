@@ -900,6 +900,7 @@ final class PhoneModel: ObservableObject {
     }
 
     func ensureSubscriptions() async {
+        if Self.tryState != nil { return }
         guard !macs.isEmpty, !subscribing else { return }
         subscribing = true
         defer { subscribing = false }

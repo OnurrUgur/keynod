@@ -20,12 +20,12 @@ jobs:
       - run: xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Pictures of the panel
         run: |
-          mkdir -p out
+          mkdir -p out /tmp/keynod-try; echo open > /tmp/keynod-try/lid; echo 'charger 80 yes' > /tmp/keynod-try/power
           perl -e 'alarm 120; exec @ARGV' build/Build/Products/Release/Keynod.app/Contents/MacOS/Keynod --try-pictures "$PWD/out" || echo "pictures: $?"
           bash cloud-try/show.sh out 900; rm -rf out
       - name: The app itself
         timeout-minutes: 12
-        run: bash cloud-try/live.sh build/Build/Products/Release/Keynod.app
+        run: bash cloud-try/live.sh build/Build/Products/Release/Keynod.app 2>&1
       - if: always()
         run: bash cloud-try/show.sh out 1400
   phone:
@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       - run: brew install xcodegen && python3 scripts/resolve-verqod.py --locked && make project
-      - run: xcodebuild -project Keynod.xcodeproj -scheme KeynodPhone -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - run: xcodebuild -project Keynod.xcodeproj -scheme KeynodPhone -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build KEYNOD_ICLOUD_CONTAINER= CODE_SIGNING_ALLOWED=NO -quiet build
       - name: The card in every state
         timeout-minutes: 15
         run: bash cloud-try/phone.sh build/Build/Products/Debug-iphonesimulator/KeynodPhone.app

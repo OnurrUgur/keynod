@@ -11,7 +11,8 @@ shot() { # name, arguments
   sleep ${WAIT:-2.5}; xcrun simctl io "$dev" screenshot --type=jpeg "phone/$name.jpg" > /dev/null 2>&1
 }
 us="-AppleLocale en_US -AppleLanguages (en)"; tr="-AppleLocale en_TR -AppleLanguages (en)"
-WAIT=8 shot 00-warm -tryState off $us
+WAIT=10 shot 00-warm -tryState off $us
+for f in ~/Library/Logs/DiagnosticReports/KeynodPhone*; do [ -e "$f" ] && { grep -o '"symbol":"[^"]*"' "$f" | head -30; grep -oE '"(reason|message|type)":"[^"]*"' "$f" | head; xcrun simctl spawn "$dev" log show --last 1m --predicate 'process == "KeynodPhone"' | grep -i 'fatal\|terminat\|exception' | tail -5; exit 1; }; done
 for s in off old old-on sending waiting no-answer never on on-tomorrow on-zone lid battery stale stale-checking stuck unplugged overtaken late not-sent change-refused two; do shot "$s" -tryState $s $us; done
 for s in off on-tomorrow; do shot "tr-$s" -tryState $s $tr; done
 shot sheet -tryState off -trySheet plain $us; shot sheet-change -tryState on-zone -trySheet plain $us; shot sheet-custom -tryState off -trySheet custom $us
