@@ -17,8 +17,5 @@ jobs:
         with:
           persist-credentials: false
       - run: bash cloud-try/facts.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: facts-${{ matrix.os }}
-          path: out
+      - if: always()
+        run: bash cloud-try/show.sh out
