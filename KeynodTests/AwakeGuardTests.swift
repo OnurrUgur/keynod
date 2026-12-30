@@ -429,9 +429,46 @@ final class AwakeGuardTests: XCTestCase {
         mac.off = true
         mac.exists = true
         core.handle(.restore(anyones: false))
+        XCTAssertFalse(mac.off, "at once")
+        XCTAssertEqual(events, [], "the other one may still have a command on its way")
+        for _ in 0..<12 { pass(5); core.tick() }
+        XCTAssertEqual(events, [.off(.restored)])
+        XCTAssertTrue(mac.exists, "so Keynod looks again")
+    }
+
+    func testACommandThatComesTooLateIsUndone() {
+        lockIsFree = false
+        mac.off = true
+        mac.exists = true
+        core.handle(.restore(anyones: false))
+        (mac.off, mac.saved) = (true, nil) // The other guard's.
+        lockIsFree = true
+        pass(5)
+        core.tick()
         XCTAssertEqual(events, [.off(.restored)])
         XCTAssertFalse(mac.off)
-        XCTAssertTrue(mac.exists, "the other one may still have a command on its way, so the next start looks again")
+        XCTAssertFalse(mac.exists)
+    }
+
+    func testAStartThatTakesLongDoesNotMakeTheSessionLonger() {
+        mac.onCommand = { [unowned self] _ in pass(9) }
+        start(60)
+        XCTAssertEqual(events, [.on])
+        now -= 7200
+        pass(60 - 18)
+        core.tick()
+        XCTAssertEqual(events.last, .off(.deadline))
+    }
+
+    func testEveryStopGetsAnAnswer() {
+        start()
+        mac.answers = [false: .failed]
+        mac.delay = .max
+        core.handle(.stop)
+        for _ in 0..<3 { pass(5); core.tick() }
+        XCTAssertEqual(events, [.on, .stuck(.failed)], "once is enough while it keeps trying")
+        core.handle(.stop)
+        XCTAssertEqual(events, [.on, .stuck(.failed), .stuck(.failed)], "someone clicked Try Again")
     }
 
     func testARestoreThatIsRefusedKeepsTrying() {
@@ -525,9 +562,32 @@ final class AwakeGuardTests: XCTestCase {
         start()
         mac.closedLidWantsSleep = true
         core.handle(.stop)
-        core.handle(.stop)
+        core.handle(.skipSleep)
         XCTAssertTrue(core.isDone)
         XCTAssertFalse(mac.log.contains("sleep"))
+    }
+
+    func testNorAfterItSaidSoBefore() {
+        start()
+        mac.closedLidWantsSleep = true
+        core.handle(.skipSleep)
+        XCTAssertEqual(events, [.on])
+        core.handle(.stop)
+        XCTAssertEqual(events.last, .off(.stopped))
+        XCTAssertTrue(core.isDone)
+        XCTAssertFalse(mac.log.contains("sleep"))
+    }
+
+    /// Keynod's own timer fires at the end too, and its Stop arrives while the guard is busy with sudo.
+    func testASecondStopDoesNotKeepAClosedMacAwake() {
+        start(5)
+        mac.closedLidWantsSleep = true
+        pass(5)
+        core.tick()
+        XCTAssertEqual(events.last, .off(.deadline))
+        core.handle(.stop)
+        leave()
+        XCTAssertTrue(mac.log.contains("sleep"))
     }
 
     func testAnOpenMacIsNot() {
@@ -570,7 +630,7 @@ final class AwakeGuardTests: XCTestCase {
 
     func testMessagesSurviveTheTrip() throws {
         for message in [AwakeGuard.Message.start(version: 1, deadline: now, seconds: 12.5, rules: AwakeRules()),
-                        .change(deadline: now, seconds: 1, rules: AwakeRules()), .restore(anyones: true), .stop] {
+                        .change(deadline: now, seconds: 1, rules: AwakeRules()), .restore(anyones: true), .stop, .skipSleep] {
             XCTAssertEqual(try JSONDecoder().decode(AwakeGuard.Message.self, from: JSONEncoder().encode(message)), message)
         }
         for event in [AwakeGuard.Event.on, .notStarted(.busy), .stuck(.failed), .off(.deadline)] {
