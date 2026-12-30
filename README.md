@@ -185,6 +185,12 @@ When enabled (the default), Keynod watches the pasteboard's change count, withou
 
 [SECURITY.md](SECURITY.md) has the threat model (what Keynod protects against and what it doesn't), the Keychain storage model and the iPhone cryptography. Please report vulnerabilities privately through GitHub Security Advisories.
 
+## Community coverage and contributor directory
+
+- [AI You Can Use, issue #21](https://aiyoucanuse.substack.com/p/open-web-agents-from-ai2-and-a-coding) — featured Keynod among its three highlighted tools on December 3, 2026.
+- [Next in AI, issue #316](https://www.linkedin.com/pulse/next-ai-issue-316-sam-ghosh-ze9bf) — included Keynod in its launch roundup.
+- [Up For Grabs](https://up-for-grabs.net/) — lists Keynod in its contributor directory ([catalog entry](https://github.com/up-for-grabs/up-for-grabs.net/blob/gh-pages/_data/projects/Keynod.yml)); see the [good first issues](https://github.com/OnurrUgur/keynod/labels/good%20first%20issue).
+
 ## Contributing
 
 Small pull requests land fastest: [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents read [AGENTS.md](AGENTS.md). Releases: [docs/RELEASING.md](docs/RELEASING.md).
