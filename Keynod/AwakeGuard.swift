@@ -12,12 +12,14 @@ enum AwakeGuard {
     static let argument = "--awake-guard"
 
     /// Both ends are the same program, except while a copy of Keynod is replaced under a running one.
-    static let version = 1
+    static let version = 2
 
     /// Keynod to the guard, one JSON line each.
     enum Message: Codable, Equatable {
         /// `seconds` is the same time from now as `deadline`, for a clock that nobody can set.
-        case start(version: Int, deadline: Date, seconds: TimeInterval)
+        case start(version: Int, deadline: Date, seconds: TimeInterval, rules: AwakeRules)
+        /// Another end, or other rules, for the session that runs.
+        case change(deadline: Date, seconds: TimeInterval, rules: AwakeRules)
         /// Turn normal sleep back on because Keynod's mark was left behind; `anyones`: the user asked for it,
         /// whoever turned sleep off. Any version may ask: refusing would never be the safe answer.
         case restore(anyones: Bool)
@@ -48,6 +50,14 @@ enum AwakeGuard {
         case deadline, stopped, appGone, signal, restored
         /// Someone turned normal sleep back on during the session.
         case turnedOnElsewhere
+        case unplugged, powerUnknown
+
+        init(_ stop: AwakeRules.Stop) {
+            switch stop {
+            case .unplugged: self = .unplugged
+            case .powerUnknown: self = .powerUnknown
+            }
+        }
     }
 }
 
@@ -55,6 +65,7 @@ enum AwakeGuard {
 struct AwakeGuardWorld {
     let sleep: SleepSwitch
     let mark: AwakeMark
+    let power: () -> PowerReading
     /// Waits up to this long for the guard of an earlier session to finish.
     let takeLock: (TimeInterval) -> Bool
     let now: () -> Date
@@ -70,8 +81,6 @@ final class AwakeGuardCore {
     static let settling: TimeInterval = 5
     static let lockWait: TimeInterval = 10
     static let tick: TimeInterval = 10
-    /// The longest session (next 09:00 can be almost 25 hours away when daylight saving ends).
-    static let longest: TimeInterval = 25 * 3600
     /// How long the guard goes on trying after Keynod is gone. The mark stays for Keynod's next start.
     static let patience: TimeInterval = 120
     /// Time for Keynod to tell the iPhone before the Mac sleeps.
@@ -79,7 +88,7 @@ final class AwakeGuardCore {
 
     private enum Phase: Equatable {
         case idle
-        case on(deadline: Date, end: TimeInterval)
+        case on(deadline: Date, end: TimeInterval, rules: AwakeRules)
         case restoring(AwakeGuard.End, next: TimeInterval)
         case done
     }
@@ -88,6 +97,7 @@ final class AwakeGuardCore {
     private var phase = Phase.idle
     private var attempts = 0
     private var appGoneAt: TimeInterval?
+    private var lastPower: PowerReading?
 
     init(world: AwakeGuardWorld) { self.world = world }
 
@@ -98,7 +108,7 @@ final class AwakeGuardCore {
     var untilNextTick: TimeInterval {
         switch phase {
         case .idle, .done: Self.tick
-        case .on(let deadline, let end):
+        case .on(let deadline, let end, _):
             max(0, min(Self.tick, deadline.timeIntervalSince(world.now()), end - world.uptime()))
         case .restoring(_, let next): max(0, min(Self.tick, next - world.uptime()))
         }
@@ -106,10 +116,13 @@ final class AwakeGuardCore {
 
     func handle(_ message: AwakeGuard.Message) {
         switch message {
-        case .start(let version, let deadline, let seconds):
+        case .start(let version, let deadline, let seconds, let rules):
             guard phase == .idle else { return }
             guard version == AwakeGuard.version else { return giveUp(.failed) }
-            start(deadline: deadline, seconds: seconds)
+            start(deadline: deadline, seconds: seconds, rules: rules)
+        case .change(let deadline, let seconds, let rules):
+            guard case .on = phase else { return }
+            phase = on(deadline: deadline, seconds: seconds, rules: rules)
         case .restore(let anyones):
             guard phase == .idle else { return }
             // Turning normal sleep on twice does no harm, so a guard that hangs can't be in the way.
@@ -150,8 +163,11 @@ final class AwakeGuardCore {
     func tick() {
         switch phase {
         case .idle, .done: break
-        case .on(let deadline, let end):
+        case .on(let deadline, let end, let rules):
             if world.now() >= deadline || world.uptime() >= end { return restore(.deadline) }
+            let power = world.power()
+            defer { lastPower = power }
+            if let stop = rules.ends(power, before: lastPower) { return restore(.init(stop)) }
             guard world.sleep.isSleepOff == false else { return }
             world.pause(1)
             // Someone wants normal sleep back. Don't fight over it.
@@ -163,8 +179,12 @@ final class AwakeGuardCore {
         }
     }
 
-    private func start(deadline: Date, seconds: TimeInterval) {
-        guard deadline > world.now(), seconds > 0 else { return giveUp(.failed) }
+    private func on(deadline: Date, seconds: TimeInterval, rules: AwakeRules) -> Phase {
+        .on(deadline: deadline, end: world.uptime() + min(seconds, AwakePlan.longest), rules: rules)
+    }
+
+    private func start(deadline: Date, seconds: TimeInterval, rules: AwakeRules) {
+        guard deadline > world.now(), seconds > 0, rules.stopsStart(world.power()) != .unplugged else { return giveUp(.failed) }
         guard world.takeLock(Self.lockWait) else { return giveUp(.busy) }
         // With a mark, sleep is off because of a session that ended badly, and it is ours to turn back on.
         if !world.mark.exists {
@@ -183,7 +203,7 @@ final class AwakeGuardCore {
         var result = world.sleep.setSleepOff(false)
         if result == .done { result = world.sleep.setSleepOff(true) }
         if result == .done, settles(on: true) {
-            phase = .on(deadline: deadline, end: world.uptime() + min(seconds, Self.longest))
+            phase = on(deadline: deadline, seconds: seconds, rules: rules)
             world.report(.on)
             return
         }
@@ -253,6 +273,9 @@ final class AwakeGuardCore {
 
 #if os(macOS)
 extension AwakeGuard {
+    /// Seconds since the Mac started, sleep included. Setting the time doesn't change it.
+    static var uptime: TimeInterval { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000 }
+
     /// Runs the guard and never returns. `folder` is Keynod's data folder.
     static func run(folder: URL) -> Never {
         // Keynod may be gone when the guard reports: that must not end it before sleep is back on.
@@ -262,10 +285,10 @@ extension AwakeGuard {
 
         let queue = DispatchQueue(label: "dev.keynod.awake-guard")
         let core = AwakeGuardCore(world: AwakeGuardWorld(
-            sleep: SystemSleepSwitch(), mark: AwakeMarkFile(folder: folder),
+            sleep: SystemSleepSwitch(), mark: AwakeMarkFile(folder: folder), power: { .current() },
             takeLock: { takeLock(folder.appendingPathComponent("stay-awake.lock").path, for: $0) },
             now: { Date() },
-            uptime: { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000 },
+            uptime: { uptime },
             pause: { Thread.sleep(forTimeInterval: $0) },
             report: { event in
                 guard var line = try? JSONEncoder().encode(event) else { return }

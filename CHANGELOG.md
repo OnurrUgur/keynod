@@ -4,7 +4,14 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Stay Awake works without the `sudo` rule: on a Mac without a lid always, and on a laptop for as long as the lid is open. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
+- When you check for updates during a Stay Awake session, Keynod says that installing one ends the session. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+
 ### Fixed
+
+- Stay Awake no longer starts, or goes on, when macOS can't say whether a charger is connected. Before, that counted as connected. Unplugging now ends it within seconds instead of a minute. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 
 - Stay Awake no longer leaves a Mac that can't sleep. A helper that lives only as long as the session turns sleep back on when Keynod crashes or is force quit, and when the time is up. Before, the setting stayed until Keynod was opened again. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
 - On the Mac, Stay Awake shows as off only once macOS confirms that sleep is back on. When that fails, Keynod says so, keeps trying and lets you try again. ([#96](https://github.com/OnurrUgur/keynod/issues/96))

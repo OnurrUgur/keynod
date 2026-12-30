@@ -53,6 +53,13 @@ final class SystemSleepSwitch: SleepSwitch {
             && Self.property("AppleClamshellCausesSleep", of: root) as? Bool == true
     }
 
+    /// A Mac without a lid never had one to report. When macOS doesn't say, assume there is one.
+    static var hasLid: Bool {
+        guard let root = rootDomain() else { return true }
+        defer { IOObjectRelease(root) }
+        return property("AppleClamshellState", of: root) != nil
+    }
+
     func setSleepOff(_ off: Bool) -> SleepSwitchResult {
         switch run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", off ? "1" : "0"]) {
         case 0: .done

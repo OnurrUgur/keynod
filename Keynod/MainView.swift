@@ -227,15 +227,24 @@ private struct StayAwakeTopBarButton: View {
     private var text: String? {
         if let notice = awake.notice { return notice }
         if awake.isStuck { return "Still awake \u{00B7} Try again" }
-        if awake.needsSetup { return "Setup needed" }
+        if awake.session?.lid == .asking { return "Starting\u{2026}" }
         if awake.isSleepOffElsewhere { return "Sleep is off" }
-        return awake.untilText.map { "Until \($0)" }
+        return awake.untilText.map { "Until \($0)" + (mustStayOpen == nil ? "" : " \u{00B7} Lid open") }
+    }
+
+    private var mustStayOpen: AwakeGuard.Problem? {
+        if case .mustStayOpen(let problem)? = awake.session?.lid { problem } else { nil }
     }
 
     private var help: String {
         if awake.isStuck { return "Keynod couldn\u{2019}t turn normal sleep back on, so this Mac still won\u{2019}t sleep. It keeps trying; click to try now." }
         if awake.isSleepOffElsewhere { return "Sleep is turned off on this Mac, but not by Keynod. Click for more." }
-        return isOn ? "Staying awake overnight \u{2014} click to turn off" : "Keep Mac awake until 09:00 for unattended agent runs"
+        switch mustStayOpen {
+        case .needsSetup?: return "Staying awake while the lid is open. To close it, do the one-time setup in docs/stay-awake.md of Keynod\u{2019}s GitHub page first. Click to turn off."
+        case .takenByOther?: return "Staying awake while the lid is open. Another app has turned sleep off, so Keynod doesn\u{2019}t touch that setting. Click to turn off."
+        case .busy?, .failed?: return "Staying awake while the lid is open. Keynod couldn\u{2019}t cover a closed lid this time. Click to turn off."
+        case nil: return isOn ? "Staying awake \u{2014} click to turn off" : "Keep Mac awake until 09:00 for unattended agent runs"
+        }
     }
 
     var body: some View {
@@ -259,7 +268,7 @@ private struct StayAwakeTopBarButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(help)
-        .accessibilityLabel("Stay awake overnight")
+        .accessibilityLabel("Stay awake")
         .accessibilityValue(text ?? "Off")
         .onAppear { awake.lookElsewhere() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.lookElsewhere() }

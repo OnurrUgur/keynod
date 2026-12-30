@@ -52,7 +52,7 @@ class Guard:
         self.process.stdin.flush()
 
     def start(self, seconds):
-        self.send({"start": {"version": 1, "deadline": time.time() - REFERENCE + seconds, "seconds": seconds}})
+        self.send({"start": {"version": 2, "deadline": time.time() - REFERENCE + seconds, "seconds": seconds, "rules": {}}})
 
     def event(self):
         line = self.process.stdout.readline()
@@ -104,6 +104,13 @@ def main(binary):
     guard.start(3)
     check(guard.event() == {"on": {}}, "it says on")
     check(guard.event() == {"off": {"_0": "deadline"}} and not sleep_is_off(), "sleep is on again by itself")
+
+    print("A session that is made shorter")
+    guard = Guard(binary)
+    guard.start(600)
+    check(guard.event() == {"on": {}}, "it says on")
+    guard.send({"change": {"deadline": time.time() - REFERENCE + 2, "seconds": 2, "rules": {}}})
+    check(guard.event() == {"off": {"_0": "deadline"}} and not sleep_is_off(), "sleep is on again at the new end")
 
     print("The guard is asked to end")
     guard = Guard(binary)

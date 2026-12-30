@@ -55,9 +55,10 @@ final class AwakeGuardTests: XCTestCase {
     private var now = Date(timeIntervalSince1970: 1_800_000_000)
     private var uptime: TimeInterval = 5000
     private var lockIsFree = true
+    private var power = PowerReading(source: .charger)
     private var events: [AwakeGuard.Event] = []
     private lazy var core = AwakeGuardCore(world: AwakeGuardWorld(
-        sleep: mac, mark: mac, takeLock: { [unowned self] _ in lockIsFree }, now: { [unowned self] in now },
+        sleep: mac, mark: mac, power: { [unowned self] in power }, takeLock: { [unowned self] _ in lockIsFree }, now: { [unowned self] in now },
         uptime: { [unowned self] in uptime }, pause: { [unowned self] in pass($0) },
         report: { [unowned self] in events.append($0) }))
 
@@ -67,7 +68,11 @@ final class AwakeGuardTests: XCTestCase {
     }
 
     private func start(_ seconds: TimeInterval = 3600) {
-        core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(seconds), seconds: seconds))
+        core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(seconds), seconds: seconds, rules: AwakeRules()))
+    }
+
+    private func change(_ seconds: TimeInterval) {
+        core.handle(.change(deadline: now.addingTimeInterval(seconds), seconds: seconds, rules: AwakeRules()))
     }
 
     // MARK: Starting
@@ -150,7 +155,7 @@ final class AwakeGuardTests: XCTestCase {
     }
 
     func testAnotherVersionStartsNothing() {
-        core.handle(.start(version: AwakeGuard.version + 1, deadline: now.addingTimeInterval(60), seconds: 60))
+        core.handle(.start(version: AwakeGuard.version + 1, deadline: now.addingTimeInterval(60), seconds: 60, rules: AwakeRules()))
         XCTAssertEqual(events, [.notStarted(.failed)])
         XCTAssertEqual(mac.log, [])
     }
@@ -233,11 +238,78 @@ final class AwakeGuardTests: XCTestCase {
     }
 
     func testNoSessionIsLongerThan25Hours() {
-        core.handle(.start(version: AwakeGuard.version, deadline: .distantFuture, seconds: 1_000_000))
+        core.handle(.start(version: AwakeGuard.version, deadline: .distantFuture, seconds: 1_000_000, rules: AwakeRules()))
         XCTAssertEqual(events, [.on])
-        pass(AwakeGuardCore.longest)
+        pass(AwakePlan.longest)
         core.tick()
         XCTAssertEqual(events.last, .off(.deadline))
+    }
+
+    func testAnotherEndTakesTheOldOnesPlace() {
+        start(3600)
+        pass(1800)
+        change(7200)
+        pass(1900)
+        core.tick()
+        XCTAssertEqual(events, [.on], "the first end has passed")
+        change(60)
+        pass(60)
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.deadline)])
+        XCTAssertEqual(mac.log.filter { $0 == "off" }.count, 1, "sleep was turned off once")
+    }
+
+    func testAChangeStartsNothingAndRevivesNothing() {
+        change(3600)
+        XCTAssertTrue(core.isIdle)
+        XCTAssertEqual(mac.log, [])
+        start(60)
+        mac.answers[false] = .failed
+        core.handle(.stop)
+        change(3600)
+        mac.answers = [:]
+        pass(5)
+        core.tick()
+        XCTAssertEqual(events.last, .off(.stopped))
+    }
+
+    func testAnEndThatHasPassedEndsItAtOnce() {
+        start(3600)
+        change(-5)
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.deadline)])
+    }
+
+    // MARK: Power
+
+    func testUnpluggingEndsIt() {
+        start()
+        core.tick()
+        power.source = .battery
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.unplugged)])
+        XCTAssertFalse(mac.off)
+    }
+
+    func testUnpluggedBeforeItStartsMeansNoStart() {
+        power.source = .battery
+        start()
+        XCTAssertEqual(events, [.notStarted(.failed)])
+        XCTAssertEqual(mac.log, [])
+    }
+
+    func testPowerThatCantBeReadEndsItAtTheSecondTry() {
+        start()
+        power.source = .unknown
+        core.tick()
+        XCTAssertEqual(events, [.on])
+        power.source = .charger
+        core.tick()
+        power.source = .unknown
+        core.tick()
+        XCTAssertEqual(events, [.on], "not two in a row")
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.powerUnknown)])
     }
 
     func testSomeoneElseTurningSleepOnEndsItWithoutAFight() {
@@ -356,7 +428,8 @@ final class AwakeGuardTests: XCTestCase {
     // MARK: Messages
 
     func testMessagesSurviveTheTrip() throws {
-        for message in [AwakeGuard.Message.start(version: 1, deadline: now, seconds: 12.5), .restore(anyones: true), .stop] {
+        for message in [AwakeGuard.Message.start(version: 1, deadline: now, seconds: 12.5, rules: AwakeRules()),
+                        .change(deadline: now, seconds: 1, rules: AwakeRules()), .restore(anyones: true), .stop] {
             XCTAssertEqual(try JSONDecoder().decode(AwakeGuard.Message.self, from: JSONEncoder().encode(message)), message)
         }
         for event in [AwakeGuard.Event.on, .notStarted(.busy), .stuck(.failed), .off(.deadline)] {

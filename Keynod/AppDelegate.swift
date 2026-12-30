@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PasteboardWatcher.shared.start()
 
         awakeObserver = StayAwake.shared.$phase
-            .map(StayAwake.until)
+            .map(StayAwake.untilForPhone)
             .removeDuplicates()
             .sink { PhoneLink.shared.publishAwake(until: $0) }
 

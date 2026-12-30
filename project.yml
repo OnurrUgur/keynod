@@ -136,6 +136,8 @@ targets:
       - Keynod/AwakeGuard.swift
       - Keynod/AwakeGuardProcess.swift
       - Keynod/StayAwake.swift
+      - Keynod/AwakePlan.swift
+      - Keynod/PowerSource.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KEYNOD_BUNDLE_PREFIX).tests
