@@ -323,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Quitting while sleep couldn't be turned back on leaves a Mac that never sleeps, so say it. Not while
     /// logging out, restarting or updating, which this must not hold up.
-    private func mayLeaveMacAwake()->Bool {
+    @MainActor private func mayLeaveMacAwake()->Bool {
         let quitReason=AEKeyword(0x7768_793F) // 'why?'
         guard StayAwake.shared.isStuck,!Store.shared.updateInProgress,
               NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword:quitReason)==nil else{return true}
