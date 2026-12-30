@@ -29,7 +29,8 @@ final class StayAwakeTests: XCTestCase {
         var links: [FakeLink] = []
         var mark = FakeMark()
         var sleepOff: Bool? = false
-        var power = PowerReading(source: .charger)
+        var conditions = AwakeConditions(power: PowerReading(source: .charger, percent: 100))
+        var power: PowerReading { get { conditions.power } set { conditions.power = newValue } }
         var hasLid = true
         var hasSetupFile = true
         var holds: [FakeHold] = []
@@ -46,7 +47,7 @@ final class StayAwakeTests: XCTestCase {
     private func make(_ mac: Mac = Mac()) -> (StayAwake, Mac) {
         let awake = StayAwake(world: .init(
             mark: mac.mark, isSleepOff: { mac.sleepOff }, hasLid: { mac.hasLid },
-            hasSetupFile: { mac.hasSetupFile }, power: { mac.power },
+            hasSetupFile: { mac.hasSetupFile }, conditions: { mac.conditions },
             holdAwake: { seconds in
                 if mac.refusesHolds { return nil }
                 mac.holds.append(FakeHold(seconds))
@@ -420,6 +421,78 @@ final class StayAwakeTests: XCTestCase {
         awake.turnOn()
         await report(.notStarted(.needsSetup), mac.links[1])
         XCTAssertNotNil(awake.until, "the next one at the Mac may")
+    }
+
+    // MARK: On battery
+
+    func testBatteryIsAllowedForOneSessionOnly() async throws {
+        let (awake, mac) = make()
+        mac.power = PowerReading(source: .battery, percent: 80)
+        XCTAssertThrowsError(try awake.begin(.minutes(60))) { XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.unplugged)) }
+        try awake.begin(.minutes(60), allowsBattery: true)
+        guard case .start(_, _, _, let rules)? = mac.links[0].sent.first else { return XCTFail("no start") }
+        XCTAssertTrue(rules.allowsBattery)
+        await report(.on, mac.links[0])
+        XCTAssertEqual(awake.session?.allowsBattery, true)
+        awake.turnOff()
+        await report(.off(.stopped), mac.links[0])
+        XCTAssertThrowsError(try awake.begin(.minutes(60)))
+        awake.turnOn()
+        XCTAssertEqual(awake.phase, .off, "the iPhone's button needs a charger")
+    }
+
+    func testExtendingKeepsTheChoice() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60), allowsBattery: true)
+        await report(.on, mac.links[0])
+        mac.power = PowerReading(source: .battery, percent: 50)
+        try awake.begin(.minutes(120))
+        XCTAssertEqual(mac.links[0].sent.last, .change(deadline: mac.now.addingTimeInterval(7200), seconds: 7200, rules: AwakeRules(allowsBattery: true)))
+        XCTAssertThrowsError(try awake.begin(.minutes(30), allowsBattery: false), "that would end it") {
+            XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.unplugged))
+        }
+        XCTAssertEqual(awake.session?.allowsBattery, true)
+        XCTAssertEqual(mac.held.map(\.seconds), [7200])
+    }
+
+    func testALowBatteryEndsItWithoutAGuardToo() async throws {
+        let (awake, mac) = make()
+        mac.power = PowerReading(source: .battery, percent: 25)
+        try awake.begin(.minutes(60), allowsBattery: true)
+        await report(.notStarted(.needsSetup), mac.links[0])
+        awake.tick()
+        XCTAssertNotNil(awake.session)
+        mac.power.percent = 20
+        awake.tick()
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertEqual(awake.notice, "Ended: battery low")
+    }
+
+    func testHeatEndsItWithoutAGuardToo() throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        try awake.begin(.minutes(60))
+        mac.conditions.heat = .critical
+        awake.tick()
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertEqual(awake.notice, "Ended: the Mac got too hot")
+    }
+
+    func testTheNextGuardMayUseTheBatteryToo() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60), allowsBattery: true)
+        await report(.on, mac.links[0])
+        mac.mark.exists = true
+        await report(nil, mac.links[0])
+        guard case .start(_, _, _, let rules)? = mac.links[1].sent.first else { return XCTFail("no start") }
+        XCTAssertTrue(rules.allowsBattery)
+    }
+
+    func testAHotMacStartsNothing() {
+        let (awake, mac) = make()
+        mac.conditions.heat = .critical
+        XCTAssertThrowsError(try awake.begin(.minutes(60))) { XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.hot)) }
+        XCTAssertTrue(mac.links.isEmpty && mac.holds.isEmpty)
     }
 
     // MARK: Power during a session

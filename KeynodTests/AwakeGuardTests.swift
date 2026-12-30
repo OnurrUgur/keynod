@@ -55,10 +55,10 @@ final class AwakeGuardTests: XCTestCase {
     private var now = Date(timeIntervalSince1970: 1_800_000_000)
     private var uptime: TimeInterval = 5000
     private var lockIsFree = true
-    private var power = PowerReading(source: .charger)
+    private var conditions = AwakeConditions(power: PowerReading(source: .charger, percent: 100))
     private var events: [AwakeGuard.Event] = []
     private lazy var core = AwakeGuardCore(world: AwakeGuardWorld(
-        sleep: mac, mark: mac, power: { [unowned self] in power }, takeLock: { [unowned self] _ in lockIsFree }, now: { [unowned self] in now },
+        sleep: mac, mark: mac, conditions: { [unowned self] in conditions }, takeLock: { [unowned self] _ in lockIsFree }, now: { [unowned self] in now },
         uptime: { [unowned self] in uptime }, pause: { [unowned self] in pass($0) },
         report: { [unowned self] in events.append($0) }))
 
@@ -285,14 +285,73 @@ final class AwakeGuardTests: XCTestCase {
     func testUnpluggingEndsIt() {
         start()
         core.tick()
-        power.source = .battery
+        conditions.power.source = .battery
         core.tick()
         XCTAssertEqual(events, [.on, .off(.unplugged)])
         XCTAssertFalse(mac.off)
     }
 
+    func testOnBatteryItEndsWhenTheBatteryIsLow() {
+        let seconds: TimeInterval = 3600
+        conditions.power = PowerReading(source: .battery, percent: 22)
+        core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(seconds), seconds: seconds, rules: AwakeRules(allowsBattery: true)))
+        core.tick()
+        conditions.power.percent = 21
+        core.tick()
+        XCTAssertEqual(events, [.on])
+        conditions.power.percent = 20
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.batteryLow)])
+        XCTAssertFalse(mac.off)
+    }
+
+    func testABatteryThatCantBeReadEndsIt() {
+        conditions.power = PowerReading(source: .battery, percent: nil)
+        core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(600), seconds: 600, rules: AwakeRules(allowsBattery: true)))
+        XCTAssertEqual(events, [.on])
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.powerUnknown)], "the start was the first time")
+    }
+
+    func testWarmInABagEndsItAtTheSecondLook() {
+        conditions = AwakeConditions(power: PowerReading(source: .battery, percent: 80), isLidClosed: true)
+        core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(600), seconds: 600, rules: AwakeRules(allowsBattery: true)))
+        conditions.heat = .serious
+        core.tick()
+        XCTAssertEqual(events, [.on])
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.hot)])
+    }
+
+    /// Without the field, nobody allowed the battery in a way that this helper understands.
+    func testAMessageWithoutTheRulesIsNoMessage() {
+        let line = Data(#"{"start":{"version":3,"deadline":0,"seconds":60,"rules":{}}}"#.utf8)
+        XCTAssertNil(try? JSONDecoder().decode(AwakeGuard.Message.self, from: line))
+    }
+
+    /// With a display on it, a closed lid alone doesn't put this Mac to sleep.
+    func testAMacThatGetsTooHotSleeps() {
+        start()
+        mac.closedLidWantsSleep = false
+        conditions.isLidClosed = true
+        conditions.heat = .critical
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.hot)])
+        XCTAssertEqual(mac.log.last, "sleep")
+    }
+
+    func testAChangeCanTakeTheBatteryAway() {
+        let battery = AwakeRules(allowsBattery: true)
+        conditions.power = PowerReading(source: .battery, percent: 80)
+        core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(600), seconds: 600, rules: battery))
+        core.tick()
+        change(600)
+        core.tick()
+        XCTAssertEqual(events, [.on, .off(.unplugged)])
+    }
+
     func testUnpluggedBeforeItStartsMeansNoStart() {
-        power.source = .battery
+        conditions.power.source = .battery
         start()
         XCTAssertEqual(events, [.notStarted(.failed)])
         XCTAssertEqual(mac.log, [])
@@ -300,12 +359,12 @@ final class AwakeGuardTests: XCTestCase {
 
     func testPowerThatCantBeReadEndsItAtTheSecondTry() {
         start()
-        power.source = .unknown
+        conditions.power.source = .unknown
         core.tick()
         XCTAssertEqual(events, [.on])
-        power.source = .charger
+        conditions.power.source = .charger
         core.tick()
-        power.source = .unknown
+        conditions.power.source = .unknown
         core.tick()
         XCTAssertEqual(events, [.on], "not two in a row")
         core.tick()
@@ -465,10 +524,10 @@ final class AwakeGuardTests: XCTestCase {
 
     func testMessagesSurviveTheTrip() throws {
         for message in [AwakeGuard.Message.start(version: 1, deadline: now, seconds: 12.5, rules: AwakeRules()),
-                        .change(deadline: now, seconds: 1, rules: AwakeRules()), .restore(anyones: true), .check, .stop] {
+                        .change(deadline: now, seconds: 1, rules: AwakeRules(allowsBattery: true)), .restore(anyones: true), .check, .stop] {
             XCTAssertEqual(try JSONDecoder().decode(AwakeGuard.Message.self, from: JSONEncoder().encode(message)), message)
         }
-        for event in [AwakeGuard.Event.on, .ready, .notStarted(.busy), .stuck(.failed), .off(.deadline)] {
+        for event in [AwakeGuard.Event.on, .ready, .notStarted(.busy), .stuck(.failed), .off(.deadline), .off(.batteryLow), .off(.hot)] {
             XCTAssertEqual(try JSONDecoder().decode(AwakeGuard.Event.self, from: JSONEncoder().encode(event)), event)
         }
     }

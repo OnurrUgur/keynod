@@ -12,7 +12,7 @@ enum AwakeGuard {
     static let argument = "--awake-guard"
 
     /// Both ends are the same program, except while a copy of Keynod is replaced under a running one.
-    static let version = 2
+    static let version = 3
 
     /// Keynod to the guard, one JSON line each.
     enum Message: Codable, Equatable {
@@ -54,12 +54,14 @@ enum AwakeGuard {
         case deadline, stopped, appGone, signal, restored
         /// Someone turned normal sleep back on during the session.
         case turnedOnElsewhere
-        case unplugged, powerUnknown
+        case unplugged, powerUnknown, batteryLow, hot
 
         init(_ stop: AwakeRules.Stop) {
             switch stop {
             case .unplugged: self = .unplugged
             case .powerUnknown: self = .powerUnknown
+            case .batteryLow: self = .batteryLow
+            case .hot: self = .hot
             }
         }
     }
@@ -69,7 +71,7 @@ enum AwakeGuard {
 struct AwakeGuardWorld {
     let sleep: SleepSwitch
     let mark: AwakeMark
-    let power: () -> PowerReading
+    let conditions: () -> AwakeConditions
     /// Waits up to this long for the guard of an earlier session to finish.
     let takeLock: (TimeInterval) -> Bool
     let now: () -> Date
@@ -101,7 +103,7 @@ final class AwakeGuardCore {
     private var phase = Phase.idle
     private var attempts = 0
     private var appGoneAt: TimeInterval?
-    private var lastPower: PowerReading?
+    private var lastConditions: AwakeConditions?
 
     init(world: AwakeGuardWorld) { self.world = world }
 
@@ -182,9 +184,9 @@ final class AwakeGuardCore {
         case .idle, .done: break
         case .on(let deadline, let end, let rules):
             if world.now() >= deadline || world.uptime() >= end { return restore(.deadline) }
-            let power = world.power()
-            defer { lastPower = power }
-            if let stop = rules.ends(power, before: lastPower) { return restore(.init(stop)) }
+            let conditions = world.conditions()
+            defer { lastConditions = conditions }
+            if let stop = rules.ends(conditions, before: lastConditions) { return restore(.init(stop)) }
             guard world.sleep.isSleepOff == false else { return }
             world.pause(1)
             // Someone wants normal sleep back. Don't fight over it.
@@ -201,7 +203,9 @@ final class AwakeGuardCore {
     }
 
     private func start(deadline: Date, seconds: TimeInterval, rules: AwakeRules) {
-        guard deadline > world.now(), seconds > 0, rules.stopsStart(world.power()) != .unplugged else { return giveUp(.failed) }
+        let conditions = world.conditions()
+        guard deadline > world.now(), seconds > 0, rules.ends(conditions, before: nil) == nil else { return giveUp(.failed) }
+        lastConditions = conditions
         guard world.takeLock(Self.lockWait) else { return giveUp(.busy) }
         // With a mark, sleep is off because of a session that ended badly, and it is ours to turn back on.
         if !world.mark.exists {
@@ -279,12 +283,17 @@ final class AwakeGuardCore {
         world.report(.off(end))
         // macOS doesn't look at the lid again when sleep is allowed again: a closed Mac would stay awake.
         // Not when the user is logging out or runs `pmset` themselves.
-        guard end != .signal, end != .turnedOnElsewhere, world.sleep.closedLidWantsSleep else { return }
+        guard end != .signal, end != .turnedOnElsewhere, wantsSleep(after: end) else { return }
         world.pause(Self.sleepDelay)
-        for _ in 0..<3 where world.sleep.closedLidWantsSleep {
+        for _ in 0..<3 where wantsSleep(after: end) {
             if world.sleep.sleepNow() { return }
             world.pause(1)
         }
+    }
+
+    /// Too hot, a closed Mac sleeps even when it drives a display. macOS may have asked while sleep was off, and doesn't ask again.
+    private func wantsSleep(after end: AwakeGuard.End) -> Bool {
+        world.sleep.closedLidWantsSleep || (end == .hot && world.conditions().isLidClosed)
     }
 }
 
@@ -302,7 +311,7 @@ extension AwakeGuard {
 
         let queue = DispatchQueue(label: "dev.keynod.awake-guard")
         let core = AwakeGuardCore(world: AwakeGuardWorld(
-            sleep: SystemSleepSwitch(), mark: AwakeMarkFile(folder: folder), power: { .current() },
+            sleep: SystemSleepSwitch(), mark: AwakeMarkFile(folder: folder), conditions: { .current() },
             takeLock: { takeLock(folder.appendingPathComponent("stay-awake.lock").path, for: $0) },
             now: { Date() },
             uptime: { uptime },

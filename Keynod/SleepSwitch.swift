@@ -60,6 +60,12 @@ final class SystemSleepSwitch: SleepSwitch {
         return property("AppleClamshellState", of: root) != nil
     }
 
+    static var isLidClosed: Bool {
+        guard let root = rootDomain() else { return false }
+        defer { IOObjectRelease(root) }
+        return property("AppleClamshellState", of: root) as? Bool == true
+    }
+
     func setSleepOff(_ off: Bool) -> SleepSwitchResult {
         switch run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "disablesleep", off ? "1" : "0"]) {
         case 0: .done

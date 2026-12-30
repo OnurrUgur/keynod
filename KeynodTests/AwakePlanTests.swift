@@ -219,7 +219,11 @@ final class AwakePlanTests: XCTestCase {
             ([], false, PowerReading(source: .charger)),
             ([mains], false, PowerReading(source: .charger, percent: 90)),
             ([ups], false, PowerReading(source: .battery, percent: 90)),
-            ([ups, battery("AC Power", 70)], true, PowerReading(source: .battery, percent: 70))
+            ([ups, battery("AC Power", 70)], true, PowerReading(source: .battery, percent: 70)),
+            // A UPS doesn't say how full the Mac's own battery is.
+            ([mains], true, PowerReading(source: .unknown)),
+            ([mains, ["Type": "InternalBattery", "Power Source State": "Battery Power", "Current Capacity": 0, "Max Capacity": 0]], true,
+             PowerReading(source: .battery))
         ] as [([[String: Any]], Bool, PowerReading)] {
             XCTAssertEqual(PowerReading.read(sources, hasLid: hasLid), expected, "\(sources) \(hasLid)")
         }
@@ -230,27 +234,73 @@ final class AwakePlanTests: XCTestCase {
         about["Current Capacity"] = 1200
         about["Max Capacity"] = 6000
         XCTAssertEqual(PowerReading.read([about], hasLid: true).percent, 20)
+        about["Max Capacity"] = 1199
+        XCTAssertNil(PowerReading.read([about], hasLid: true).percent, "more than full")
         about["Max Capacity"] = 0
         XCTAssertNil(PowerReading.read([about], hasLid: true).percent)
         about["Is Present"] = false
         XCTAssertNil(PowerReading.read([about], hasLid: true).percent)
     }
 
-    func testOnlyAChargerStartsASession() {
-        let rules = AwakeRules()
-        XCTAssertNil(rules.stopsStart(PowerReading(source: .charger)))
-        XCTAssertNil(rules.stopsStart(PowerReading(source: .charger, percent: 3)))
-        XCTAssertEqual(rules.stopsStart(PowerReading(source: .battery, percent: 100)), .unplugged)
-        XCTAssertEqual(rules.stopsStart(PowerReading(source: .unknown)), .powerUnknown)
+    private func on(_ source: PowerReading.Source, _ percent: Int? = nil, _ heat: AwakeConditions.Heat = .normal, lidClosed: Bool = false) -> AwakeConditions {
+        AwakeConditions(power: PowerReading(source: source, percent: percent), heat: heat, isLidClosed: lidClosed)
     }
 
-    func testOneFailedReadingEndsNothing() {
+    func testOnlyAChargerStartsASession() {
         let rules = AwakeRules()
-        let charger = PowerReading(source: .charger), unknown = PowerReading(source: .unknown)
-        XCTAssertNil(rules.ends(unknown, before: charger))
-        XCTAssertNil(rules.ends(unknown, before: nil))
-        XCTAssertEqual(rules.ends(unknown, before: unknown), .powerUnknown)
-        XCTAssertNil(rules.ends(charger, before: unknown))
-        XCTAssertEqual(rules.ends(PowerReading(source: .battery), before: charger), .unplugged, "a reading that says battery is enough")
+        XCTAssertNil(rules.stopsStart(on(.charger)))
+        XCTAssertNil(rules.stopsStart(on(.charger, 3)))
+        XCTAssertEqual(rules.stopsStart(on(.battery, 100)), .unplugged)
+        XCTAssertEqual(rules.stopsStart(on(.unknown, 100)), .powerUnknown)
+    }
+
+    func testABatteryThatIsAllowed() {
+        let rules = AwakeRules(allowsBattery: true)
+        XCTAssertNil(rules.stopsStart(on(.battery, 21)))
+        XCTAssertEqual(rules.stopsStart(on(.battery, 20)), .batteryLow)
+        XCTAssertEqual(rules.stopsStart(on(.battery, 0)), .batteryLow)
+        XCTAssertNil(rules.stopsStart(on(.charger, 5)), "it can charge now")
+        XCTAssertEqual(rules.stopsStart(on(.battery)), .powerUnknown, "there is no telling when it is empty")
+        XCTAssertEqual(rules.stopsStart(on(.unknown)), .powerUnknown)
+        XCTAssertNil(rules.stopsStart(on(.unknown, 80)))
+        XCTAssertEqual(rules.stopsStart(on(.unknown, 15)), .batteryLow)
+    }
+
+    /// A power bank, or the charger of a phone.
+    func testAChargerThatIsTooWeak() {
+        func charger(_ percent: Int, charging: Bool?) -> AwakeConditions {
+            AwakeConditions(power: PowerReading(source: .charger, percent: percent, isCharging: charging))
+        }
+        for rules in [AwakeRules(), AwakeRules(allowsBattery: true)] {
+            let weak = charger(10, charging: false)
+            XCTAssertNil(rules.stopsStart(weak), "charging may begin in a moment")
+            XCTAssertNil(rules.ends(weak, before: charger(11, charging: false)))
+            XCTAssertEqual(rules.ends(charger(9, charging: false), before: weak), .batteryLow)
+            XCTAssertNil(rules.ends(charger(5, charging: true), before: weak))
+            XCTAssertNil(rules.ends(charger(5, charging: nil), before: charger(5, charging: nil)))
+            XCTAssertNil(rules.ends(charger(80, charging: false), before: charger(80, charging: false)), "a battery that is kept at 80%")
+        }
+    }
+
+    func testHeat() {
+        let charger = AwakeRules(), battery = AwakeRules(allowsBattery: true)
+        XCTAssertEqual(charger.stopsStart(on(.charger, 100, .critical)), .hot)
+        XCTAssertEqual(battery.stopsStart(on(.battery, 100, .critical)), .hot)
+        XCTAssertNil(charger.stopsStart(on(.charger, 100, .serious, lidClosed: true)), "a long build gets a Mac that warm")
+        XCTAssertNil(battery.stopsStart(on(.battery, 100, .serious)))
+        XCTAssertEqual(battery.stopsStart(on(.battery, 100, .serious, lidClosed: true)), .hot, "maybe in a bag")
+    }
+
+    func testAReadingThatMayPassHasToComeTwice() {
+        let rules = AwakeRules(), battery = AwakeRules(allowsBattery: true)
+        XCTAssertNil(rules.ends(on(.unknown), before: on(.charger)))
+        XCTAssertNil(rules.ends(on(.unknown), before: nil))
+        XCTAssertEqual(rules.ends(on(.unknown), before: on(.unknown)), .powerUnknown)
+        XCTAssertNil(rules.ends(on(.charger), before: on(.unknown)))
+        XCTAssertEqual(rules.ends(on(.battery), before: on(.charger)), .unplugged, "a reading that says battery is enough")
+        let warm = on(.battery, 80, .serious, lidClosed: true)
+        XCTAssertNil(battery.ends(warm, before: on(.battery, 80)))
+        XCTAssertEqual(battery.ends(warm, before: warm), .hot)
+        XCTAssertEqual(rules.ends(on(.charger, 80, .critical), before: on(.charger, 80)), .hot, "at once")
     }
 }

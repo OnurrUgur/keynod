@@ -35,7 +35,10 @@ struct AwakePanel: View {
         .onChange(of: awake.phase) { _, _ in
             problem = nil
             isTryingAgain = false
-            if awake.session == nil { isChanging = false }
+            if awake.session == nil {
+                isChanging = false
+                form.allowsBattery = false
+            }
         }
         .onChange(of: awake.setup) { _, setup in
             guard checkedSetup else { return }
@@ -100,10 +103,17 @@ struct AwakePanel: View {
             DatePicker("Until", selection: $form.time, displayedComponents: .hourAndMinute)
         }
 
+        if awake.hasBattery {
+            Toggle("Allow on battery", isOn: $form.allowsBattery)
+            if form.allowsBattery {
+                note("Unplugged, it uses up the battery and warms the Mac. It ends at \(AwakeRules.lowBattery)%, or when the Mac gets too hot. Don\u{2019}t carry the Mac in a bag meanwhile.")
+            }
+        }
+
         ticking { now in
             // What is shown here is what Start does, also for a time of day.
             let end = Result { try form.end(now: now) }
-            let stop = awake.powerProblem
+            let stop = awake.problem(allowsBattery: form.allowsBattery)
             VStack(alignment: .leading, spacing: 10) {
                 switch end {
                 case .success(let date): note("Ends \(AwakeText.day(date, now: now))")
@@ -113,7 +123,7 @@ struct AwakePanel: View {
                 HStack {
                     if isChanging { Button("Cancel") { isChanging = false } }
                     Spacer()
-                    Button(isChanging ? "Change" : "Start") { begin(form.plan(now: now)) }
+                    Button(isChanging ? "Change" : "Start") { begin(form.plan(now: now), allowsBattery: form.allowsBattery) }
                         .keyboardShortcut(.defaultAction)
                         .disabled((try? end.get()) == nil || stop != nil)
                 }
@@ -139,9 +149,9 @@ struct AwakePanel: View {
         return AwakeText.clock(date)
     }
 
-    private func begin(_ plan: AwakePlan) {
+    private func begin(_ plan: AwakePlan, allowsBattery: Bool? = nil) {
         do {
-            try awake.begin(plan)
+            try awake.begin(plan, allowsBattery: allowsBattery)
             problem = nil
             isChanging = false
         } catch {
@@ -175,11 +185,15 @@ struct AwakePanel: View {
                 }
             }
             .fixedSize()
-            Button("Change\u{2026}") { isChanging = true }
+            Button("Change\u{2026}") {
+                form.allowsBattery = session.allowsBattery
+                isChanging = true
+            }
             Spacer()
             Button("Stop") { awake.turnOff() }
         }
 
+        if session.allowsBattery { note("It may run on battery, down to \(AwakeRules.lowBattery)%.") }
         note("The screen still turns off and locks as you have set it.")
         switch session.lid {
         case .mustStayOpen(let why):
@@ -352,7 +366,9 @@ private extension AwakeRules.Stop {
     var text: String {
         switch self {
         case .unplugged: "Connect a charger first."
-        case .powerUnknown: "macOS doesn\u{2019}t say whether a charger is connected, so Keynod can\u{2019}t start."
+        case .powerUnknown: "macOS doesn\u{2019}t say whether a charger is connected or how full the battery is, so Keynod can\u{2019}t start."
+        case .batteryLow: "The battery is at \(AwakeRules.lowBattery)% or less. Connect a charger."
+        case .hot: "The Mac is too hot right now. Let it cool down first."
         }
     }
 }

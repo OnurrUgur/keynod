@@ -19,10 +19,16 @@ The end is a moment, not a clock reading. It stays the same when you travel to a
 ## What it doesn't change
 
 - The display still turns off, and the screen still locks as you have set it. Approvals still need Touch ID or your iPhone. If you leave the Mac, turn on Remote Mode, so that requests go to the iPhone. Remote Mode by itself also keeps an open Mac from falling asleep, on battery too, for as long as it is on; the panel says so.
-- It needs a charger: on battery it doesn't start, and unplugging ends it. When macOS doesn't say whether a charger is connected, Keynod doesn't assume one, and says that it can't tell. A desktop Mac always counts as connected, except while a UPS runs it.
 - An update that Keynod installs itself ends the session, because it restarts Keynod. When you check for updates during a session, Keynod says so first. Quitting Keynod ends it too, and it doesn't come back by itself.
 
-A closed Mac with no room for air gets hot. Don't put it in a bag while Stay Awake is on.
+## Power and heat
+
+- **On a charger** by default: on battery a session doesn't start, and unplugging ends it. When macOS doesn't say whether a charger is connected, Keynod doesn't assume one, and says that it can't tell. A desktop Mac always counts as connected, except while a UPS runs it.
+- **On battery** when you turn on **Allow on battery**. That counts for one session, and Keynod doesn't remember it. Unplugged, it doesn't start at 20% or less, and it ends at 20%, or when macOS doesn't say how full the battery is. The iPhone's button can't allow it yet.
+- **On a charger that is too weak**, a session ends when the battery is at 10% and doesn't charge.
+- **A hot Mac** ends any session once macOS calls the heat critical. On battery with the lid closed, one step earlier: the Mac may be in a bag.
+
+These limits matter because macOS, while sleep is turned off for a closed lid, also skips the sleep it would force on a Mac that is overheating or has an empty battery. They are no promise that a closed Mac stays cool. It needs room for air: don't carry it in a bag while Stay Awake is on.
 
 ## Setup
 
@@ -48,7 +54,7 @@ sudo rm /etc/sudoers.d/keynod-pmset
 
 ## Turning sleep back on
 
-Against idle sleep, Keynod holds an ordinary power assertion, which macOS drops when Keynod is gone (`pmset -g assertions` lists it as "Keynod Stay Awake"). The setting for a closed lid is different: macOS keeps it until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep.
+Against idle sleep, Keynod holds an ordinary power assertion, which macOS drops when Keynod is gone (`pmset -g assertions` lists it as "Keynod Stay Awake"). The setting for a closed lid is different: macOS keeps it until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when power or heat doesn't allow it any more, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep.
 
 - **"Still awake · Try again"** means that sleep couldn't be turned back on, for example because the rule above is gone. Keynod keeps trying; **Try Again** in the panel tries now. The iPhone doesn't show this yet. If you quit Keynod then, it warns you, and its helper gives up after two minutes: turn sleep on by hand, or open Keynod again.
 - **"Sleep is off"** means that something else turned sleep off: another app, or a Keynod up to 0.6.0 that didn't get to turn it on again. Keynod leaves it alone unless you click **Turn Sleep Back On** in the panel.
@@ -60,7 +66,5 @@ By hand, at any time (0 means that the Mac can sleep):
 ioreg -r -d 1 -c IOPMrootDomain | grep SleepDisabled
 sudo pmset -a disablesleep 0
 ```
-
-While sleep is off, macOS also skips the sleep it would force on an overheating Mac or one with an empty battery. That is why Stay Awake runs only on a charger.
 
 The setting has one value for the whole Mac. If another keep-awake app uses it too, the first one to finish turns sleep back on for both.

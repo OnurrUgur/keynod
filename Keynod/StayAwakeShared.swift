@@ -7,7 +7,7 @@ extension StayAwake {
         isSleepOff: { SystemSleepSwitch().isSleepOff },
         hasLid: { SystemSleepSwitch.hasLid },
         hasSetupFile: { FileManager.default.fileExists(atPath: StayAwake.setupFile) },
-        power: { .current() },
+        conditions: { .current() },
         holdAwake: { SystemAwakeHold(seconds: $0) },
         startGuard: { onEvent in
             guard let program = Bundle.main.executableURL else { throw CocoaError(.fileNoSuchFile) }

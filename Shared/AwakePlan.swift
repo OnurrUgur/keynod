@@ -67,6 +67,8 @@ struct AwakeForm: Equatable {
     var minutes = "30"
     /// Only its hour and minute count: the date follows from them, and is shown.
     var time: Date
+    /// Never remembered from one session to the next.
+    var allowsBattery = false
 
     /// `time` starts at a full hour, one to two hours from now.
     init(now: Date, calendar: Calendar = .current) {

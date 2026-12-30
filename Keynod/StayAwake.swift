@@ -15,6 +15,7 @@ final class StayAwake: ObservableObject {
     struct Session: Equatable {
         var until: Date
         var lid = Lid.asking
+        var allowsBattery = false
 
         enum Lid: Equatable {
             /// The guard hasn't answered yet.
@@ -76,8 +77,10 @@ final class StayAwake: ObservableObject {
     var isStuck: Bool { if case .stuck = phase { true } else { false } }
     var untilText: String? { until.map { AwakeText.clock($0) } }
     var needsSetup: Bool { if case .missing = setup { true } else { false } }
-    /// Why power doesn't allow a session now.
-    var powerProblem: AwakeRules.Stop? { rules.stopsStart(world.power()) }
+    /// Why the Mac's power or heat doesn't allow a session now.
+    func problem(allowsBattery: Bool) -> AwakeRules.Stop? { AwakeRules(allowsBattery: allowsBattery).stopsStart(world.conditions()) }
+    /// Only then is there a choice to offer.
+    var hasBattery: Bool { hasLid || world.conditions().power.percent != nil }
 
     nonisolated static let setupFile = "/etc/sudoers.d/keynod-pmset"
     /// For the user to run in Terminal. `visudo` refuses a rule that it can't read, and asks `VISUAL` before `EDITOR`.
@@ -98,7 +101,7 @@ final class StayAwake: ObservableObject {
         var isSleepOff: () -> Bool?
         var hasLid: () -> Bool
         var hasSetupFile: () -> Bool
-        var power: () -> PowerReading
+        var conditions: () -> AwakeConditions
         /// Stops idle sleep for at most this long. Nil when macOS says no.
         var holdAwake: (TimeInterval) -> AwakeHold?
         var startGuard: (@escaping (AwakeGuard.Event?) -> Void) throws -> AwakeGuardLink
@@ -110,11 +113,11 @@ final class StayAwake: ObservableObject {
 
     private let world: World
     private(set) lazy var hasLid = world.hasLid()
-    private let rules = AwakeRules()
+    private var rules = AwakeRules()
     private var hold: AwakeHold?
     /// When the session is over on the clock that can't be set.
     private var uptimeEnd: TimeInterval = 0
-    private var lastPower: PowerReading?
+    private var lastConditions: AwakeConditions?
     /// A session that would end with the lid closed isn't wanted.
     private var needsClosedLid = false
     /// Why the session ends, to show once it is over.
@@ -162,12 +165,13 @@ final class StayAwake: ObservableObject {
     // MARK: Sessions
 
     /// Starts a session, or gives the running one another end.
+    /// `allowsBattery`: nil leaves it as it is, and a new session needs a charger.
     /// `needsClosedLid`: for someone who can't see the Mac. Without a guard there is no session then.
-    func begin(_ plan: AwakePlan, needsClosedLid: Bool = false) throws {
+    func begin(_ plan: AwakePlan, allowsBattery: Bool? = nil, needsClosedLid: Bool = false) throws {
         let now = world.now(), end: Date
         do { end = try plan.end(from: now) } catch { throw StartProblem.plan(error as? AwakePlan.Problem ?? .over) }
-        let power = world.power()
-        if let stop = rules.stopsStart(power) { throw StartProblem.power(stop) }
+        let rules = AwakeRules(allowsBattery: allowsBattery ?? session?.allowsBattery ?? false), conditions = world.conditions()
+        if let stop = rules.stopsStart(conditions) { throw StartProblem.power(stop) }
         let seconds = end.timeIntervalSince(now)
 
         let isNew = phase == .off
@@ -177,8 +181,10 @@ final class StayAwake: ObservableObject {
         hold?.release()
         hold = newHold
         uptimeEnd = world.uptime() + seconds
-        lastPower = power
+        lastConditions = conditions
+        self.rules = rules
         session.until = end
+        session.allowsBattery = rules.allowsBattery
         if isNew {
             restarts = 0
             dropLink() // One that checks the setup.
@@ -204,8 +210,9 @@ final class StayAwake: ObservableObject {
         do { try begin(.nextMorning(after: world.now()), needsClosedLid: needsClosedLid) } catch {
             NSLog("%@", "Keynod stay awake: not started: \(error)")
             switch error as? StartProblem {
-            case .power(.unplugged)?: showNotice("Plug in charger")
+            case .power(.unplugged)?, .power(.batteryLow)?: showNotice("Plug in charger")
             case .power(.powerUnknown)?: showNotice("Can\u{2019}t tell if a charger is connected")
+            case .power(.hot)?: showNotice("The Mac is too hot")
             default: showNotice("Couldn\u{2019}t keep the Mac awake")
             }
         }
@@ -252,11 +259,11 @@ final class StayAwake: ObservableObject {
     /// Every few seconds during a session. A guard ends it by the same rules, also when Keynod hangs.
     func tick() {
         guard let session else { return }
-        let power = world.power()
-        defer { lastPower = power }
+        let conditions = world.conditions()
+        defer { lastConditions = conditions }
         if world.now() >= session.until || world.uptime() >= uptimeEnd {
             turnOff()
-        } else if let stop = rules.ends(power, before: lastPower) {
+        } else if let stop = rules.ends(conditions, before: lastConditions) {
             endNotice = Self.notice(.init(stop))
             turnOff()
         } else {
@@ -465,7 +472,9 @@ final class StayAwake: ObservableObject {
     private static func notice(_ end: AwakeGuard.End) -> String? {
         switch end {
         case .unplugged: "Ended: unplugged"
-        case .powerUnknown: "Ended: can\u{2019}t tell if a charger is connected"
+        case .powerUnknown: "Ended: can\u{2019}t read the Mac\u{2019}s power"
+        case .batteryLow: "Ended: battery low"
+        case .hot: "Ended: the Mac got too hot"
         case .turnedOnElsewhere: "Ended: sleep was turned on outside Keynod"
         case .deadline, .stopped, .appGone, .signal, .restored: nil
         }
