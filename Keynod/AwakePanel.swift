@@ -145,7 +145,7 @@ struct AwakePanel: View {
     }
 
     private func number(_ title: String, _ text: Binding<String>, _ range: ClosedRange<Int>) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             TextField(title, text: text)
                 .frame(width: 38)
                 .multilineTextAlignment(.trailing)
@@ -296,16 +296,20 @@ struct AwakePanel: View {
                 note("Without a one-time setup, the Mac stays awake only while its lid is open. Run this in Terminal, then open this again. It needs an administrator account and asks for its password. After that, your account can turn this one sleep setting on and off without a password, and nothing else.")
                 code(StayAwake.setupCommand(user: NSUserName(), id: getuid()))
                 if case .missing(let why?) = awake.setup { warning(why.setupText) }
+                // Four in one row don't fit, and the names of these were cut off.
                 HStack {
-                    SwiftUI.Link("More", destination: Self.guide)
-                        .help("What it changes, and how to take it back")
-                    Spacer()
-                    Button("Not Now") { declinesSetup = true }
                     Button("Open Terminal") { openTerminal() }
                     Button("Check") {
                         checkedSetup = true
                         awake.checkSetup()
                     }
+                }
+                HStack {
+                    SwiftUI.Link("More", destination: Self.guide)
+                        .help("What it changes, and how to take it back")
+                    Spacer()
+                    Button("Not Now") { declinesSetup = true }
+                        .buttonStyle(.link)
                 }
             }
         }
