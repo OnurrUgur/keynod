@@ -45,7 +45,7 @@ say "Without the setup"
 root "rm -f /etc/sudoers.d/keynod-pmset; grep -rl NOPASSWD /etc/sudoers /etc/sudoers.d | while read -r f; do sed -i '' 's/^\([^#].*NOPASSWD\)/# \1/' \"\$f\"; echo \"\$f\"; done"
 sudo -k; sudo -n true 2>&1 | head -1
 panel; shot live-01-panel
-ui press Start; soon "idle sleep is held off" held; sleep 1; ok "sleep itself is on" "! off"
+ui press Start; soon "idle sleep is held off" held; sleep 1; ok "the panel is still there for VoiceOver" "ui has Extend 4 > /dev/null"; ui dump | cut -c1-100 | sed -n 2,16p; sleep 1; ok "sleep itself is on" "! off"
 shot live-02-lid-open; ui text "Keep the lid open"
 panel; ui press "Check"; sleep 2; ui text "Not yet"; shot live-02b-check
 say "The setup, as the panel shows it"

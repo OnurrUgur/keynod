@@ -77,3 +77,4 @@ enum Try {
         exit(0)
     }
 }
+extension AwakePanel { static var pretendForm: AwakeForm?; static var pretendChanging = false }
