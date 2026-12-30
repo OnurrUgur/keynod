@@ -109,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         openMain(select:nil)
     }
 
+    @MainActor @objc private func screenWasUnlocked() { StayAwake.shared.screenWasUnlocked() }
+
     @MainActor private func startNormalUserInterface(candidateStartup:Bool) {
         StayAwake.shared.start()
         PasteboardWatcher.shared.start()
@@ -117,6 +119,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             .map(StayAwake.untilForPhone)
             .removeDuplicates()
             .sink { PhoneLink.shared.publishAwake(until: $0) }
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(screenWasUnlocked), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil,
+            suspensionBehavior: .deliverImmediately)
 
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = buildMainMenu()

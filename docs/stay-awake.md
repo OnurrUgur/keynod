@@ -46,7 +46,7 @@ While the rule isn't there, the panel shows the same command with a **Copy** but
 
 If a session already runs, a closed lid is covered from then on. Any program running as you can use the rule too: it can keep the Mac from sleeping or let it sleep, and nothing more.
 
-If you don't want the setup, click **Not Now**. The panel then only keeps a small **Set up…** button for it.
+If you don't want the setup, click **Not Now**. The panel then only keeps a small **Set up for a closed lid…** button for it.
 
 Also turn on **Launch at Login** in the Keynod menu. After a power cut during a session, sleep stays off until Keynod opens again.
 
