@@ -64,6 +64,7 @@ For a real deployment command, replace the reference and the command with your o
 - **A mapping file per project**: commit a [`keynod.toml`](docs/commands/allow.md) that says which key goes into which variable (no values), allow it once with `keynod allow`, then `keynod run -- npm start`. It works in the repository's [git worktrees](docs/commands/allow.md#git-worktrees) too, with no `.env` to copy.
 - **Your vault is yours to move**: **Export Vault…** writes one encrypted file with a password you choose, and **Import Vault…** reads it on another Mac.
 - **Any agent that runs shell commands**: Claude Code, Codex, Cursor, Gemini CLI, Antigravity. [How](#with-ai-coding-agents).
+- **Stay Awake**: keep the Mac awake for unattended work, for 15 minutes, overnight or until a time you pick, also with the lid closed. [How it works, setup and limits](docs/stay-awake.md).
 - **Ask your iPhone from a script**: [`keynod decide`](docs/commands/decide.md) for a yes/no or a choice, `keynod code` for a verification code.
 
 Masking and the Claude Code guard catch accidents; they don't stop a command you approved from using the key however it likes. [SECURITY.md](SECURITY.md) says exactly what is and isn't protected.

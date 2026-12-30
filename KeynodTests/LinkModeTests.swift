@@ -31,7 +31,7 @@ final class LinkModeTests: XCTestCase {
 
     func testAwakeStateSignedByMacVerifies() throws {
         let until = Date().addingTimeInterval(3600)
-        let signed = try LinkFlow.makeAwake(until: until, signer: mac)
+        let signed = try LinkFlow.makeAwake(LinkAwake(until: until, at: Date()), signer: mac)
         let awake = try LinkFlow.checkAwake(payload: signed.payload, signature: signed.signature,
                                             macKey: mac.publicKey.x963Representation)
         XCTAssertEqual(awake.until?.timeIntervalSince1970 ?? 0, until.timeIntervalSince1970, accuracy: 1)
@@ -43,8 +43,17 @@ final class LinkModeTests: XCTestCase {
         XCTAssertNil(awake.activeUntil())
     }
 
+    func testARemoteModeChangeOfTheMacIsNotAnAwakeState() throws {
+        let mode = try LinkFlow.makeMode(remote: true, by: "mac", signer: mac)
+        XCTAssertThrowsError(try LinkFlow.checkAwake(payload: mode.payload, signature: mode.signature,
+                                                     macKey: mac.publicKey.x963Representation))
+        // Nor the other way around.
+        let awake = try LinkFlow.makeAwake(LinkAwake(until: nil, at: Date(), answers: []), signer: mac)
+        XCTAssertThrowsError(try LinkFlow.checkMode(payload: awake.payload, signature: awake.signature, keys: keys))
+    }
+
     func testAwakeStateFromNonMacIsRejected() throws {
-        let signed = try LinkFlow.makeAwake(until: nil, signer: phoneDeny)
+        let signed = try LinkFlow.makeAwake(LinkAwake(until: nil, at: Date()), signer: phoneDeny)
         XCTAssertThrowsError(try LinkFlow.checkAwake(payload: signed.payload, signature: signed.signature,
                                                      macKey: mac.publicKey.x963Representation)) {
             XCTAssertEqual($0 as? LinkError, .badSignature)

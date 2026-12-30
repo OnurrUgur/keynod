@@ -131,6 +131,13 @@ targets:
       - Keynod/RepeatBook.swift
       - Keynod/SetupChecks.swift
       - Keynod/UpdateGuard.swift
+      - Keynod/SleepSwitch.swift
+      - Keynod/AwakeMark.swift
+      - Keynod/AwakeGuard.swift
+      - Keynod/AwakeGuardProcess.swift
+      - Keynod/StayAwake.swift
+      - Keynod/AwakeRules.swift
+      - Keynod/PowerSource.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KEYNOD_BUNDLE_PREFIX).tests

@@ -115,8 +115,8 @@ struct RequestsView: View {
                                macName: model.hasSeveralMacs ? mac.name.visibleText : nil) { on in
                     Task { await model.setRemote(on, for: mac) }
                 }
-                MacCommandsRow(isSending: state.commandSending, awakeUntil: state.awake?.activeUntil()) { action in
-                    Task { await model.sendCommand(action, to: mac) }
+                MacCommandsRow(state: state, macName: model.hasSeveralMacs ? mac.name.visibleText : nil) { action, until, battery in
+                    Task { await model.sendCommand(action, until: until, battery: battery, to: mac) }
                 }
             }
         }
@@ -224,9 +224,10 @@ private struct RemoteModeCard: View {
 }
 
 private struct MacCommandsRow: View {
-    let isSending: Bool
-    let awakeUntil: Date?
-    let send: (String) -> Void
+    let state: PhoneModel.MacState
+    /// Said instead of "your Mac" while several are paired.
+    let macName: String?
+    let send: (_ action: String, _ until: Date?, _ battery: Bool?) -> Void
     @State private var confirmSleep = false
 
     var body: some View {
@@ -235,35 +236,24 @@ private struct MacCommandsRow: View {
                 Label("Mac", systemImage: "desktopcomputer")
                     .font(.headline)
                 Spacer(minLength: 8)
-                Button { send("lock") } label: {
+                Button { send("lock", nil, nil) } label: {
                     Label("Lock", systemImage: "lock")
                 }
                 Button { confirmSleep = true } label: {
                     Label("Sleep", systemImage: "moon.zzz")
                 }
             }
-            if let awakeUntil {
-                Button { send("awake-off") } label: {
-                    Label("Awake until \(LinkAwake.clock(awakeUntil))", systemImage: "moon.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-            } else {
-                Button { send("awake-on") } label: {
-                    Label("Keep awake overnight", systemImage: "moon")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
+            KeepAwakeControls(state: state, macName: macName, send: { send($0, nil, nil) },
+                              set: { send("awake-set", $0, $1) })
         }
         .buttonStyle(.bordered)
-        .disabled(isSending)
+        .disabled(state.commandSending)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .keynodCard()
         .confirmationDialog("Put Mac to sleep?", isPresented: $confirmSleep, titleVisibility: .visible) {
-            Button("Sleep", role: .destructive) { send("sleep") }
+            Button("Sleep", role: .destructive) { send("sleep", nil, nil) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Running tasks and agent sessions will pause.")

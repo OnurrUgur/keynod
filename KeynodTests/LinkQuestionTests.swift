@@ -82,7 +82,11 @@ final class LinkQuestionTests: XCTestCase {
         XCTAssertEqual(try LinkFlow.checkCommand(payload: cmd.payload, signature: cmd.signature, phone: phone, now: now).action, "lock")
         XCTAssertThrowsError(try LinkFlow.checkCommand(payload: cmd.payload, signature: cmd.signature, phone: phone,
                                                        now: now.addingTimeInterval(Link.commandTTL + 1)))
+        // Known to be the iPhone's all the same, so that the Mac can say that it was too late.
+        XCTAssertEqual(try LinkFlow.readCommand(payload: cmd.payload, signature: cmd.signature, phone: phone)
+            .refusal(now: now.addingTimeInterval(Link.commandTTL + 1)), LinkAnswer.late)
         let forged = try LinkFlow.makeCommand(action: "sleep", now: now, signer: P256.Signing.PrivateKey())
         XCTAssertThrowsError(try LinkFlow.checkCommand(payload: forged.payload, signature: forged.signature, phone: phone, now: now))
+        XCTAssertThrowsError(try LinkFlow.readCommand(payload: forged.payload, signature: forged.signature, phone: phone))
     }
 }

@@ -4,8 +4,28 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Keep Mac Awake** under the moon, in Keynod's window and in the menu bar's popover: 15 or 30 minutes, 1, 2 or 4 hours, until the next 09:00, until a time you pick, or a length of your own. It shows when the session ends before you start it, and the time left while it runs. You can extend, change or stop it. A click on the moon used to start a session until 09:00; now it opens this. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
+- **Allow on battery** for a single Stay Awake session. It ends at 20%. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- A Mac that gets too hot ends a Stay Awake session. While sleep is turned off for a closed lid, macOS doesn't force it itself. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- The panel walks you through the one-time setup for a closed lid and checks it. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- Stay Awake works without the `sudo` rule: on a Mac without a lid always, and on a laptop for as long as the lid is open. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
+- On the iPhone, **Keep awake…** offers the same lengths, **Allow on battery**, and **Change…** and **Stop** for any session. The Mac answers, so the card says when it is on, and why when it isn't. It needs this version on both; with an older one on either side the button works as before. ([docs/stay-awake.md](docs/stay-awake.md#from-your-iphone), [#96](https://github.com/OnurrUgur/keynod/issues/96))
+- When you check for updates during a Stay Awake session, Keynod says that installing one ends the session. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+
 ### Fixed
 
+- The end of a Stay Awake session is shown in your region's format, with AM and PM where you use them, on the Mac and the iPhone. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- Stay Awake no longer starts, or goes on, when macOS can't say whether a charger is connected. Before, that counted as connected. Unplugging now ends it within seconds instead of a minute. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+
+- Stay Awake no longer leaves a Mac that can't sleep. A helper that lives only as long as the session turns sleep back on when Keynod crashes or is force quit, and when the time is up. Before, the setting stayed until Keynod was opened again. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
+- On the Mac, Stay Awake shows as off only once macOS confirms that sleep is back on. When that fails, Keynod says so, keeps trying and lets you try again. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- Opening Keynod no longer turns sleep back on when another app turned it off. It shows "Sleep is off" and asks first. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- When the lid is closed at the end of a Stay Awake session, the Mac goes to sleep. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- **Sleep** on the iPhone also works while Stay Awake is on: it ends the session first. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- The Mac runs commands from the iPhone in the order they were given, and none twice, also after Keynod restarts. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- The iPhone no longer says that the Mac stays awake, locks or sleeps before the Mac did it. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - The command Keynod suggests for linking `keynod` by hand no longer replaces a file or link that is already there.
 
 ## [0.6.0] - 2026-12-30

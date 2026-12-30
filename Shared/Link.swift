@@ -42,6 +42,14 @@ enum Link {
     }
     /// How long a command from the phone stays valid.
     static let commandTTL: TimeInterval = 10 * 60
+    /// How long one that starts or changes a stay-awake session does: two minutes, and the clocks may differ.
+    /// A Mac that was asleep must not start one that nobody expects any more.
+    static let awakeSetTTL: TimeInterval = 2 * 60 + clockSkew
+    /// How often the Mac repeats its stay-awake state during a session, and when the iPhone stops relying on it.
+    static let awakeRepeat: TimeInterval = 5 * 60
+    static let awakeStale: TimeInterval = 12 * 60
+    /// When the iPhone says that the Mac hasn't answered. The Mac looks every 10 seconds.
+    static let answerWait: TimeInterval = 45
     /// How long a pairing code stays valid.
     static let pairingTTL: TimeInterval = 10 * 60
     /// How often a waiting side looks at iCloud.
@@ -166,13 +174,85 @@ struct LinkRequest: Codable, Equatable {
     var pushBody: String { "\(command) \u{00B7} \(summary)" }
 }
 
-/// A remote command from the iPhone to the Mac ("lock", "sleep", "awake-on", "awake-off").
-/// Signed by the phone; the Mac runs each id once and only while it is fresh.
+/// A remote command from the iPhone to the Mac ("lock", "sleep", "awake-on", "awake-off", "awake-set").
+/// Signed by the phone; the Mac runs each once, in the order of `at`, and only while it is fresh.
 struct LinkCommand: Codable, Equatable {
     var v = Link.version
     var id: UUID
     var action: String
     var at: Date
+    /// For `awake-set`: when the session ends, and whether it may use the battery. A Mac that doesn't know the
+    /// action runs nothing. (`awake-on` with these would start another session than the one asked for.)
+    var until: Date? = nil
+    var battery: Bool? = nil
+
+    /// The time to give a command. The Mac runs only newer ones than its last, so an iPhone's clock that was set
+    /// back a little must not hold them up. After more than that, the Mac refuses the last one's time anyway.
+    static func time(after last: Date?, now: Date = Date()) -> Date {
+        guard let last, last >= now, last.timeIntervalSince(now) < Link.clockSkew - 5 else { return now }
+        return last.addingTimeInterval(0.001)
+    }
+
+    /// Why the Mac doesn't run it, as a `LinkAnswer` result. Nil while its time is right.
+    func refusal(now: Date = Date()) -> String? {
+        if at >= now.addingTimeInterval(Link.clockSkew) { return LinkAnswer.badTime }
+        let startsSession = action == "awake-set" || action == "awake-on"
+        return now.timeIntervalSince(at) < (startsSession ? Link.awakeSetTTL : Link.commandTTL) ? nil : LinkAnswer.late
+    }
+
+    /// The ones to run now: newer than the last one that ran, oldest first. So a copy saved to iCloud again,
+    /// or one that arrives after a newer one, does nothing.
+    static func next(_ commands: [LinkCommand], after newest: Date?, now: Date = Date()) -> [LinkCommand] {
+        // Saved while this Mac's clock was far ahead: it would block every command from now on.
+        let newest = newest.map { $0 < now.addingTimeInterval(Link.clockSkew) ? $0 : .distantPast } ?? .distantPast
+        var seen: Set<UUID> = []
+        return commands.filter { $0.at > newest && seen.insert($0.id).inserted }
+            .sorted { ($0.at, $0.id.uuidString) < ($1.at, $1.id.uuidString) }
+    }
+}
+
+/// What came of one command. A result this version doesn't know is a problem without a name.
+struct LinkAnswer: Codable, Equatable {
+    var id: UUID
+    var result: String
+
+    static let done = "done"
+    static let unplugged = "unplugged"
+    static let powerUnknown = "power-unknown"
+    static let batteryLow = "battery-low"
+    static let hot = "hot"
+    /// The end is too far away, or the command comes from the future.
+    static let badTime = "bad-time"
+    /// The command arrived too long after it was given, or after a newer one.
+    static let late = "late"
+    /// The last session is still ending.
+    static let notOver = "not-over"
+    static let failed = "failed"
+}
+
+/// A command that the iPhone sent and the Mac hasn't answered.
+struct LinkAsked: Equatable {
+    let id: UUID
+    let action: String
+    let at: Date
+
+    /// What is left after the Mac's `answers`, oldest first, and what the card has to say now: a problem, or
+    /// `.some(nil)` to take back the last one. Nil when the answers change nothing there.
+    static func settle(_ asked: [LinkAsked], with answers: [LinkAnswer]) -> (left: [LinkAsked], problem: String??) {
+        var settled = 0, problem: String??
+        for (index, one) in asked.enumerated() {
+            guard let answer = answers.last(where: { $0.id == one.id }) else { continue }
+            // The Mac runs them in order, so an older one without an answer won't get any.
+            settled = index + 1
+            if let text = answer.problem(with: one.action) {
+                problem = .some(text)
+            } else if one.action.hasPrefix("awake") {
+                // Whatever went wrong before, this one worked. A lock says nothing about that.
+                problem = .some(nil)
+            }
+        }
+        return (Array(asked.dropFirst(settled)), problem)
+    }
 }
 
 /// The iPhone's answer to one request.
@@ -296,18 +376,51 @@ struct LinkMode: Codable, Equatable {
     var by: String
 }
 
-/// Whether the Mac is being kept awake overnight, as the Mac reports it to the
+/// Whether the Mac is being kept awake, as the Mac reports it to the
 /// iPhone. Signed by the Mac only; the phone shows it and trusts it for nothing else.
+///
+/// `v` stays the same for new fields: a phone compares it exactly, and ignores fields it doesn't know.
 struct LinkAwake: Codable, Equatable {
     var v = Link.version
     /// When the Mac may sleep again; nil while stay-awake is off.
     var until: Date?
     /// When the Mac wrote this.
     var at: Date
+    /// The end of a session that lasts only while the lid is open. Not in `until`, where an older iPhone
+    /// would show it as one that goes on with the lid closed.
+    var lidOpenUntil: Date? = nil
+    /// The session may use the battery.
+    var battery: Bool? = nil
+    /// Normal sleep couldn't be turned back on.
+    var stuck: Bool? = nil
+    /// The Mac's time zone, to show its time when it isn't the iPhone's.
+    var zone: String? = nil
+    /// What came of the last commands, newest last. Nil from a Mac that doesn't answer (Keynod 0.6.0 and older).
+    var answers: [LinkAnswer]? = nil
 
-    /// "09:00" style clock time.
-    static func clock(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute())
+    /// The Mac knows `awake-set` and answers.
+    var answersCommands: Bool { answers != nil }
+
+    /// The session's end, whatever the lid; nil when there is none or that time has passed.
+    func sessionEnd(now: Date = Date()) -> Date? {
+        guard let end = until ?? lidOpenUntil, end > now else { return nil }
+        return end
+    }
+
+    /// Something the iPhone would go on showing if this Mac were gone, so the Mac repeats it.
+    func isRepeated(now: Date = Date()) -> Bool { stuck == true || sessionEnd(now: now) != nil }
+
+    /// The Mac stopped repeating its state, so it may be asleep, off or offline. Or its clock is off, and nobody can tell.
+    func isStale(now: Date = Date()) -> Bool {
+        answersCommands && isRepeated(now: now) && (now.timeIntervalSince(at) > Link.awakeStale || isFromTheFuture(now: now))
+    }
+
+    func isFromTheFuture(now: Date = Date()) -> Bool { at > now.addingTimeInterval(Link.clockSkew) }
+
+    /// Whether this one takes the place of `current`. The newest wins, except over one from a clock that was ahead.
+    func replaces(_ current: LinkAwake?, now: Date = Date()) -> Bool {
+        guard let current else { return true }
+        return self != current && (at > current.at || current.isFromTheFuture(now: now))
     }
 
     /// The time the Mac stays awake until; nil when it is off or that time has passed.
