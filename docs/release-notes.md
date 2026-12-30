@@ -1,10 +1,6 @@
 Keynod @VERSION@ for macOS 14 or later, signed with Developer ID and notarized by Apple.
 
-**Install:** open `Keynod-@VERSION@.dmg`, drag Keynod to Applications and open it. **Set Up Keynod** then links the `keynod` command for you. To do it by hand:
-
-```bash
-mkdir -p ~/.local/bin && ln -sf /Applications/Keynod.app/Contents/MacOS/Keynod ~/.local/bin/keynod
-```
+**Install:** open `Keynod-@VERSION@.dmg`, drag Keynod to Applications and open it. **Set Up Keynod** then links the `keynod` command for you. You can also [link it by hand](https://github.com/@REPO@/blob/main/docs/install.md#from-a-release-mac-only).
 
 **This build is Mac only:** the Vault, Touch ID, the `keynod` command and Key Catcher. iPhone approvals and the Claude Code hooks that go to the iPhone need the Mac and iPhone apps signed by the same Apple team, so for those build both from source (see the README).
 

@@ -50,7 +50,9 @@ final class CommandPathTests: XCTestCase {
     }
 
     func testHowToLinkNamesThisAppUnlessItRunsFromTheDiskImage() {
-        XCTAssertTrue(CommandPath.howToLink(name: "keynod", executable: app).contains("ln -sf \(app) ~/.local/bin/keynod"))
+        let hint = CommandPath.howToLink(name: "keynod", executable: app)
+        XCTAssertTrue(hint.contains("ln -sn \(app) ~/.local/bin/keynod"))
+        XCTAssertFalse(hint.contains("-sf"), "the hint must not replace what is already there")
         XCTAssertTrue(CommandPath.howToLink(name: "keynod", executable: "/Volumes/Keynod 0.4.0/Keynod.app/Contents/MacOS/Keynod")
             .contains("move Keynod to Applications"))
     }
