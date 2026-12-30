@@ -673,6 +673,12 @@ final class StayAwake: ObservableObject {
     }
 }
 
+extension StayAwake {
+    func pretend(_ phase: Phase, _ setup: Setup, _ ended: Ended?, _ elsewhere: Bool) {
+        (self.phase, self.setup, self.ended, isSleepOffElsewhere) = (phase, setup, ended, elsewhere)
+    }
+}
+
 extension StayAwake.StartProblem {
     /// For the iPhone, as a `LinkAnswer` result.
     var answer: String {

@@ -105,7 +105,7 @@ final class PhoneModel: ObservableObject {
     private var subscribing = false
     private var answered: Set<RequestKey> = []
 
-    private init() { loadMacs() }
+    private init() { if let name = Self.tryState { pretend(name) } else { loadMacs() } }
 
     private func loadMacs() {
         macs = Self.storedMacs()
@@ -134,6 +134,7 @@ final class PhoneModel: ObservableObject {
     // MARK: Lifecycle
 
     func didBecomeActive() {
+        if Self.tryState != nil { return }
         if macs.isEmpty, pairing == .idle { loadMacs() }
         startPolling()
         for mac in macs { talk(with: mac) { $0.see() } }
@@ -1070,6 +1071,64 @@ final class PhoneModel: ObservableObject {
             }
         default:
             return error.localizedDescription
+        }
+    }
+}
+
+/// Only on the temporary branch: what the card looks like. Started with `-tryState <name>`.
+extension PhoneModel {
+    static var tryState: String? { UserDefaults.standard.string(forKey: "tryState") }
+
+    func pretend(_ name: String) {
+        let now = Date()
+        func mac(_ name: String, _ byte: UInt8) -> PairedMac { PairedMac(name: name, macKey: Data(repeating: byte, count: 65), pairedAt: now, ownZone: true, slot: name) }
+        let first = mac("MacBook Pro", 1), second = mac("Mac mini", 2)
+        notificationsAllowed = true
+        macs = name == "two" ? [first, second] : [first]
+        func end(_ hours: Double) -> Date { now.addingTimeInterval(hours * 3600) }
+        var state = MacState()
+        state.mode = LinkMode(remote: true, at: now.addingTimeInterval(-600), by: "phone")
+        state.readAt = now
+        var awake = LinkAwake(until: nil, at: now, zone: TimeZone.current.identifier, answers: [])
+        let ask = { (action: String, ago: TimeInterval) in LinkAsked(id: UUID(), action: action, at: now.addingTimeInterval(-ago)) }
+        func refuse(_ result: String, _ action: String = "awake-set") {
+            let one = ask(action, 5)
+            state.talk.ask(one)
+            var answered = awake
+            answered.answers = [LinkAnswer(id: one.id, result: result)]
+            state.talk.hear(answered, after: awake, seen: now)
+        }
+        switch name {
+        case "off", "two": break
+        case "old": awake.answers = nil
+        case "old-on": awake.answers = nil; awake.until = end(9)
+        case "sending": state.talk.ask(ask("awake-set", 1)); state.commandSending = true
+        case "waiting": state.talk.ask(ask("awake-set", 5))
+        case "no-answer": state.talk.ask(ask("awake-set", 60))
+        case "never": state.talk.ask(ask("awake-set", 800))
+        case "on": awake.until = end(1.2)
+        case "on-tomorrow": awake.until = end(25)
+        case "on-zone": awake.until = end(1.2); awake.zone = "America/New_York"
+        case "lid": awake.lidOpenUntil = end(3)
+        case "battery": awake.until = end(3); awake.battery = true
+        case "stale": awake.until = end(3); awake.at = now.addingTimeInterval(-3000)
+        case "stale-checking": awake.until = end(3); awake.at = now.addingTimeInterval(-3000); state.readAt = now.addingTimeInterval(-3600)
+        case "stuck": awake.until = end(1); awake.stuck = true
+        case "unplugged": refuse(LinkAnswer.unplugged)
+        case "overtaken": refuse(LinkAnswer.overtaken)
+        case "late": refuse(LinkAnswer.late)
+        case "not-sent":
+            let one = ask("awake-set", 1); state.talk.ask(one)
+            state.talk.notSent(one, why: "This iPhone is offline.", seen: now)
+        case "change-refused": awake.until = end(3); refuse(LinkAnswer.batteryLow)
+        default: fatalError(name)
+        }
+        state.awake = awake
+        states = [first.id: state]
+        if name == "two" {
+            var other = state
+            other.awake?.until = end(8)
+            states[second.id] = other
         }
     }
 }

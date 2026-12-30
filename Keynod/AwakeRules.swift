@@ -61,11 +61,12 @@ struct AwakeRules: Codable, Equatable {
 #if os(macOS)
 extension AwakeConditions {
     static func current() -> AwakeConditions {
-        let heat: Heat = switch ProcessInfo.processInfo.thermalState {
+        var heat: Heat = switch ProcessInfo.processInfo.thermalState {
         case .critical: .critical
         case .serious: .serious
         default: .normal
         }
+        if Try.read("heat") == "critical" { heat = .critical }
         return AwakeConditions(power: .current(), heat: heat, isLidClosed: SystemSleepSwitch.isLidClosed,
                                closedLidWantsSleep: SystemSleepSwitch().closedLidWantsSleep)
     }

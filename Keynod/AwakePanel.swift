@@ -5,9 +5,11 @@ import SwiftUI
 /// menu bar's popover. Opening it changes nothing.
 struct AwakePanel: View {
     @ObservedObject private var awake = StayAwake.shared
-    @State private var form = AwakeForm(now: Date())
+    static var pretendForm: AwakeForm?
+    static var pretendChanging = false
+    @State private var form = AwakePanel.pretendForm ?? AwakeForm(now: Date())
     /// The form is open for a session that runs.
-    @State private var isChanging = false
+    @State private var isChanging = AwakePanel.pretendChanging
     @State private var problem: String?
     /// Someone clicked Check, so its result is worth showing.
     @State private var checkedSetup = false

@@ -53,6 +53,7 @@ struct PowerReading: Equatable {
 #if os(macOS)
 extension PowerReading {
     static func current() -> PowerReading {
+        if let power = Try.power { return power }
         let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
         let list = info.flatMap { IOPSCopyPowerSourcesList($0)?.takeRetainedValue() as? [CFTypeRef] } ?? []
         return read(list.compactMap { IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any] },

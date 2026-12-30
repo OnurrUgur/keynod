@@ -7,7 +7,7 @@ struct KeepAwakeControls: View {
     let macName: String?
     let send: (String) -> Void
     let set: (_ until: Date, _ battery: Bool) -> Void
-    @State private var isPicking = false
+    @State private var isPicking = UserDefaults.standard.string(forKey: "trySheet") != nil
 
     private var name: String { macName ?? "your Mac" }
 
@@ -188,6 +188,12 @@ private struct KeepAwakeSheet: View {
         // Someone who changes one thing shouldn't change the other without noticing.
         form.change(from: awake?.sessionEnd())
         form.allowsBattery = awake?.sessionEnd() != nil && awake?.battery == true
+        switch UserDefaults.standard.string(forKey: "trySheet") {
+        case "custom": form.choice = .custom
+        case "time": form.choice = .time
+        case "battery": form.choice = .morning; form.allowsBattery = true
+        default: break
+        }
         _form = State(initialValue: form)
     }
 

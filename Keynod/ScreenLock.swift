@@ -4,6 +4,8 @@ import Foundation
 enum ScreenLock {
     /// False when it could only turn the display off, which locks as the user has set it.
     @discardableResult static func lock() -> Bool {
+        Try.note("locks")
+        if Try.read("lock") == "log" { return true }
         guard !lockNow() else { return true }
         NSLog("Keynod: couldn\u{2019}t lock the screen directly, turning the display off instead")
         let process = Process()
