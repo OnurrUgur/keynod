@@ -155,8 +155,9 @@ final class StayAwake: ObservableObject {
     private var link: AwakeGuardLink?
     /// Tells the events of the current guard from those of an earlier one.
     private var linkNumber = 0
-    /// The guard that owes an answer: whether sleep is back on.
+    /// Which answer the guard owes: that the session has begun, or whether sleep is back on.
     private var awaited: Int?
+    private var questions = 0
     private var restarts = 0
     /// The user asked for normal sleep, so it doesn't matter who turned it off.
     private var restoresAnyones = false
@@ -183,23 +184,25 @@ final class StayAwake: ObservableObject {
     /// Keynod quits: end the session, and give that a few seconds. After them the guard goes on alone.
     /// False when sleep is still off by then. `isLoggingOut`: a closed Mac isn't put to sleep, which would hold up a restart.
     @discardableResult func stop(isLoggingOut: Bool = false) -> Bool {
-        guard phase != .off else { return true }
+        guard phase != .off || isOffAgain else { return true }
         letGo()
-        if link == nil {
+        if let link {
+            if isLoggingOut { link.send(.skipSleep) }
+            link.send(.stop)
+        } else {
             guard world.mark.exists else {
                 finish()
                 return true
             }
             restore()
-        } else {
-            link?.send(.stop)
+            if isLoggingOut { link?.send(.skipSleep) }
         }
         guard link?.waitUntilOver(5) == true, !(world.mark.exists && world.isSleepOff() != false) else {
             NSLog("Keynod stay awake: could not turn sleep back on before quitting")
             if !isStuck { isStuckNow() }
+            if link != nil { expectAnAnswer() } // For someone who doesn't quit after all.
             return false
         }
-        if isLoggingOut { link?.send(.stop) }
         finish()
         return true
     }
@@ -265,8 +268,10 @@ final class StayAwake: ObservableObject {
             letGo()
             guard link != nil || world.mark.exists else { return finish() }
             phase = .ending(until: session.until)
-            if link != nil { expectAnEnd() }
-        case .stuck: restarts = 0
+            if link != nil { expectAnAnswer() }
+        case .stuck:
+            restarts = 0
+            if link != nil { expectAnAnswer() }
         }
         if let link { link.send(.stop) } else { restore() }
     }
@@ -293,8 +298,12 @@ final class StayAwake: ObservableObject {
 
     /// Whether another app (or an old, unfinished session) keeps this Mac from sleeping.
     func lookElsewhere() {
+        if isOffAgain { return restore() }
         isSleepOffElsewhere = phase == .off && !world.mark.exists && world.isSleepOff() == true
     }
+
+    /// The session is over, but sleep is off with Keynod's mark: a command of the last guard came too late.
+    private var isOffAgain: Bool { phase == .off && world.mark.exists && world.isSleepOff() == true }
 
     /// Every few seconds during a session. A guard ends it by the same rules, also when Keynod hangs.
     func tick() {
@@ -355,16 +364,16 @@ final class StayAwake: ObservableObject {
         // Still awake until it worked, for the iPhone too.
         if !isStuck { phase = .ending(until: until) }
         run { $0.send(.restore(anyones: restoresAnyones)) }
-        if link != nil { expectAnEnd() }
     }
 
-    /// Without an answer, nobody knows whether sleep is back on. Another guard finds out.
-    private func expectAnEnd() {
-        let number = linkNumber
-        awaited = number
+    /// Without an answer, nobody knows whether sleep is off or on. Another guard finds out.
+    private func expectAnAnswer() {
+        questions += 1
+        let number = linkNumber, question = questions
+        awaited = question
         DispatchQueue.main.asyncAfter(deadline: .now() + world.patience) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.awaited == number, self.linkNumber == number else { return }
+                guard let self, self.awaited == question, self.linkNumber == number else { return }
                 NSLog("Keynod stay awake: the guard doesn't answer")
                 self.link?.kill()
                 self.linkNumber += 1
@@ -387,6 +396,7 @@ final class StayAwake: ObservableObject {
             }
             self.link = link
             begin(link)
+            expectAnAnswer()
         } catch {
             NSLog("%@", "Keynod stay awake: could not start the guard: \(error)")
             link = nil
@@ -403,6 +413,7 @@ final class StayAwake: ObservableObject {
         case .on?:
             setup = .ready
             guard var session else { return } // Stop is already on its way.
+            awaited = nil
             session.lid = .covered
             phase = .on(session)
         case .notStarted(let problem)?:
@@ -505,14 +516,28 @@ final class StayAwake: ObservableObject {
         restarts = 0
         restoresAnyones = false
         needsClosedLid = false
-        lookElsewhere()
         if let endNotice {
             // Whoever left the Mac to work alone comes back hours later.
             ended = Ended(why: endNotice, at: world.now())
             showNotice(endNotice, for: nil)
         }
         endNotice = nil
+        lookElsewhere()
+        guard phase == .off else { return } // Sleep is off again already.
         answer(true)
+        if world.mark.exists { lookAgain() }
+    }
+
+    /// Another guard, or its last command, was still at work when this one turned sleep back on. The next one finds out
+    /// whether that is over, and removes the mark.
+    private func lookAgain() {
+        let number = linkNumber
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.phase == .off, self.linkNumber == number, self.world.mark.exists else { return }
+                self.restore()
+            }
+        }
     }
 
     private func answer(_ isOver: Bool) {

@@ -13,8 +13,8 @@ protocol SleepSwitch: AnyObject {
     var isSleepOff: Bool? { get }
     /// `done` only means that the command ended well: the new value arrives a moment later.
     func setSleepOff(_ off: Bool) -> SleepSwitchResult
-    /// A command to turn sleep off took too long, is still running and may do it later. (A late one that turns
-    /// sleep on does no harm.)
+    /// A command to turn sleep off took too long, is still running and may do it later. (All that a late one that
+    /// turns sleep on could do is end the next session.)
     var hasUnfinishedCommand: Bool { get }
     /// The lid is closed and nothing (such as an external display) normally keeps this Mac awake then.
     var closedLidWantsSleep: Bool { get }
