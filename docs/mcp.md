@@ -131,7 +131,7 @@ Reload the MCP panel and confirm connected status and the expected tools. See [G
 This is for Gemini CLI on the same Mac as Keynod (local stdio). Add Keynod with an explicit user scope and the absolute lowercase `keynod` CLI path:
 
 ```bash
-gemini mcp add --scope user keynod -- "$(command -v keynod)" mcp
+gemini mcp add --scope user keynod "$(command -v keynod)" mcp
 gemini mcp list
 ```
 
