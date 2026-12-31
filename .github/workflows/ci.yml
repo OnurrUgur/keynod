@@ -28,6 +28,7 @@ jobs:
       - name: Generate Xcode project
         run: make project
       - name: Run unit tests
+        timeout-minutes: 15
         run: |
           xcodebuild -project Keynod.xcodeproj -scheme KeynodTests \
             -destination 'platform=macOS' -derivedDataPath build \
@@ -37,6 +38,9 @@ jobs:
           xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release \
             -destination 'platform=macOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build
+      - name: Stay Awake turns sleep back on after a crash (changes this machine's sleep setting)
+        timeout-minutes: 5
+        run: python3 .github/scripts/test-awake-guard.py build/Build/Products/Release/Keynod.app/Contents/MacOS/Keynod
       - name: Build for Apple silicon and Intel, as the release does (unsigned)
         run: |
           xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release \

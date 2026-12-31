@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var recoveryWindow:NSWindow?
     private var waitingForCandidate=false
     private var unsafeStartup=false
+    private var isLoggingOut=false
     private var awakeObserver: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -63,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // self tests, phone sync, pasteboard watcher or fresh key creation.
             CLIServer.shared.start(startupMode:mode)
             openRecoveryWindow()
+            // Nothing of the vault: only turns sleep back on if an earlier run left it off.
+            StayAwake.shared.start()
             return
         }
         if mode == .candidate {
@@ -81,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     // Recovery can only open the vault when the command's key was checked too.
                     CLIServer.shared.start(startupMode:.recovery)
                     openRecoveryWindow()
+                    StayAwake.shared.start()
                 }
             }
             return
@@ -109,7 +113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         StayAwake.shared.start()
         PasteboardWatcher.shared.start()
 
-        awakeObserver = StayAwake.shared.$until
+        awakeObserver = StayAwake.shared.$phase
+            .map(StayAwake.untilForPhone)
             .removeDuplicates()
             .sink { PhoneLink.shared.publishAwake(until: $0) }
 
@@ -206,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let me = NSRunningApplication.current
         let mine = me.launchDate ?? Date()
         let earlier = NSRunningApplication.runningApplications(withBundleIdentifier: AppIdentity.bundleID).filter {
-            $0.processIdentifier != me.processIdentifier && !$0.isTerminated
+            $0.processIdentifier != me.processIdentifier && !$0.isTerminated && isAlive($0.processIdentifier)
                 && (($0.launchDate ?? .distantPast) < mine
                     || (($0.launchDate ?? .distantPast) == mine && $0.processIdentifier < me.processIdentifier))
         }
@@ -225,6 +230,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         instanceLock = fd
         return true
     }
+
+    /// Launch Services can keep listing an app that has ended while a child of it (the awake guard) still runs.
+    private static func isAlive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 || errno != ESRCH }
 
     // MARK: Notices
 
@@ -307,16 +315,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
         if unsafeStartup{return .terminateNow}
         if waitingForCandidate{return .terminateCancel}
-        if KeynodUpdateController.shared.allowsTermination() {return .terminateNow}
+        if KeynodUpdateController.shared.allowsTermination() {return mayLeaveMacAwake() ? .terminateNow : .terminateCancel}
         KeynodUpdateController.shared.explainBlockedQuit()
         if let recoveryWindow{recoveryWindow.makeKeyAndOrderFront(nil)}
         else{openMain(select:nil)}
         return .terminateCancel
     }
 
+    /// Quitting while sleep can't be turned back on leaves a Mac that never sleeps, so say it. Whether it can shows
+    /// only once a session was ended, so that comes first. Not while logging out, restarting or updating, which
+    /// this must not hold up.
+    @MainActor private func mayLeaveMacAwake()->Bool {
+        let quitReason=AEKeyword(0x7768_793F) // 'why?'
+        isLoggingOut=NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword:quitReason) != nil
+        guard !Store.shared.updateInProgress,!isLoggingOut,!StayAwake.shared.stop() else{return true}
+        let alert=NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText="This Mac still can\u{2019}t sleep"
+        alert.informativeText="Keynod couldn\u{2019}t turn normal sleep back on after Stay Awake. If you quit now, the Mac stays awake, also with the lid closed. To turn sleep on yourself, run this in Terminal: sudo pmset -a disablesleep 0"
+        alert.addButton(withTitle:"Cancel")
+        alert.addButton(withTitle:"Quit Anyway")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         if unsafeStartup || recoveryWindow != nil{return}
-        StayAwake.shared.stop()
+        StayAwake.shared.stop(isLoggingOut:isLoggingOut)
         if !Store.shared.updateInProgress {PhoneLink.shared.finishPublishingAwake()}
         // An authenticated handoff has already durably saved and reverified
         // metadata. An unhealthy candidate must not make another write.

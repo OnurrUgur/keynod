@@ -221,37 +221,44 @@ private struct TopBarButton: View {
 private struct StayAwakeTopBarButton: View {
     @ObservedObject private var awake = StayAwake.shared
     @State private var hovering = false
-
-    private var isOn: Bool { awake.until != nil }
-
-    private var text: String? {
-        if let notice = awake.notice { return notice }
-        if awake.needsSetup { return "Setup needed" }
-        return awake.untilText.map { "Until \($0)" }
-    }
+    @State private var isOpen = false
 
     var body: some View {
-        Button { awake.toggle() } label: {
+        let status = awake.status
+        Button { isOpen.toggle() } label: {
             HStack(spacing: 5) {
-                Image(systemName: isOn ? "moon.fill" : "moon")
+                Image(systemName: awake.isShownOn ? "moon.fill" : "moon")
                     .font(.system(size: 13))
-                if let text {
-                    Text(text)
+                if let status {
+                    Text(status)
                         .font(.system(size: 12))
                         .lineLimit(1)
                 }
             }
-            .foregroundStyle(isOn || text != nil ? Theme.accent : (hovering ? Theme.text : Theme.textSecondary))
-            .padding(.horizontal, text == nil ? 0 : 7)
-            .frame(width: text == nil ? 26 : nil, height: 24)
+            .foregroundStyle(awake.isShownOn || status != nil || isOpen ? Theme.accent : (hovering ? Theme.text : Theme.textSecondary))
+            .padding(.horizontal, status == nil ? 0 : 7)
+            .frame(width: status == nil ? 26 : nil, height: 24)
             .fixedSize()
-            .background(hovering ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(hovering || isOpen ? Theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(isOn ? "Staying awake overnight — click to turn off" : "Keep Mac awake until 09:00 for unattended agent runs")
-        .accessibilityLabel("Stay awake overnight")
+        .help("Keep Mac Awake")
+        // An element of its own: SwiftUI replaces the button's when its label changes, and VoiceOver would lose the
+        // open panel below it.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Keep Mac Awake")
+        .accessibilityValue(awake.spokenStatus)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { isOpen.toggle() }
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            AwakePanel()
+                .padding(14)
+                .frame(width: 300)
+        }
+        .onAppear { awake.lookElsewhere() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.lookElsewhere() }
     }
 }
 

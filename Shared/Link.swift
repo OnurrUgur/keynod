@@ -305,11 +305,6 @@ struct LinkAwake: Codable, Equatable {
     /// When the Mac wrote this.
     var at: Date
 
-    /// "09:00" style clock time.
-    static func clock(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute())
-    }
-
     /// The time the Mac stays awake until; nil when it is off or that time has passed.
     func activeUntil(now: Date = Date()) -> Date? {
         guard let until, until > now else { return nil }

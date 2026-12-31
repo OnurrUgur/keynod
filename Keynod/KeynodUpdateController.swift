@@ -55,7 +55,7 @@ final class KeynodUpdateController: ObservableObject {
             observedInstall = false
             Store.shared.updateInProgress = false
             statusMessage = "The update was stopped. Keynod is ready."
-            PhoneLink.shared.publishAwake(until: StayAwake.shared.until)
+            PhoneLink.shared.publishAwake(until: StayAwake.untilForPhone(StayAwake.shared.phase))
         case .finishingWork, .verifying, .cancelling, .restarting:
             observedInstall = true
             Store.shared.updateInProgress = true
@@ -120,7 +120,18 @@ final class KeynodUpdateController: ObservableObject {
         guard phase != .idle || (Store.shared.mayPrepareUpdate && CLIServer.shared.healthyForUpdate) else {
             return await offerDownload("Keynod can’t update itself until the vault and the keynod command work normally.")
         }
+        guard await mayEndStayAwake() else { return }
         window.checkForUpdates()
+    }
+
+    /// Installing quits Keynod, and that ends a Stay Awake session. Work that counts on it shouldn't find out by itself.
+    private func mayEndStayAwake() async -> Bool {
+        guard phase == .idle, StayAwake.shared.session != nil, let app = NSApp.delegate as? AppDelegate else { return true }
+        let end = StayAwake.shared.untilText.map { " until \($0)" } ?? ""
+        return await app.presentUpdateAlert(
+            title: "An update ends Stay Awake",
+            text: "Keynod keeps this Mac awake\(end). Installing an update restarts Keynod, and the Mac can go to sleep after that. You can turn Stay Awake on again when the update is done.",
+            primary: "Continue", secondary: "Later")
     }
 
     private func offerDownload(_ reason: String) async {
