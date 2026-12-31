@@ -63,7 +63,7 @@ extension AwakeConditions {
         case .serious: .serious
         default: .normal
         }
-        if Try.read("heat") == "critical" { heat = .critical }
+        if let said = Try.read("heat") { heat = said == "critical" ? .critical : said == "serious" ? .serious : .normal }
         return AwakeConditions(power: .current(), heat: heat, isLidClosed: SystemSleepSwitch.isLidClosed,
                                closedLidWantsSleep: SystemSleepSwitch().closedLidWantsSleep)
     }

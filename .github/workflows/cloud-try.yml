@@ -5,6 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen && python3 scripts/resolve-verqod.py --locked && make project
+      - run: xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: The app itself
+        timeout-minutes: 30
+        run: bash cloud-try/live.sh build/Build/Products/Release/Keynod.app 2>&1
+      - if: always()
+        run: bash cloud-try/show.sh out 1400
   phone:
     runs-on: macos-15
     timeout-minutes: 30
@@ -19,3 +37,23 @@ jobs:
         run: bash cloud-try/phone.sh build/Build/Products/Debug-iphonesimulator/KeynodPhone.app
       - if: always()
         run: bash cloud-try/show.sh phone 900
+  update:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen && python3 scripts/resolve-verqod.py --locked && make project
+      - run: xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: v0.6.0
+          path: old
+      - run: cd old && python3 scripts/resolve-verqod.py --locked && make project && xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: From the real 0.6.0 to this one
+        timeout-minutes: 8
+        run: bash cloud-try/update.sh old/build/Build/Products/Release/Keynod.app build/Build/Products/Release/Keynod.app 2>&1
+      - if: always()
+        run: bash cloud-try/show.sh out 1200

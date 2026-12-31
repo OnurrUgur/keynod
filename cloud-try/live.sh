@@ -76,6 +76,8 @@ echo open > $T/lid; /tmp/unlocked; echo closed > $T/lid
 soon "again after a quick look" "[ \"\$(cat $T/locks 2>/dev/null | wc -l)\" -ge 2 ]" 60
 soon "it ends after a minute" "! off" 280; soon "and the closed Mac is put to sleep" "[ -s $T/slept ]" 40
 echo open > $T/lid; sleep 1; shot live-08-over
+. cloud-try/live2.sh
+again
 say "The clock of another time zone"
 panel; ui press Start; soon "on" off; panel; ui text "Ends "; root "systemsetup -settimezone Asia/Tokyo" | tail -1; sleep 12; panel; ui text "Ends "; ok "still on" off
 say "Locking for real"

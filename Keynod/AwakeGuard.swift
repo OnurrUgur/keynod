@@ -402,7 +402,7 @@ extension AwakeGuard {
             }
             settle()
         }
-        queue.async { settle() }
+        queue.async { Try.hang(); settle() }
         timer.resume()
         input.resume()
         withExtendedLifetime(signals) { dispatchMain() }

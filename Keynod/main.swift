@@ -14,6 +14,7 @@ if CommandLine.arguments.dropFirst().first == AwakeGuard.argument {
 
 if CommandLine.arguments.contains("--try-pictures") { MainActor.assumeIsolated { Try.pictures(to: CommandLine.arguments.last!) } }
 
+MainActor.assumeIsolated { Try.listen() }
 let delegate = AppDelegate()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.run()

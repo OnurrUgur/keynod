@@ -18,6 +18,32 @@ enum Try {
         return PowerReading(source: parts[0] == "charger" ? .charger : parts[0] == "battery" ? .battery : .unknown, percent: Int(parts[1]), isCharging: parts[2] == "yes")
     }
 
+    /// A helper that says nothing while the file is there.
+    static func hang() { while read("hang") != nil { usleep(100_000) } }
+
+    /// What a command from the iPhone does here, and what the iPhone is told: "15 no" is 15 minutes, not on battery.
+    @MainActor static func listen() {
+        guard FileManager.default.fileExists(atPath: folder) else { return }
+        Task { @MainActor in
+            var last = ""
+            while true {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                let told = StayAwake.report(StayAwake.shared.phase), now = Date()
+                let line = told.stuck == true ? "stuck" : told.until.map { "awake \(Int(($0.timeIntervalSince(now) / 60).rounded(.up)))" } ?? told.lidOpenUntil.map { _ in "lid" } ?? "off"
+                let kind = String(line.split(separator: " ")[0])
+                if kind != last { last = kind; append("told", line) }
+                guard let ask = read("phone")?.split(separator: " "), ask.count == 2 else { continue }
+                try? FileManager.default.removeItem(atPath: folder + "phone")
+                let end = now.addingTimeInterval((Double(ask[0]) ?? 0) * 60), battery = ask[1] == "yes"
+                Task { @MainActor in append("answers", await StayAwake.shared.set(until: end, allowsBattery: battery)) }
+            }
+        }
+    }
+    static func append(_ name: String, _ text: String) {
+        let old = (try? String(contentsOfFile: folder + name, encoding: .utf8)) ?? ""
+        try? (old + text + "\n").write(toFile: folder + name, atomically: true, encoding: .utf8)
+    }
+
     @MainActor static func pictures(to folder: String) -> Never {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
