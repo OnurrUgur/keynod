@@ -318,20 +318,18 @@ final class AwakePlanTests: XCTestCase {
         XCTAssertEqual(charger.stopsStart(on(.charger, 100, .critical)), .hot)
         XCTAssertEqual(battery.stopsStart(on(.battery, 100, .critical)), .hot)
         XCTAssertNil(charger.stopsStart(on(.charger, 100, .serious, lidClosed: true)), "a long build gets a Mac that warm")
-        XCTAssertNil(battery.stopsStart(on(.battery, 100, .serious)))
-        XCTAssertEqual(battery.stopsStart(on(.battery, 100, .serious, lidClosed: true)), .hot, "maybe in a bag")
+        XCTAssertNil(battery.stopsStart(on(.battery, 100, .serious, lidClosed: true)))
+        let warm = on(.battery, 80, .serious, lidClosed: true)
+        XCTAssertNil(battery.ends(warm, before: warm), "however long it takes")
     }
 
     func testAReadingThatMayPassHasToComeTwice() {
-        let rules = AwakeRules(), battery = AwakeRules(allowsBattery: true)
+        let rules = AwakeRules()
         XCTAssertNil(rules.ends(on(.unknown), before: on(.charger)))
         XCTAssertNil(rules.ends(on(.unknown), before: nil))
         XCTAssertEqual(rules.ends(on(.unknown), before: on(.unknown)), .powerUnknown)
         XCTAssertNil(rules.ends(on(.charger), before: on(.unknown)))
         XCTAssertEqual(rules.ends(on(.battery), before: on(.charger)), .unplugged, "a reading that says battery is enough")
-        let warm = on(.battery, 80, .serious, lidClosed: true)
-        XCTAssertNil(battery.ends(warm, before: on(.battery, 80)))
-        XCTAssertEqual(battery.ends(warm, before: warm), .hot)
         XCTAssertEqual(rules.ends(on(.charger, 80, .critical), before: on(.charger, 80)), .hot, "at once")
     }
 }
