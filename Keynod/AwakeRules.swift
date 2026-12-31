@@ -17,7 +17,7 @@ struct AwakeConditions: Equatable {
 /// They matter most with the lid closed: `pmset disablesleep` also blocks the sleep that macOS would force
 /// on an empty battery or a hot Mac.
 struct AwakeRules: Codable, Equatable {
-    /// Someone allowed it for this one session.
+    /// Whoever starts a session decides, and it is on unless they turn it off. Rules that don't say need a charger.
     var allowsBattery = false
 
     /// At or below this, on battery, there is no session.

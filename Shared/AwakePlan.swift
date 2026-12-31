@@ -73,8 +73,8 @@ struct AwakeForm: Equatable {
     var minutes = "30"
     /// Only its hour and minute count: the date follows from them, and is shown.
     var time: Date
-    /// Never remembered from one session to the next.
-    var allowsBattery = false
+    /// On unless someone turns it off, which counts for one session.
+    var allowsBattery = true
     /// The end of the session that is being changed.
     var current: Date?
     /// A time of day that is closer than this means tomorrow's.

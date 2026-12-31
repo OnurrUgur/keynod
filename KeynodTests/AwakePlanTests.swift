@@ -147,6 +147,10 @@ final class AwakePlanTests: XCTestCase {
         XCTAssertEqual(try form.end(now: now, calendar: istanbul), date("2026-12-31T09:00:00+03:00"))
     }
 
+    func testTheBatteryIsAllowedUnlessSomeoneTurnsItOff() {
+        XCTAssertTrue(AwakeForm(now: Date()).allowsBattery)
+    }
+
     /// The preview is up to two seconds old when Start is clicked.
     /// Someone who only wants to allow the battery must not get a shorter session with it.
     func testChangingASessionKeepsItsEndUntilAnotherIsPicked() throws {

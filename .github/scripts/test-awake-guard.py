@@ -67,11 +67,13 @@ class Guard:
         return json.loads(line) if line else None
 
 
-def set_up_rule(user):
-    """With the command from the documentation, as someone would paste it."""
+def set_up_rule(user, as_root=False):
+    """With the command from the documentation, as someone would paste it. `as_root`: the way the app has macOS run it."""
     lines = (REPOSITORY / "docs/stay-awake.md").read_text().splitlines()
     command = next(line for line in lines if RULE in line and "$(id -un)" in line)
-    subprocess.run(["zsh", "-c", command.replace("$(id -un)", user)], check=True, stdout=subprocess.DEVNULL)
+    command = command.replace("$(id -un)", user)
+    shell = ["sudo", "/bin/sh", "-c", command.replace("| sudo ", "| ")] if as_root else ["zsh", "-c", command]
+    subprocess.run(shell, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
 
 
 def without_other_rights(binary):
@@ -97,7 +99,7 @@ def without_other_rights(binary):
         set_sleep_off(False)
 
         set_up_rule("somebody")
-        set_up_rule(user)
+        set_up_rule(user, as_root=True)
         rule = subprocess.run(["sudo", "cat", RULE], capture_output=True, text=True, check=True).stdout
         check(rule.count("NOPASSWD") == 2 and "somebody" in rule, "the setup command leaves another account's rule")
         guard = Guard(binary, user)

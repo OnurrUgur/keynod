@@ -23,7 +23,7 @@ protocol SleepSwitch: AnyObject {
 
 enum SleepSwitchResult: Equatable {
     case done
-    /// `sudo` asked for a password: the rule from `StayAwake.setupCommand` is missing.
+    /// `sudo` asked for a password: the rule from `StayAwake.setupScript` is missing.
     case refused
     case failed
 }
