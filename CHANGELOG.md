@@ -13,7 +13,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 - When a Stay Awake session ends for a reason you didn't ask for, such as an unplugged charger, the moon and the panel say why and when, until you have seen it. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - The panel walks you through the one-time setup for a closed lid and checks it. **Not Now** puts it away. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - Stay Awake works without the `sudo` rule: on a Mac without a lid always, and on a laptop for as long as the lid is open. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
-- On the iPhone, **Keep awake…** offers the same lengths, **Allow on battery**, and **Change…** and **Stop** for any session. The Mac answers, so the card says when it is on, and why when it isn't. It needs this version on both; with an older one on either side the button works as before. ([docs/stay-awake.md](docs/stay-awake.md#from-your-iphone), [#96](https://github.com/OnurrUgur/keynod/issues/96))
+- On the iPhone, **Keep awake…** offers the same lengths, **Allow on battery**, and **Change…** and **Stop** for any session. The Mac answers, so the card says when it is on, and why when it isn't. It needs this version on both, and both apps built from source with your own Apple Developer team, like everything else on the iPhone; the signed download is Mac only. With an older version on either side the button works as before. ([docs/stay-awake.md](docs/stay-awake.md#from-your-iphone), [#96](https://github.com/OnurrUgur/keynod/issues/96))
 - When you check for updates during a Stay Awake session, Keynod says that installing one ends the session. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 
 ### Fixed
@@ -28,6 +28,17 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 - The Mac runs commands from the iPhone in the order they were given, and none twice, also after Keynod restarts. A command that arrives late no longer undoes what someone did at the Mac in the meantime. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - The iPhone no longer says that the Mac stays awake, locks or sleeps before the Mac did it. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
 - The command Keynod suggests for linking `keynod` by hand no longer replaces a file or link that is already there.
+
+### Documentation and tests
+
+- Linking the `keynod` command by hand: the guide no longer replaces a command that is already there. ([#84](https://github.com/OnurrUgur/keynod/pull/84), by [@devkappiushon](https://github.com/devkappiushon))
+- MCP setup for Grok Build. ([docs/mcp.md](docs/mcp.md), [#85](https://github.com/OnurrUgur/keynod/pull/85), by [@devkappiushon](https://github.com/devkappiushon))
+- The README's list of keys that Key Catcher recognises matches its rules. ([#88](https://github.com/OnurrUgur/keynod/pull/88), by [@Jalmusta](https://github.com/Jalmusta))
+- The contributor notes cover the in-app updates of 0.6. ([#95](https://github.com/OnurrUgur/keynod/pull/95), by [@sapeya-dev](https://github.com/sapeya-dev))
+- How to name secrets so that an agent finds the right one with `list_secrets`. ([docs/mcp.md](docs/mcp.md), [#106](https://github.com/OnurrUgur/keynod/pull/106), by [@Saksham576](https://github.com/Saksham576))
+- Tests for the limits of the output that the MCP server captures. ([#107](https://github.com/OnurrUgur/keynod/pull/107), by [@alapha888](https://github.com/alapha888))
+
+Thank you to everyone who contributed to this version: [@devkappiushon](https://github.com/devkappiushon), [@Jalmusta](https://github.com/Jalmusta), [@sapeya-dev](https://github.com/sapeya-dev), [@Saksham576](https://github.com/Saksham576) and [@alapha888](https://github.com/alapha888).
 
 ## [0.6.0] - 2026-12-30
 
