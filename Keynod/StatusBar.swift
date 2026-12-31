@@ -45,6 +45,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
                 let name = switch sign {
                 case .off: Self.keySymbol
                 case .awake: "moon.fill"
+                case .ending: "moon.zzz"
                 case .lidOpen: "moon"
                 case .stuck: "exclamationmark.triangle.fill"
                 }

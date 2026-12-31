@@ -862,6 +862,18 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(second.locks, 0)
     }
 
+    func testTryingAgainDuringASessionDoesntBlameTheSetup() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60))
+        await report(.notStarted(.takenByOther), mac.links[0])
+        awake.checkSetup()
+        await report(.notStarted(.takenByOther), mac.links[1])
+        XCTAssertEqual(awake.session?.lid, .mustStayOpen(.takenByOther))
+        awake.turnOff()
+        XCTAssertFalse(awake.needsSetup)
+        XCTAssertEqual(awake.setup, .unknown)
+    }
+
     // MARK: The menu bar
 
     func testTheMenuBarTellsTheKindsOfSessionsApart() {
@@ -871,7 +883,7 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(sign(.covered), .awake)
         XCTAssertEqual(sign(.mustStayOpen(.needsSetup)), .lidOpen)
         XCTAssertEqual(StayAwake.sign(.off), .off)
-        XCTAssertEqual(StayAwake.sign(.ending(until: nil)), .off, "undoing what an earlier run left")
+        XCTAssertEqual(StayAwake.sign(.ending(until: nil)), .ending, "undoing what an earlier run left")
         XCTAssertEqual(StayAwake.sign(.ending(until: until)), .awake)
         XCTAssertEqual(StayAwake.sign(.stuck(until: nil)), .stuck)
     }
@@ -1056,7 +1068,7 @@ final class StayAwakeTests: XCTestCase {
         awake.turnOn()
         await report(.on, mac.links[0])
         mac.links[0].isOver = true
-        XCTAssertTrue(awake.stop(isLoggingOut: true))
+        XCTAssertTrue(awake.stop(skipsSleep: true))
         XCTAssertEqual(mac.links[0].sent.suffix(2), [.skipSleep, .stop])
     }
 

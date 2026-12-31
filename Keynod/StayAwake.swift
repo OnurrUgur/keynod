@@ -85,6 +85,8 @@ final class StayAwake: ObservableObject {
     enum Sign: Equatable {
         case off
         case awake
+        /// Sleep is being turned back on after an earlier run of Keynod, and may still be off.
+        case ending
         /// Only while the lid is open.
         case lidOpen
         case stuck
@@ -93,7 +95,7 @@ final class StayAwake: ObservableObject {
     nonisolated static func sign(_ phase: Phase) -> Sign {
         switch phase {
         case .off: .off
-        case .ending(let until): until == nil ? .off : .awake
+        case .ending(let until): until == nil ? .ending : .awake
         case .stuck: .stuck
         case .on(let session):
             switch session.lid {
@@ -205,13 +207,13 @@ final class StayAwake: ObservableObject {
     }
 
     /// Keynod quits: end the session, and give that a few seconds. After them the guard goes on alone.
-    /// False when sleep is still off by then. `isLoggingOut`: a closed Mac isn't put to sleep, which would hold up a restart.
-    @discardableResult func stop(isLoggingOut: Bool = false) -> Bool {
+    /// False when sleep is still off by then. `skipsSleep`: a closed Mac isn't put to sleep, which would hold up a restart or an update.
+    @discardableResult func stop(skipsSleep: Bool = false) -> Bool {
         guard phase != .off || isOffAgain else { return true }
         changedHere = world.now()
         letGo()
         if let link {
-            if isLoggingOut { link.send(.skipSleep) }
+            if skipsSleep { link.send(.skipSleep) }
             link.send(.stop)
         } else {
             guard world.mark.exists else {
@@ -219,7 +221,7 @@ final class StayAwake: ObservableObject {
                 return true
             }
             restore()
-            if isLoggingOut { link?.send(.skipSleep) }
+            if skipsSleep { link?.send(.skipSleep) }
         }
         guard link?.waitUntilOver(5) == true, !(world.mark.exists && world.isSleepOff() != false) else {
             NSLog("Keynod stay awake: could not turn sleep back on before quitting")
@@ -525,7 +527,11 @@ final class StayAwake: ObservableObject {
     /// The guard changed nothing, so the assertion alone keeps the Mac awake while the lid is open.
     private func goOnWithoutGuard(_ problem: AwakeGuard.Problem) {
         dropLink()
-        if problem == .needsSetup || setup == .checking { setup = .missing(problem) }
+        if problem == .needsSetup || session == nil && setup == .checking {
+            setup = .missing(problem)
+        } else if setup == .checking {
+            setup = .unknown // The session says what is in the way, and that isn't the setup.
+        }
         guard var session else { return finish() }
         guard !needsClosedLid else {
             finish()

@@ -571,7 +571,8 @@ final class PhoneLink {
         let sorted = LinkCommand.sort(commands, after: newest, answered: Set(lock.withLock { answers.map(\.id) }),
                                       changedHere: await StayAwake.shared.changedHere)
         await answer(sorted.refused)
-        var sleeps = false
+        /// A Sleep that is still to be carried out, and how often this Mac had slept when it came.
+        var sleep: (command: LinkCommand, count: Int)?
         for command in sorted.run {
             guard self.phone == phone else { return } // Unpaired meanwhile.
             // The lid may have been closed since they were read, or someone sat down at this Mac.
@@ -581,18 +582,23 @@ final class PhoneLink {
             }
             // Before it runs: twice would be worse than not at all.
             defaults.set(command.at.timeIntervalSinceReferenceDate, forKey: Self.newestCommandKey)
+            let count = sleepCount()
             let result = await perform(command)
             await answer([LinkAnswer(id: command.id, result: result)])
             switch command.action {
-            case "sleep": sleeps = result == LinkAnswer.done
-            case "awake-on", "awake-set": sleeps = false
+            case "sleep": sleep = result == LinkAnswer.done ? (command, count) : nil
+            case "awake-on", "awake-set": sleep = nil
             default: break
             }
         }
-        guard sleeps else { return }
+        guard let sleep else { return }
         // Last, because this Mac can't answer once it sleeps. Another write may be on its way.
         for _ in 0..<30 where lock.withLock({ awakeDirty || awakeFlushing }) { try? await Task.sleep(for: .milliseconds(100)) }
         guard await StayAwake.shared.phase == .off else { return } // Someone started a session meanwhile.
+        // With the lid closed, the end of a session has put this Mac to sleep already. The answer can take until it is
+        // awake again, and then someone is using it.
+        guard !lock.withLock({ asleep }), sleepCount() == sleep.count,
+              sleep.command.refusal(changedHere: await StayAwake.shared.changedHere) == nil else { return }
         Self.runTool("/usr/bin/pmset", ["sleepnow"])
     }
 

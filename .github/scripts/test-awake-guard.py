@@ -197,7 +197,6 @@ def main(binary):
     other.send({"stop": {}})
     check(other.event() == {"off": {"_0": "stopped"}} and not sleep_is_off(), "sleep is on again")
 
-    # Only a look: nobody promises that a virtual Mac passes heat on.
     print("A Mac that gets too hot")
     guard = Guard(binary)
     guard.start(600)
@@ -206,10 +205,7 @@ def main(binary):
     subprocess.run(["sudo", "-n", "notifyutil", "-s", heat, "4", "-p", heat])
     answer = guard.event(25)
     subprocess.run(["sudo", "-n", "notifyutil", "-s", heat, "0", "-p", heat])
-    print("  seen:", answer)
-    if answer is None:
-        guard.send({"stop": {}})
-        guard.event()
+    check(answer == {"off": {"_0": "hot"}}, f"critical heat ends it (seen: {answer})")
     check(not sleep_is_off(), "sleep is on again")
 
     print("The guard is killed too")

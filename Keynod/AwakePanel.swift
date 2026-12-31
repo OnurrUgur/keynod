@@ -395,6 +395,7 @@ extension StayAwake {
         if isStuck { return "Still awake \u{00B7} Try again" }
         if session?.lid == .asking { return "Starting\u{2026}" }
         if isSleepOffElsewhere { return "Sleep is off" }
+        if case .ending(nil) = phase { return "Turning sleep on\u{2026}" }
         guard let untilText else { return nil }
         if case .mustStayOpen? = session?.lid { return "Until \(untilText) \u{00B7} Lid open" }
         return "Until \(untilText)"
@@ -416,6 +417,7 @@ extension StayAwake.Sign {
         switch self {
         case .off: nil
         case .awake: "keeping this Mac awake"
+        case .ending: "turning normal sleep back on"
         case .lidOpen: "keeping this Mac awake while its lid is open"
         case .stuck: "this Mac can\u{2019}t sleep"
         }

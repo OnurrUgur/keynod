@@ -61,11 +61,12 @@ final class AwakeGuardTests: XCTestCase {
     private var hasLock = false
     private var conditions = AwakeConditions(power: PowerReading(source: .charger, percent: 100))
     private var events: [AwakeGuard.Event] = []
-    private lazy var core = AwakeGuardCore(world: AwakeGuardWorld(
+    private lazy var core = AwakeGuardCore(world: world)
+    private var world: AwakeGuardWorld { AwakeGuardWorld(
         sleep: mac, mark: mac, conditions: { [unowned self] in conditions }, takeLock: { [unowned self] _ in hasLock = lockIsFree; return lockIsFree },
         dropLock: { [unowned self] in hasLock = false }, now: { [unowned self] in now },
         uptime: { [unowned self] in uptime }, pause: { [unowned self] in pass($0) },
-        report: { [unowned self] in events.append($0) }))
+        report: { [unowned self] in events.append($0) }) }
 
     private func pass(_ seconds: TimeInterval) {
         now += seconds
@@ -338,10 +339,22 @@ final class AwakeGuardTests: XCTestCase {
 
     func testABatteryThatCantBeReadEndsIt() {
         conditions.power = PowerReading(source: .battery, percent: nil)
+        mac.exists = true // The guard before this one died.
         core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(600), seconds: 600, rules: AwakeRules(allowsBattery: true)))
         XCTAssertEqual(events, [.on])
         core.tick()
         XCTAssertEqual(events, [.on, .off(.powerUnknown)], "the start was the first time")
+    }
+
+    func testWhatCantBeReadStartsNothing() {
+        for (power, allowsBattery) in [(PowerReading(source: .unknown, percent: 80), false), (PowerReading(source: .battery, percent: nil), true)] {
+            conditions.power = power
+            events = []
+            let core = AwakeGuardCore(world: world)
+            core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(600), seconds: 600, rules: AwakeRules(allowsBattery: allowsBattery)))
+            XCTAssertEqual(events, [.notStarted(.failed)])
+        }
+        XCTAssertEqual(mac.log, [], "sleep was never turned off")
     }
 
     func testOnlyCriticalHeatEndsIt() {
@@ -795,6 +808,22 @@ final class AwakeGuardTests: XCTestCase {
         guardProcess.send(.stop)
         XCTAssertTrue(guardProcess.waitUntilOver(10))
         wait(for: [heard], timeout: 10)
+    }
+
+    /// Someone who quits shouldn't wait for the whole time when the guard has said already that it didn't work.
+    func testAGuardThatIsStuckEndsTheWaitButNotTheSession() throws {
+        let guardProcess = try AwakeGuardProcess(executable: script("""
+        read line
+        echo '{"stuck":{"_0":"needsSetup"}}'
+        read line
+        echo '{"off":{"_0":"stopped"}}'
+        """)) { _ in }
+        guardProcess.send(.stop)
+        let asked = Date()
+        XCTAssertFalse(guardProcess.waitUntilOver(10))
+        XCTAssertLessThan(Date().timeIntervalSince(asked), 9)
+        guardProcess.send(.stop)
+        XCTAssertTrue(guardProcess.waitUntilOver(10), "it can still work later")
     }
 
     func testAGuardThatDiesWithoutALastWordIsNotOver() throws {
