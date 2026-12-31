@@ -3,7 +3,7 @@ import Foundation
 /// Keynod's end of a running `AwakeGuard`. Tests use a stand-in.
 protocol AwakeGuardLink: AnyObject {
     func send(_ message: AwakeGuard.Message)
-    /// Blocks until the guard says that nothing of the session is left on, for quitting. False when it can't say so in time.
+    /// Blocks until the guard says that nothing of the session is left on, for quitting. False when it says that it didn't work, or nothing in time.
     func waitUntilOver(_ timeout: TimeInterval) -> Bool
     /// For one that hangs.
     func kill()
@@ -19,6 +19,8 @@ final class AwakeGuardProcess: AwakeGuardLink {
     private final class Over {
         private let condition = NSCondition()
         private var value: Bool?
+        /// The last try didn't work. The guard goes on trying, so this isn't its last word.
+        private var isStuck = false
 
         func set(_ new: Bool) {
             condition.lock()
@@ -27,10 +29,17 @@ final class AwakeGuardProcess: AwakeGuardLink {
             condition.unlock()
         }
 
+        func setStuck(_ new: Bool) {
+            condition.lock()
+            isStuck = new
+            condition.broadcast()
+            condition.unlock()
+        }
+
         func wait(until end: Date) -> Bool {
             condition.lock()
             defer { condition.unlock() }
-            while value == nil, condition.wait(until: end) {}
+            while value == nil, !isStuck, condition.wait(until: end) {}
             return value ?? false
         }
     }
@@ -65,6 +74,7 @@ final class AwakeGuardProcess: AwakeGuardLink {
                 for line in lines.add(buffer.prefix(count)) {
                     guard let event = try? JSONDecoder().decode(AwakeGuard.Event.self, from: line) else { continue }
                     if event.isOver { over.set(true) }
+                    if case .stuck = event { over.setStuck(true) }
                     onEvent(event)
                 }
             }
@@ -80,6 +90,10 @@ final class AwakeGuardProcess: AwakeGuardLink {
 
     func send(_ message: AwakeGuard.Message) {
         guard var line = try? JSONEncoder().encode(message) else { return }
+        switch message {
+        case .stop, .restore: over.setStuck(false) // The guard tries again and says what comes of it.
+        case .start, .change, .check, .skipSleep: break
+        }
         line.append(0x0A)
         let fd = toGuard.fileHandleForWriting.fileDescriptor
         _ = line.withUnsafeBytes { write(fd, $0.baseAddress!, $0.count) }

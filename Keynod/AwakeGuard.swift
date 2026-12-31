@@ -230,7 +230,9 @@ final class AwakeGuardCore {
 
     private func start(deadline: Date, seconds: TimeInterval, rules: AwakeRules) {
         let conditions = world.conditions()
-        guard deadline > world.now(), seconds > 0, rules.ends(conditions, before: nil) == nil else { return giveUp(.failed) }
+        // Not knowing is no reason to turn sleep off. For a session that goes on with a new guard, it has to come twice.
+        let stop = world.mark.exists ? rules.ends(conditions, before: nil) : rules.stopsStart(conditions)
+        guard deadline > world.now(), seconds > 0, stop == nil else { return giveUp(.failed) }
         lastConditions = conditions
         let session = on(deadline: deadline, seconds: seconds, rules: rules) // Now: the steps below take some seconds.
         guard world.takeLock(Self.lockWait) else { return giveUp(.busy) }
