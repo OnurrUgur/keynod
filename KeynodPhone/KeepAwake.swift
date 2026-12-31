@@ -206,7 +206,7 @@ private struct KeepAwakeSheet: View {
         var form = AwakeForm(now: Date())
         // Someone who changes one thing shouldn't change the other without noticing.
         form.change(from: awake?.sessionEnd())
-        form.allowsBattery = awake?.sessionEnd() != nil && awake?.battery == true
+        if awake?.sessionEnd() != nil { form.allowsBattery = awake?.battery == true }
         form.shortest = AwakePlan.shortestFromAfar
         switch UserDefaults.standard.string(forKey: "trySheet") {
         case "custom": form.choice = .custom

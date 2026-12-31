@@ -23,6 +23,9 @@ say "A helper that never comes back"
 again; echo yes > $T/hang; phone "15 no"; soon "the answer is failed" "[ \"\$(answer)\" = failed ]" 260; rm -f $T/told; soon "it is replaced" "! pgrep -f awake-guard" 440; rm $T/hang; sleep 3; ok "sleep is on, nothing is held" "! off && ! held"; echo "  told since: $(tr '\n' ' ' < $T/told 2>/dev/null)"
 say "Someone at the Mac takes over a start that hangs"
 again; echo yes > $T/hang; phone "15 no"; sleep 3; panel; ui dump | cut -c1-90 | sed -n 2,12p; ui press Stop; rm $T/hang; soon "stopped" "! off && ! held" 60; sleep 46; ok "and it stays stopped" "! off && ! held"; echo "  answer: $(answer)"
+say "Sleep is stuck off: the lid still locks"
+again; phone "15 yes"; soon "started" off 60; root "cp /etc/sudoers.d/keynod-pmset /tmp/rule; rm /etc/sudoers.d/keynod-pmset"; panel; ui press Stop; sleep 3; ok "sleep is still off" off; panel; ui text "This Mac still"; shot live-09-stuck; rm -f $T/locks; echo "  told: $(told)"
+echo closed > $T/lid; soon "closing the lid locks" "[ -s $T/locks ]" 60; root "cp /tmp/rule /etc/sudoers.d/keynod-pmset; chmod 440 /etc/sudoers.d/keynod-pmset"; soon "with the rule back, sleep is on" "! off" 80; echo open > $T/lid
 say "Everything at once"
 again; phone "15 no"; soon "started" off 60; echo closed > $T/lid; echo critical > $T/heat; echo "battery 10 no" > $T/power; phone "30 yes"; pkill -9 -f awake-guard
 soon "sleep is back on" "! off" 120; sleep 5; ok "and stays on" "! off && ! held"; ok "the Mac was put to sleep" "[ -s $T/slept ]"; echo "  answer: $(answer), told: $(told)"

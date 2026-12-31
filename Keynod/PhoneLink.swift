@@ -183,6 +183,8 @@ final class PhoneLink {
     private var awakeDirty = false
     private var awakeFlushing = false
     private var awakeSent: ContinuousClock.Instant?
+    /// The time zone that was sent last.
+    private var awakeZone: String?
     /// What came of the iPhone's last commands. Saved: one that was refused must not run after a restart either.
     private var answers: [LinkAnswer] = UserDefaults.standard.data(forKey: answersKey)
         .flatMap { try? LinkCoding.decode([LinkAnswer].self, from: $0) } ?? []
@@ -431,6 +433,7 @@ final class PhoneLink {
                 awakeState.at = awakeState.isFromTheFuture(now: now) ? now : max(now, awakeState.at.addingTimeInterval(0.001))
                 var state = awakeState
                 state.zone = TimeZone.current.identifier
+                awakeZone = state.zone
                 state.answers = answers
                 return state
             }
@@ -541,10 +544,13 @@ final class PhoneLink {
     }
 
     /// During a session, or while sleep is stuck off, the state is sent again now and then, so that the iPhone notices when this Mac is gone.
+    /// And once after a trip: the iPhone shows this Mac's time next to its own while they differ.
     private func repeatAwake() {
         lock.withLock {
             // Asleep, a Mac can be awake for a moment without anyone noticing, and that is no session.
-            guard !asleep, awakeState.isRepeated() else { return }
+            guard !asleep else { return }
+            if let awakeZone, awakeZone != TimeZone.current.identifier { return awakeDirty = true }
+            guard awakeState.isRepeated() else { return }
             if let awakeSent, awakeSent.duration(to: .now) < .seconds(Link.awakeRepeat) { return }
             awakeDirty = true
         }
@@ -571,7 +577,8 @@ final class PhoneLink {
         let sorted = LinkCommand.sort(commands, after: newest, answered: Set(lock.withLock { answers.map(\.id) }),
                                       changedHere: await StayAwake.shared.changedHere)
         await answer(sorted.refused)
-        var sleeps = false
+        /// A Sleep that is still to be carried out, and how often this Mac had slept when it came.
+        var sleep: (command: LinkCommand, count: Int)?
         for command in sorted.run {
             guard self.phone == phone else { return } // Unpaired meanwhile.
             // The lid may have been closed since they were read, or someone sat down at this Mac.
@@ -581,18 +588,23 @@ final class PhoneLink {
             }
             // Before it runs: twice would be worse than not at all.
             defaults.set(command.at.timeIntervalSinceReferenceDate, forKey: Self.newestCommandKey)
+            let count = sleepCount()
             let result = await perform(command)
             await answer([LinkAnswer(id: command.id, result: result)])
             switch command.action {
-            case "sleep": sleeps = result == LinkAnswer.done
-            case "awake-on", "awake-set": sleeps = false
+            case "sleep": sleep = result == LinkAnswer.done ? (command, count) : nil
+            case "awake-on", "awake-set": sleep = nil
             default: break
             }
         }
-        guard sleeps else { return }
+        guard let sleep else { return }
         // Last, because this Mac can't answer once it sleeps. Another write may be on its way.
         for _ in 0..<30 where lock.withLock({ awakeDirty || awakeFlushing }) { try? await Task.sleep(for: .milliseconds(100)) }
         guard await StayAwake.shared.phase == .off else { return } // Someone started a session meanwhile.
+        // With the lid closed, the end of a session has put this Mac to sleep already. The answer can take until it is
+        // awake again, and then someone is using it.
+        guard !lock.withLock({ asleep }), sleepCount() == sleep.count,
+              sleep.command.refusal(changedHere: await StayAwake.shared.changedHere) == nil else { return }
         Self.runTool("/usr/bin/pmset", ["sleepnow"])
     }
 

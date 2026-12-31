@@ -45,8 +45,8 @@ struct LinkTalk: Codable, Equatable {
             settled = index + 1
             if let text = answer.problem(with: one.action) {
                 problem = Problem(action: one.action, text: text, seen: seen)
-            } else if one.action.hasPrefix("awake") {
-                // Whatever went wrong before, this one worked. A lock says nothing about that.
+            } else if one.action != "lock" || problem?.action == "lock" {
+                // Whatever went wrong before, this one worked. A lock says that only about another lock.
                 problem = nil
             }
         }
@@ -54,11 +54,21 @@ struct LinkTalk: Codable, Equatable {
         // The Mac reports again and says nothing about it.
         if let over = asked.last(where: { $0.isOver(by: state) }) {
             asked.removeAll { $0.isOver(by: state) }
-            problem = Problem(action: over.action, text: "The Mac never answered. If it hasn\u{2019}t happened by now, it won\u{2019}t.", seen: seen)
+            problem = Problem(action: over.action, text: Self.neverAnswered, seen: seen)
         }
         // Whatever the Mac said about the command, that is what it was for.
         if problem?.action == "awake-off", !state.isRepeated(now: now) { problem = nil }
     }
+
+    /// After a look at iCloud: the Mac won't answer any more, and one without a session may not report for weeks.
+    /// Says so for a few minutes, and not for as long as that takes.
+    mutating func giveUp(seen: Date?, now: Date = Date()) {
+        guard let last = asked.last, last.wait(now: now) == .never else { return }
+        asked = []
+        problem = Problem(action: last.action, text: Self.neverAnswered, seen: seen)
+    }
+
+    private static let neverAnswered = "The Mac never answered. If it hasn\u{2019}t happened by now, it won\u{2019}t."
 
     /// The app is on the screen.
     mutating func see(now: Date = Date()) {

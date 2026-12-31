@@ -417,6 +417,33 @@ final class MCPServerTests: XCTestCase {
         XCTAssertEqual(short.text, "abcde")
     }
 
+    func testCaptureBoundaries() {
+        // Empty output stays empty, with no truncation marker.
+        let empty = MCPOutputCapture(headLimit: 4, tailLimit: 3)
+        XCTAssertEqual(empty.text, "")
+
+        // Exactly head + tail capacity: everything is kept, no marker.
+        let exact = MCPOutputCapture(headLimit: 4, tailLimit: 3)
+        exact.append(Data("abcdefg".utf8))
+        XCTAssertEqual(exact.text, "abcdefg")
+
+        // One byte over capacity: exactly one byte is reported left out.
+        let over = MCPOutputCapture(headLimit: 4, tailLimit: 3)
+        over.append(Data("abcdefgh".utf8))
+        XCTAssertEqual(over.text, "abcd\n[1 bytes of output left out]\nfgh")
+
+        // The same longer stream split into chunks, including an empty
+        // chunk and splits inside the head and tail, reads identically.
+        let whole = MCPOutputCapture(headLimit: 4, tailLimit: 3)
+        whole.append(Data("abcdefghij".utf8))
+        let chunked = MCPOutputCapture(headLimit: 4, tailLimit: 3)
+        for chunk in ["ab", "", "cdef", "g", "hij"] {
+            chunked.append(Data(chunk.utf8))
+        }
+        XCTAssertEqual(chunked.text, whole.text)
+        XCTAssertEqual(chunked.text, "abcd\n[3 bytes of output left out]\nhij")
+    }
+
     func testCancelRunsHandlersOnce() {
         let cancel = MCPCancel()
         var count = 0

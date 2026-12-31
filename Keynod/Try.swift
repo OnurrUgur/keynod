@@ -28,7 +28,8 @@ enum Try {
             var last = ""
             while true {
                 try? await Task.sleep(nanoseconds: 100_000_000)
-                let told = StayAwake.report(StayAwake.shared.phase), now = Date()
+                guard let told = StayAwake.report(StayAwake.shared.phase) else { continue }
+                let now = Date()
                 let line = told.stuck == true ? "stuck" : told.until.map { "awake \(Int(($0.timeIntervalSince(now) / 60).rounded(.up)))" } ?? told.lidOpenUntil.map { _ in "lid" } ?? "off"
                 let kind = String(line.split(separator: " ")[0])
                 if kind != last { last = kind; append("told", line) }

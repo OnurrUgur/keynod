@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PasteboardWatcher.shared.start()
 
         awakeObserver = StayAwake.shared.$phase
-            .map(StayAwake.report)
+            .compactMap(StayAwake.report)
             .removeDuplicates()
             .sink { PhoneLink.shared.publishAwake($0) }
         DistributedNotificationCenter.default().addObserver(
@@ -345,7 +345,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         if unsafeStartup || recoveryWindow != nil{return}
-        StayAwake.shared.stop(isLoggingOut:isLoggingOut)
+        // Nor is a closed Mac put to sleep while an update replaces the app.
+        StayAwake.shared.stop(skipsSleep:isLoggingOut || Store.shared.updateInProgress)
         if !Store.shared.updateInProgress {PhoneLink.shared.finishPublishingAwake()}
         // An authenticated handoff has already durably saved and reverified
         // metadata. An unhealthy candidate must not make another write.

@@ -55,7 +55,7 @@ final class KeynodUpdateController: ObservableObject {
             observedInstall = false
             Store.shared.updateInProgress = false
             statusMessage = "The update was stopped. Keynod is ready."
-            PhoneLink.shared.publishAwake(StayAwake.report(StayAwake.shared.phase))
+            if let state = StayAwake.report(StayAwake.shared.phase) { PhoneLink.shared.publishAwake(state) }
         case .finishingWork, .verifying, .cancelling, .restarting:
             observedInstall = true
             Store.shared.updateInProgress = true

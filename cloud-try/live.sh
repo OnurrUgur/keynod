@@ -44,21 +44,25 @@ shot live-00-start
 say "Without the setup"
 root "rm -f /etc/sudoers.d/keynod-pmset; grep -rl NOPASSWD /etc/sudoers /etc/sudoers.d | while read -r f; do sed -i '' 's/^\([^#].*NOPASSWD\)/# \1/' \"\$f\"; echo \"\$f\"; done"
 sudo -k; sudo -n true 2>&1 | head -1
-panel; shot live-01-panel
-ui press Start; soon "idle sleep is held off" held; sleep 1; ok "the panel is still there for VoiceOver" "ui has Extend 4 > /dev/null"; ui dump | cut -c1-100 | sed -n 2,16p; sleep 1; ok "sleep itself is on" "! off"
-shot live-02-lid-open; ui text "Keep the lid open"
-panel; ui press "Check"; sleep 2; ui text "Not yet"; shot live-02b-check
-say "The setup, as the panel shows it"
-command=$(ui text "echo '"); echo "  $command"
-root "$command"; root "ls -l /etc/sudoers.d/keynod-pmset; cat /etc/sudoers.d/keynod-pmset"
-panel; ui press Check; soon "the lid is covered now" off; sleep 1; panel; shot live-03-covered; ui text "It works with"
+swiftc -O -o /tmp/typing cloud-try/typing.swift || exit 1
+asks() { pgrep -f awake-setup > /dev/null; }
+panel; shot live-01-panel; ui press Start; soon "macOS asks for a password" asks; sleep 3; shot live-01b-dialog; ui text "Waiting for an"; ok "idle sleep is held off meanwhile" held; ok "no sleep setting is changed" "! off"
+pkill -f awake-setup; sleep 1.5; ok "without the password it goes on" held; ok "sleep itself is on" "! off"; panel; ok "the panel is there for VoiceOver" "ui has Extend 4 > /dev/null"; ui dump | cut -c1-120 | sed -n 2,18p; shot live-02-lid-open; ui text "Keep the lid open"
+ui press "Set Up*"; soon "Set Up asks again" asks; panel; ui press Stop; soon "Stop takes the dialog back" "! asks"; ok "nothing is held" "! held"
+say "The password, typed into the dialog"
+word="try$RANDOM$RANDOM"; root "dscl . -passwd /Users/$(whoami) $word"; root "sysadminctl -adminUser x 2>/dev/null; dscl . -authonly $(whoami) $word && echo the new password counts"
+panel; ui press Start; soon "macOS asks" asks; sleep 4; shot live-02a-dialog; /tmp/typing "$word"; sleep 3; shot live-02b-typed
+if off; then echo "  ok: the password did it"; else echo "  the dialog wasn't filled in from here"; ui press Stop; sleep 1; pkill -f awake-setup; root "security authorizationdb write system.privilege.admin allow" | tail -1; panel; ui press Start; fi
+soon "the rule is there and the lid is covered" off; root "ls -l /etc/sudoers.d/keynod-pmset; cat /etc/sudoers.d/keynod-pmset; visudo -c | tail -3"; ok "no dialog is left" "! asks"
+sleep 1; panel; shot live-03-covered; ui text "It works with"; ui press Stop; soon "Stop" "! off"; panel; ui press Start; sleep 2; ok "the next start asks for nothing" "off && ! asks"
 say "Extend and change"
 panel; ui press Extend; sleep 0.5; shot live-04-extend; ui press "15 minutes more"; sleep 1; panel; ui text "1 hr"; ui text "Ends "
 ui press "Change*"; sleep 0.7; ui text "Same end" ; shot live-05-change; ui press "How long*"; sleep 0.5; ui press "30 minutes"; sleep 0.5; ui text "Ends "; ui press Change; sleep 1; panel; ui text "Ends "; ui text "30 min"; ok "still on" off
 panel; ui press Stop; soon "Stop turns sleep back on" "! off"; ok "nothing is held" "! held"
 say "Unplugged"
-panel; ui press Start; soon "on" off; echo "battery 80 no" > $T/power; soon "unplugging ends it" "! off" 80; sleep 1; panel; shot live-06-unplugged; ui text "Ended"
-shot live-06b-battery; ui press "Allow on battery"; sleep 0.5; ui press Start; soon "on battery, when allowed" off; sleep 11; ok "it goes on" off
+panel; ui press Start; soon "on" off; echo "battery 80 no" > $T/power; sleep 13; ok "unplugged, it goes on" "off && held"; panel; ui press Stop; soon "off" "! off"; panel; shot live-06b-battery
+echo "charger 80 yes" > $T/power; sleep 2.5; ui press "Allow on battery"; sleep 0.5; ui press Start; soon "only on a charger" off; echo "battery 80 no" > $T/power; soon "unplugging ends it" "! off" 80; sleep 1; panel; shot live-06-unplugged; ui text "Ended"
+ui press Start; soon "on battery" off; sleep 11; ok "it goes on" off
 echo "battery 20 no" > $T/power; soon "it ends at 20%" "! off" 80; panel; ui text "Ended"; echo "charger 80 yes" > $T/power
 say "Too hot"
 panel; ui press Start; soon "on" off; echo critical > $T/heat; soon "heat ends it" "! off" 80; panel; ui text "Ended"; rm $T/heat
