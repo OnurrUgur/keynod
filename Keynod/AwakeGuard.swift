@@ -12,7 +12,7 @@ enum AwakeGuard {
     static let argument = "--awake-guard"
 
     /// Both ends are the same program, except while a copy of Keynod is replaced under a running one.
-    static let version = 2
+    static let version = 3
 
     /// Keynod to the guard, one JSON line each.
     enum Message: Codable, Equatable {
@@ -56,12 +56,14 @@ enum AwakeGuard {
         case deadline, stopped, appGone, signal, restored
         /// Someone turned normal sleep back on during the session.
         case turnedOnElsewhere
-        case unplugged, powerUnknown
+        case unplugged, powerUnknown, batteryLow, hot
 
         init(_ stop: AwakeRules.Stop) {
             switch stop {
             case .unplugged: self = .unplugged
             case .powerUnknown: self = .powerUnknown
+            case .batteryLow: self = .batteryLow
+            case .hot: self = .hot
             }
         }
     }
@@ -71,7 +73,7 @@ enum AwakeGuard {
 struct AwakeGuardWorld {
     let sleep: SleepSwitch
     let mark: AwakeMark
-    let power: () -> PowerReading
+    let conditions: () -> AwakeConditions
     /// Waits up to this long for the guard of an earlier session to finish.
     let takeLock: (TimeInterval) -> Bool
     let dropLock: () -> Void
@@ -100,7 +102,7 @@ final class AwakeGuardCore {
         case on(deadline: Date, end: TimeInterval, rules: AwakeRules)
         case restoring(AwakeGuard.End, next: TimeInterval)
         /// Sleep is on again and Keynod knows. The lid is closed, so the Mac is put to sleep in a moment.
-        case leaving(tries: Int, next: TimeInterval)
+        case leaving(AwakeGuard.End, tries: Int, next: TimeInterval)
         case done
     }
 
@@ -108,7 +110,7 @@ final class AwakeGuardCore {
     private var phase = Phase.idle
     private var attempts = 0
     private var appGoneAt: TimeInterval?
-    private var lastPower: PowerReading?
+    private var lastConditions: AwakeConditions?
     /// Another guard may still be at work, with a command that turns sleep off after this one has looked.
     private var isAlone = true
     /// Until when that keeps this one from saying that sleep is back on.
@@ -126,7 +128,7 @@ final class AwakeGuardCore {
         case .idle, .done: Self.tick
         case .on(let deadline, let end, _):
             max(0, min(Self.tick, deadline.timeIntervalSince(world.now()), end - world.uptime()))
-        case .restoring(_, let next), .leaving(_, let next): max(0, min(Self.tick, next - world.uptime()))
+        case .restoring(_, let next), .leaving(_, _, let next): max(0, min(Self.tick, next - world.uptime()))
         }
     }
 
@@ -202,9 +204,9 @@ final class AwakeGuardCore {
         case .idle, .done: break
         case .on(let deadline, let end, let rules):
             if world.now() >= deadline || world.uptime() >= end { return restore(.deadline) }
-            let power = world.power()
-            defer { lastPower = power }
-            if let stop = rules.ends(power, before: lastPower) { return restore(.init(stop)) }
+            let conditions = world.conditions()
+            defer { lastConditions = conditions }
+            if let stop = rules.ends(conditions, before: lastConditions) { return restore(.init(stop)) }
             guard world.sleep.isSleepOff == false else { return }
             world.pause(1)
             // Someone wants normal sleep back. Don't fight over it.
@@ -213,12 +215,12 @@ final class AwakeGuardCore {
             finish(.turnedOnElsewhere)
         case .restoring(let end, let next):
             if world.uptime() >= next { restore(end) }
-        case .leaving(let tries, let next):
+        case .leaving(let end, let tries, let next):
             guard world.uptime() >= next else { return }
             // A new session may have begun meanwhile: its mark is there first. Or the lid was opened.
-            guard !world.mark.exists, world.sleep.isSleepOff != true, world.sleep.closedLidWantsSleep,
+            guard !world.mark.exists, world.sleep.isSleepOff != true, wantsSleep(after: end),
                   !world.sleep.sleepNow(), tries > 1 else { return phase = .done }
-            phase = .leaving(tries: tries - 1, next: world.uptime() + 1)
+            phase = .leaving(end, tries: tries - 1, next: world.uptime() + 1)
         }
     }
 
@@ -227,7 +229,9 @@ final class AwakeGuardCore {
     }
 
     private func start(deadline: Date, seconds: TimeInterval, rules: AwakeRules) {
-        guard deadline > world.now(), seconds > 0, rules.stopsStart(world.power()) != .unplugged else { return giveUp(.failed) }
+        let conditions = world.conditions()
+        guard deadline > world.now(), seconds > 0, rules.ends(conditions, before: nil) == nil else { return giveUp(.failed) }
+        lastConditions = conditions
         let session = on(deadline: deadline, seconds: seconds, rules: rules) // Now: the steps below take some seconds.
         guard world.takeLock(Self.lockWait) else { return giveUp(.busy) }
         // With a mark, sleep is off because of a session that ended badly, and it is ours to turn back on.
@@ -313,11 +317,18 @@ final class AwakeGuardCore {
     private func finish(_ end: AwakeGuard.End) {
         // macOS doesn't look at the lid again when sleep is allowed again: a closed Mac would stay awake.
         // Not when the user is logging out or runs `pmset` themselves.
-        let sleeps = !skipsSleep && end != .signal && end != .turnedOnElsewhere && world.sleep.closedLidWantsSleep
-        phase = sleeps ? .leaving(tries: 3, next: world.uptime() + Self.sleepDelay) : .done
+        // Keynod may have seen the heat first: then this guard only heard "stop".
+        let why = world.conditions().heat == .critical ? .hot : end
+        let sleeps = !skipsSleep && end != .signal && end != .turnedOnElsewhere && wantsSleep(after: why)
+        phase = sleeps ? .leaving(why, tries: 3, next: world.uptime() + Self.sleepDelay) : .done
         // The next session doesn't have to wait for that, and stops it.
         world.dropLock()
         world.report(.off(end))
+    }
+
+    /// Too hot, a closed Mac sleeps even when it drives a display. macOS may have asked while sleep was off, and doesn't ask again.
+    private func wantsSleep(after end: AwakeGuard.End) -> Bool {
+        world.sleep.closedLidWantsSleep || (end == .hot && world.conditions().isLidClosed)
     }
 }
 
@@ -336,7 +347,7 @@ extension AwakeGuard {
         let queue = DispatchQueue(label: "dev.keynod.awake-guard")
         let lock = AwakeLock(folder: folder)
         let core = AwakeGuardCore(world: AwakeGuardWorld(
-            sleep: SystemSleepSwitch(lock: lock), mark: AwakeMarkFile(folder: folder), power: { .current() },
+            sleep: SystemSleepSwitch(lock: lock), mark: AwakeMarkFile(folder: folder), conditions: { .current() },
             takeLock: { lock.take(for: $0) }, dropLock: { lock.drop() },
             now: { Date() },
             uptime: { uptime },

@@ -7,6 +7,7 @@ where sudo asks for no password. Usage: test-awake-guard.py <path to the Keynod 
 import json
 import os
 import pathlib
+import select
 import shutil
 import signal
 import subprocess
@@ -56,9 +57,12 @@ class Guard:
         self.process.stdin.flush()
 
     def start(self, seconds):
-        self.send({"start": {"version": 2, "deadline": time.time() - REFERENCE + seconds, "seconds": seconds, "rules": {}}})
+        self.send({"start": {"version": 3, "deadline": time.time() - REFERENCE + seconds, "seconds": seconds, "rules": {"allowsBattery": False}}})
 
-    def event(self):
+    def event(self, seconds=None):
+        """The next one. None when the guard is gone, or silent for this long."""
+        if seconds is not None and not select.select([self.process.stdout], [], [], seconds)[0]:
+            return None
         line = self.process.stdout.readline()
         return json.loads(line) if line else None
 
@@ -167,7 +171,7 @@ def main(binary):
     guard = Guard(binary)
     guard.start(600)
     check(guard.event() == {"on": {}}, "it says on")
-    guard.send({"change": {"deadline": time.time() - REFERENCE + 2, "seconds": 2, "rules": {}}})
+    guard.send({"change": {"deadline": time.time() - REFERENCE + 2, "seconds": 2, "rules": {"allowsBattery": False}}})
     check(guard.event() == {"off": {"_0": "deadline"}} and not sleep_is_off(), "sleep is on again at the new end")
 
     print("The guard is asked to end")
@@ -192,6 +196,21 @@ def main(binary):
     check(other.event() == {"on": {}} and sleep_is_off() and MARK.exists(), "and one that waited goes on from there")
     other.send({"stop": {}})
     check(other.event() == {"off": {"_0": "stopped"}} and not sleep_is_off(), "sleep is on again")
+
+    # Only a look: nobody promises that a virtual Mac passes heat on.
+    print("A Mac that gets too hot")
+    guard = Guard(binary)
+    guard.start(600)
+    check(guard.event() == {"on": {}}, "it says on")
+    heat = "com.apple.system.thermalpressurelevel"
+    subprocess.run(["sudo", "-n", "notifyutil", "-s", heat, "4", "-p", heat])
+    answer = guard.event(25)
+    subprocess.run(["sudo", "-n", "notifyutil", "-s", heat, "0", "-p", heat])
+    print("  seen:", answer)
+    if answer is None:
+        guard.send({"stop": {}})
+        guard.event()
+    check(not sleep_is_off(), "sleep is on again")
 
     print("The guard is killed too")
     guard = Guard(binary)

@@ -375,9 +375,8 @@ enum LinkFlow {
     }
 
     /// Mac: its stay-awake state, signed with the Mac key.
-    static func makeAwake(until: Date?, now: Date = Date(),
-                          signer: LinkSigner) throws -> (payload: Data, signature: Data) {
-        let bytes = try LinkCoding.encode(LinkAwake(until: until, at: now))
+    static func makeAwake(_ awake: LinkAwake, signer: LinkSigner) throws -> (payload: Data, signature: Data) {
+        let bytes = try LinkCoding.encode(awake)
         return (bytes, try signer.sign(bytes))
     }
 
@@ -387,28 +386,37 @@ enum LinkFlow {
         guard LinkCrypto.verify(signature, of: payload, by: try LinkCrypto.signingKey(macKey)) else {
             throw LinkError.badSignature
         }
+        // The Mac signs remote mode changes with the same key, and one would read as "not awake" here.
+        guard (try? LinkCoding.decode(LinkMode.self, from: payload)) == nil else {
+            throw LinkError.malformed("not a stay-awake state")
+        }
         let awake = try LinkCoding.decode(LinkAwake.self, from: payload)
         guard awake.v == Link.version else { throw LinkError.wrongVersion }
         return awake
     }
 
-    /// iPhone: a signed command for the Mac ("lock", "sleep", "awake-on", "awake-off"), signed with the deny key.
-    static func makeCommand(action: String, id: UUID = UUID(), now: Date = Date(),
+    /// iPhone: a signed command for the Mac, signed with the deny key. `until` and `battery` are for "awake-set".
+    static func makeCommand(action: String, id: UUID = UUID(), now: Date = Date(), until: Date? = nil, battery: Bool? = nil,
                             signer: LinkSigner) throws -> (command: LinkCommand, payload: Data, signature: Data) {
-        let command = LinkCommand(id: id, action: action, at: now)
+        let command = LinkCommand(id: id, action: action, at: now, until: until, battery: battery)
         let bytes = try LinkCoding.encode(command)
         return (command, bytes, try signer.sign(bytes))
     }
 
     /// Mac: accepts a command signed by the paired phone while it is fresh.
-    /// The caller runs each id once.
+    /// The caller runs each once (`LinkCommand.sort`).
     static func checkCommand(payload: Data, signature: Data, phone: PairedPhone, now: Date = Date()) throws -> LinkCommand {
+        let command = try readCommand(payload: payload, signature: signature, phone: phone)
+        guard command.refusal(now: now) == nil else { throw LinkError.expired }
+        return command
+    }
+
+    /// A command of the paired phone, however old it is: never to be run without a look at `refusal`.
+    static func readCommand(payload: Data, signature: Data, phone: PairedPhone) throws -> LinkCommand {
         let keys = [try LinkCrypto.signingKey(phone.denyKey), try LinkCrypto.signingKey(phone.approveKey)]
         guard keys.contains(where: { LinkCrypto.verify(signature, of: payload, by: $0) }) else { throw LinkError.badSignature }
         let command = try LinkCoding.decode(LinkCommand.self, from: payload)
         guard command.v == Link.version else { throw LinkError.wrongVersion }
-        guard command.at < now.addingTimeInterval(Link.clockSkew),
-              now.timeIntervalSince(command.at) < Link.commandTTL else { throw LinkError.expired }
         return command
     }
 

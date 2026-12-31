@@ -17,6 +17,8 @@ struct PowerReading: Equatable {
     var source: Source
     /// 0 to 100, when there is a battery to ask.
     var percent: Int?
+    /// Of the Mac's own battery. False on a charger that gives less than the Mac uses, but also on a full battery.
+    var isCharging: Bool?
 
     /// From what macOS says of each source. The keys and values are those of `IOPSKeys.h`, written out so that
     /// tests can use them everywhere.
@@ -27,11 +29,12 @@ struct PowerReading: Equatable {
         let state = { (about: [String: Any]) in about["Power Source State"] as? String }
         let percent = { (about: [String: Any]) -> Int? in
             guard about["Is Present"] as? Bool != false, let now = about["Current Capacity"] as? Int,
-                  let full = about["Max Capacity"] as? Int, full > 0 else { return nil }
+                  let full = about["Max Capacity"] as? Int, full > 0, (0...full).contains(now) else { return nil }
             return now * 100 / full
         }
         let own = sources.first { $0["Type"] as? String == "InternalBattery" }
-        let left = own.flatMap(percent) ?? sources.compactMap(percent).min()
+        // Never a UPS's charge for a battery that can't be read.
+        let left = if let own { percent(own) } else { hasLid ? nil : sources.compactMap(percent).min() }
 
         if sources.contains(where: { isUPS($0) && state($0) == "Battery Power" }) { return PowerReading(source: .battery, percent: left) }
         guard let own else {
@@ -43,7 +46,7 @@ struct PowerReading: Equatable {
         case "Battery Power"?: .battery
         default: .unknown
         }
-        return PowerReading(source: source, percent: left)
+        return PowerReading(source: source, percent: left, isCharging: own["Is Charging"] as? Bool)
     }
 }
 

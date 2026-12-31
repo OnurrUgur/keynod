@@ -179,11 +179,17 @@ final class PhoneLink {
     private var cachedMode: LinkMode?
     private var modeLoaded = false
 
-    private var awakeUntil: Date?
+    private var awakeState = LinkAwake(until: nil, at: .distantPast)
     private var awakeDirty = false
     private var awakeFlushing = false
-
-    private var ranCommands: Set<UUID> = []
+    private var awakeSent: ContinuousClock.Instant?
+    /// What came of the iPhone's last commands. Saved: one that was refused must not run after a restart either.
+    private var answers: [LinkAnswer] = UserDefaults.standard.data(forKey: answersKey)
+        .flatMap { try? LinkCoding.decode([LinkAnswer].self, from: $0) } ?? []
+    private static let answersKept = 8
+    private static let answersKey = "phoneCommandAnswers"
+    /// When the newest command that ran was given. Saved: a command must not run again after a restart.
+    private static let newestCommandKey = "newestPhoneCommand"
 
     private let awakeLock = NSLock()
     private var awakeAssertion = IOPMAssertionID(kIOPMNullAssertionID)
@@ -306,7 +312,12 @@ final class PhoneLink {
             try LinkKeychain.save(try LinkCoding.encode(phone), service: Service.link, account: Account.phone)
             cachedPhone = phone
             phoneLoaded = true
+            // This iPhone knows nothing yet, and its clock is its own.
+            answers = []
+            awakeDirty = true
         }
+        UserDefaults.standard.removeObject(forKey: Self.newestCommandKey)
+        UserDefaults.standard.removeObject(forKey: Self.answersKey)
     }
 
     func unpair() {
@@ -383,13 +394,16 @@ final class PhoneLink {
 
     // MARK: Stay awake
 
-    func publishAwake(until: Date?) {
-        let gate=CLIServer.shared.updateAdmission
-        guard let permit=gate.admit() else{return}
+    /// The iPhone gets it at once, or when the next look at iCloud is allowed.
+    func publishAwake(_ state: LinkAwake) {
         lock.withLock {
-            awakeUntil = until
+            let at = awakeState.at
+            awakeState = state
+            awakeState.at = at
             awakeDirty = true
         }
+        let gate=CLIServer.shared.updateAdmission
+        guard let permit=gate.admit() else{return}
         guard LinkCloud.shared.isConfigured else {gate.finish(permit);return}
         Task.detached { [self] in
             defer{gate.finish(permit)}
@@ -407,18 +421,23 @@ final class PhoneLink {
 
     private func flushAwake() async {
         while true {
-            var until: Date?
-            let claimed: Bool = lock.withLock {
-                guard awakeDirty, !awakeFlushing, loadedPhone() != nil else { return false }
+            let claimed: LinkAwake? = lock.withLock {
+                guard awakeDirty, !awakeFlushing, loadedPhone() != nil else { return nil }
                 awakeDirty = false
                 awakeFlushing = true
-                until = awakeUntil
-                return true
+                awakeSent = .now
+                // The iPhone keeps the newest one, so a clock that was set back a little must not hold it up.
+                let now = Date()
+                awakeState.at = awakeState.isFromTheFuture(now: now) ? now : max(now, awakeState.at.addingTimeInterval(0.001))
+                var state = awakeState
+                state.zone = TimeZone.current.identifier
+                state.answers = answers
+                return state
             }
-            guard claimed else { return }
+            guard let claimed else { return }
             var failed = false
             do {
-                let signed = try LinkFlow.makeAwake(until: until, signer: try macSigner())
+                let signed = try LinkFlow.makeAwake(claimed, signer: try macSigner())
                 let cloud = self.cloud(for: phone)
                 let record = cloud.newRecord(Link.RecordType.awake, Link.awakeName)
                 record[Link.Field.payload] = signed.payload
@@ -464,7 +483,7 @@ final class PhoneLink {
         guard let permit=gate.admit() else{return}
         defer{gate.finish(permit)}
         refreshKeepAwake()
-        await flushAwake()
+        repeatAwake()
         if let phone,let mac=try? macSigner() {
             let cloud=self.cloud(for:phone)
             if let records=try? await listZone(cloud) {
@@ -472,6 +491,8 @@ final class PhoneLink {
                 await runCommands(in:records,phone:phone,cloud:cloud)
             }
         }
+        // After the commands: the iPhone takes a report without their answers for "it never got here".
+        await flushAwake()
     }
 
     private func listZone(_ cloud: LinkCloud) async throws -> [CKRecord] {
@@ -519,53 +540,100 @@ final class PhoneLink {
         }
     }
 
+    /// During a session, or while sleep is stuck off, the state is sent again now and then, so that the iPhone notices when this Mac is gone.
+    private func repeatAwake() {
+        lock.withLock {
+            // Asleep, a Mac can be awake for a moment without anyone noticing, and that is no session.
+            guard !asleep, awakeState.isRepeated() else { return }
+            if let awakeSent, awakeSent.duration(to: .now) < .seconds(Link.awakeRepeat) { return }
+            awakeDirty = true
+        }
+    }
+
     // MARK: Commands from the iPhone
 
     private func runCommands(in records: [CKRecord], phone: PairedPhone, cloud: LinkCloud) async {
+        // Going to sleep: later is soon enough, and by then a command may be too old.
+        guard !lock.withLock({ asleep }) else { return }
+        var commands: [LinkCommand] = []
         for record in records where record.recordType == Link.RecordType.command {
-            var command: LinkCommand?
             if let payload = record.data(Link.Field.payload), let signature = record.data(Link.Field.signature) {
                 do {
-                    command = try LinkFlow.checkCommand(payload: payload, signature: signature, phone: phone)
+                    commands.append(try LinkFlow.readCommand(payload: payload, signature: signature, phone: phone))
                 } catch {
                     NSLog("%@", "Keynod iPhone: dropped command that didn't verify: \(error)")
                 }
             }
             await cloud.delete([record.recordID.recordName])
-            guard let command, lock.withLock({ ranCommands.insert(command.id).inserted }) else { continue }
-            await perform(command.action)
         }
+        let defaults = UserDefaults.standard
+        let newest = (defaults.object(forKey: Self.newestCommandKey) as? TimeInterval).map(Date.init(timeIntervalSinceReferenceDate:))
+        let sorted = LinkCommand.sort(commands, after: newest, answered: Set(lock.withLock { answers.map(\.id) }),
+                                      changedHere: await StayAwake.shared.changedHere)
+        await answer(sorted.refused)
+        var sleeps = false
+        for command in sorted.run {
+            guard self.phone == phone else { return } // Unpaired meanwhile.
+            // The lid may have been closed since they were read, or someone sat down at this Mac.
+            if let result = command.refusal(changedHere: await StayAwake.shared.changedHere) {
+                await answer([LinkAnswer(id: command.id, result: result)])
+                continue
+            }
+            // Before it runs: twice would be worse than not at all.
+            defaults.set(command.at.timeIntervalSinceReferenceDate, forKey: Self.newestCommandKey)
+            let result = await perform(command)
+            await answer([LinkAnswer(id: command.id, result: result)])
+            switch command.action {
+            case "sleep": sleeps = result == LinkAnswer.done
+            case "awake-on", "awake-set": sleeps = false
+            default: break
+            }
+        }
+        guard sleeps else { return }
+        // Last, because this Mac can't answer once it sleeps. Another write may be on its way.
+        for _ in 0..<30 where lock.withLock({ awakeDirty || awakeFlushing }) { try? await Task.sleep(for: .milliseconds(100)) }
+        guard await StayAwake.shared.phase == .off else { return } // Someone started a session meanwhile.
+        Self.runTool("/usr/bin/pmset", ["sleepnow"])
     }
 
-    private func perform(_ action: String) async {
-        switch action {
+    /// Only the first answer to a command counts: a copy saved to iCloud again must not change it.
+    private func answer(_ new: [LinkAnswer]) async {
+        let isNew: Bool = lock.withLock {
+            let new = new.filter { one in !answers.contains { $0.id == one.id } }
+            guard !new.isEmpty else { return false }
+            answers = Array((answers + new).suffix(Self.answersKept))
+            UserDefaults.standard.set(try? LinkCoding.encode(answers), forKey: Self.answersKey)
+            awakeDirty = true
+            return true
+        }
+        if isNew { await flushAwake() }
+    }
+
+    /// Returns a `LinkAnswer` result. For "sleep" it only makes sure that the Mac can.
+    private func perform(_ command: LinkCommand) async -> String {
+        switch command.action {
         case "lock":
-            if !Self.lockScreen() { Self.runTool("/usr/bin/pmset", ["displaysleepnow"]) }
+            return ScreenLock.lock() ? LinkAnswer.done : LinkAnswer.failed
         case "sleep":
             // macOS refuses every sleep during a session, this one too.
-            guard await StayAwake.shared.end() else {
-                NSLog("Keynod iPhone: can't sleep, because sleep could not be turned back on")
-                return
+            guard await StayAwake.shared.letSleep() else {
+                NSLog("Keynod iPhone: can't sleep, because sleep is still turned off")
+                return LinkAnswer.failed
             }
-            Self.runTool("/usr/bin/pmset", ["sleepnow"])
+            return LinkAnswer.done
         case "awake-on":
-            // The phone can't show that the lid has to stay open, so there is no such session from here.
+            // From an iPhone that can't show that the lid has to stay open, so there is no such session from here.
             await MainActor.run { StayAwake.shared.turnOn(needsClosedLid: true) }
+            return LinkAnswer.done
         case "awake-off":
-            await MainActor.run { StayAwake.shared.turnOff() }
+            return await StayAwake.shared.end() ? LinkAnswer.done : LinkAnswer.failed
+        case "awake-set":
+            guard let until = command.until else { return LinkAnswer.badTime }
+            return await StayAwake.shared.set(until: until, allowsBattery: command.battery ?? false)
         default:
-            NSLog("%@", "Keynod iPhone: ignored unknown command (\(action.prefix(24)))")
+            NSLog("%@", "Keynod iPhone: ignored unknown command (\(command.action.prefix(24)))")
+            return LinkAnswer.failed
         }
-    }
-
-    private static func lockScreen() -> Bool {
-        guard let library = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY) else {
-            return false
-        }
-        defer { dlclose(library) }
-        guard let symbol = dlsym(library, "SACLockScreenImmediate") else { return false }
-        typealias LockScreen = @convention(c) () -> Int32
-        return unsafeBitCast(symbol, to: LockScreen.self)() == 0
     }
 
     private static func runTool(_ path: String, _ arguments: [String]) {

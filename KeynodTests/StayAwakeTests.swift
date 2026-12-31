@@ -31,12 +31,14 @@ final class StayAwakeTests: XCTestCase {
         var links: [FakeLink] = []
         var mark = FakeMark()
         var sleepOff: Bool? = false
-        var power = PowerReading(source: .charger)
+        var conditions = AwakeConditions(power: PowerReading(source: .charger, percent: 100))
+        var power: PowerReading { get { conditions.power } set { conditions.power = newValue } }
         var hasLid = true
         var hasSetupFile = true
         var holds: [FakeHold] = []
         var refusesHolds = false
         var startFails = false
+        var locks = 0
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         var uptime: TimeInterval = 5000
         var patience: TimeInterval = 90
@@ -55,7 +57,7 @@ final class StayAwakeTests: XCTestCase {
     private func make(_ mac: Mac = Mac()) -> (StayAwake, Mac) {
         let awake = StayAwake(world: .init(
             mark: mac.mark, isSleepOff: { mac.sleepOff }, hasLid: { mac.hasLid },
-            hasSetupFile: { mac.hasSetupFile }, power: { mac.power },
+            hasSetupFile: { mac.hasSetupFile }, conditions: { mac.conditions },
             holdAwake: { seconds in
                 if mac.refusesHolds { return nil }
                 mac.holds.append(FakeHold(seconds))
@@ -66,7 +68,7 @@ final class StayAwakeTests: XCTestCase {
                 let link = FakeLink(onEvent)
                 mac.links.append(link)
                 return link
-            }, patience: mac.patience, now: { mac.look() }, uptime: { mac.uptime }, defaults: mac.defaults))
+            }, lockScreen: { mac.locks += 1 }, patience: mac.patience, now: { mac.look() }, uptime: { mac.uptime }, defaults: mac.defaults))
         return (awake, mac)
     }
 
@@ -254,16 +256,170 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertTrue(awake.isSleepOffElsewhere)
     }
 
-    func testTheIPhoneSeesOnlySessionsThatOutlastAClosedLid() async throws {
+    // MARK: The iPhone
+
+    func testAnOlderIPhoneIsShownOnlyASessionThatOutlastsAClosedLid() async throws {
         let (awake, mac) = make()
         try awake.begin(.minutes(60))
-        XCTAssertNil(StayAwake.untilForPhone(awake.phase))
+        XCTAssertNil(StayAwake.report(awake.phase).sessionEnd(now: mac.now))
         await report(.notStarted(.needsSetup), mac.links[0])
-        XCTAssertNotNil(awake.until)
-        XCTAssertNil(StayAwake.untilForPhone(awake.phase))
+        XCTAssertNil(StayAwake.report(awake.phase).until, "all that an older iPhone reads")
+        XCTAssertEqual(StayAwake.report(awake.phase).lidOpenUntil, awake.until)
         try awake.begin(.minutes(60))
         await report(.on, mac.links[1])
-        XCTAssertEqual(StayAwake.untilForPhone(awake.phase), awake.until)
+        XCTAssertEqual(StayAwake.report(awake.phase).until, awake.until)
+        XCTAssertNil(StayAwake.report(awake.phase).lidOpenUntil)
+    }
+
+    func testTheIPhoneIsToldAboutTheBatteryAndAboutSleepThatIsStuck() async throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        try awake.begin(.minutes(60))
+        XCTAssertNil(StayAwake.report(awake.phase).battery)
+        try awake.begin(.minutes(60), allowsBattery: true)
+        XCTAssertEqual(StayAwake.report(awake.phase).battery, true)
+        XCTAssertEqual(StayAwake.report(.stuck(until: mac.now)).stuck, true)
+        XCTAssertNil(StayAwake.report(.off).stuck)
+        XCTAssertNil(StayAwake.report(.off).until)
+    }
+
+    func testTheIPhoneStartsASessionAndHearsWhatCameOfIt() async throws {
+        let (awake, mac) = make()
+        async let first = awake.set(until: mac.now.addingTimeInterval(3600), allowsBattery: false)
+        while mac.links.isEmpty { await Task.yield() }
+        await report(.on, mac.links[0])
+        let answer = await first
+        XCTAssertEqual(answer, LinkAnswer.done)
+        XCTAssertEqual(awake.until, mac.now.addingTimeInterval(3600))
+    }
+
+    func testTheIPhoneHearsWhyASessionDidNotStart() async throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        let anHour = mac.now.addingTimeInterval(3600)
+        func answer(until: Date? = nil, battery: Bool = false) async -> String {
+            await awake.set(until: until ?? anHour, allowsBattery: battery)
+        }
+        var result = await answer(until: mac.now.addingTimeInterval(-1))
+        XCTAssertEqual(result, LinkAnswer.late)
+        result = await answer(until: mac.now.addingTimeInterval(AwakePlan.longest + Link.clockSkew))
+        XCTAssertEqual(result, LinkAnswer.badTime, "the Mac checks the length itself")
+        XCTAssertNil(awake.session)
+        mac.power = PowerReading(source: .battery, percent: 80)
+        result = await answer()
+        XCTAssertEqual(result, LinkAnswer.unplugged)
+        mac.power = PowerReading(source: .battery, percent: AwakePlan.lowBattery)
+        result = await answer(battery: true)
+        XCTAssertEqual(result, LinkAnswer.batteryLow)
+        XCTAssertNil(awake.session)
+        mac.power = PowerReading(source: .battery, percent: 80)
+        result = await answer(battery: true)
+        XCTAssertEqual(result, LinkAnswer.done)
+        // The iPhone's clock is a little ahead.
+        result = await answer(until: mac.now.addingTimeInterval(AwakePlan.longest + 10), battery: true)
+        XCTAssertEqual(result, LinkAnswer.done)
+        XCTAssertEqual(awake.until, mac.now.addingTimeInterval(AwakePlan.longest))
+    }
+
+    /// The answer to the iPhone when the guard says nothing in time.
+    private func answerWithoutGuard(_ awake: StayAwake, _ mac: Mac, until end: Date, meanwhile: () throws -> Void = {}) async throws -> String {
+        let links = mac.links.count
+        async let answer = awake.set(until: end, allowsBattery: false)
+        while mac.links.count == links, awake.session?.until != end { await Task.yield() }
+        try meanwhile()
+        mac.uptime += 44
+        try await Task.sleep(nanoseconds: 500_000_000)
+        mac.uptime += 2
+        return await answer
+    }
+
+    func testAStartThatTheIPhoneHeardHadFailedDoesNotGoOn() async throws {
+        let (awake, mac) = make()
+        let anHour = mac.now.addingTimeInterval(3600)
+        var answer = try await answerWithoutGuard(awake, mac, until: anHour)
+        XCTAssertEqual(answer, LinkAnswer.failed, "the guard hangs")
+        XCTAssertNil(awake.session)
+        XCTAssertNil(StayAwake.report(awake.phase).sessionEnd(now: mac.now), "the iPhone doesn't get to see it as one that runs")
+        XCTAssertTrue(mac.held.isEmpty)
+        XCTAssertEqual(mac.links[0].sent.last, .stop)
+        XCTAssertNil(awake.changedHere, "nobody did anything at this Mac")
+        answer = await awake.set(until: anHour, allowsBattery: false)
+        XCTAssertEqual(answer, LinkAnswer.notOver)
+        // It answers after all.
+        await report(.on, mac.links[0])
+        XCTAssertNil(awake.session)
+        XCTAssertTrue(mac.held.isEmpty)
+        await report(.off(.stopped), mac.links[0])
+        XCTAssertEqual(awake.phase, .off)
+    }
+
+    func testAChangeThatTheIPhoneHeardHadFailedLeavesTheSessionAlone() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(30))
+        let answer = try await answerWithoutGuard(awake, mac, until: mac.now.addingTimeInterval(3600))
+        XCTAssertEqual(answer, LinkAnswer.failed)
+        XCTAssertNotNil(awake.session, "it was there before")
+    }
+
+    func testAStartThatSomeoneTookOverAtTheMacGoesOn() async throws {
+        let (awake, mac) = make()
+        let answer = try await answerWithoutGuard(awake, mac, until: mac.now.addingTimeInterval(3600)) { try awake.begin(.minutes(30)) }
+        XCTAssertEqual(answer, LinkAnswer.failed)
+        XCTAssertEqual(awake.session?.until, mac.now.addingTimeInterval(1800))
+    }
+
+    func testOnlyWhatSomeoneDoesAtThisMacCountsAsDoneHere() async throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        awake.turnOn(needsClosedLid: true)
+        XCTAssertNotNil(awake.session)
+        _ = await awake.set(until: mac.now.addingTimeInterval(3600), allowsBattery: false)
+        _ = await awake.end()
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertNil(awake.changedHere)
+        XCTAssertThrowsError(try awake.begin(.minutes(0)))
+        XCTAssertNil(awake.changedHere)
+
+        try awake.begin(.minutes(60))
+        XCTAssertEqual(awake.changedHere, mac.now)
+        mac.pass(60)
+        try awake.begin(.minutes(30))
+        XCTAssertEqual(awake.changedHere, mac.now)
+        let changed = mac.now
+        mac.pass(1800)
+        awake.tick() // It ends by itself.
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertEqual(awake.changedHere, changed)
+        awake.turnOff()
+        XCTAssertEqual(awake.changedHere, mac.now)
+        mac.pass(1)
+        awake.restoreNormalSleep()
+        XCTAssertEqual(awake.changedHere, mac.now)
+    }
+
+    func testWhatSomeoneDidHereIsRememberedAfterARestartOfKeynod() async throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        awake.stop()
+        XCTAssertNil(awake.changedHere, "nothing was ended")
+        try awake.begin(.minutes(60))
+        mac.pass(10)
+        awake.stop() // Quitting ends the session.
+        let (again, _) = make(mac)
+        again.start()
+        XCTAssertEqual(again.changedHere, mac.now)
+    }
+
+    func testSleepFromTheIPhoneNeedsAMacThatCanSleep() async {
+        let (awake, mac) = make()
+        var canSleep = await awake.letSleep()
+        XCTAssertTrue(canSleep)
+        mac.sleepOff = true // By another app.
+        canSleep = await awake.letSleep()
+        XCTAssertFalse(canSleep)
+        mac.sleepOff = false
+        canSleep = await awake.letSleep()
+        XCTAssertTrue(canSleep)
     }
 
     // MARK: With and without a lid
@@ -431,6 +587,78 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertNotNil(awake.until, "the next one at the Mac may")
     }
 
+    // MARK: On battery
+
+    func testBatteryIsAllowedForOneSessionOnly() async throws {
+        let (awake, mac) = make()
+        mac.power = PowerReading(source: .battery, percent: 80)
+        XCTAssertThrowsError(try awake.begin(.minutes(60))) { XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.unplugged)) }
+        try awake.begin(.minutes(60), allowsBattery: true)
+        guard case .start(_, _, _, let rules)? = mac.links[0].sent.first else { return XCTFail("no start") }
+        XCTAssertTrue(rules.allowsBattery)
+        await report(.on, mac.links[0])
+        XCTAssertEqual(awake.session?.allowsBattery, true)
+        awake.turnOff()
+        await report(.off(.stopped), mac.links[0])
+        XCTAssertThrowsError(try awake.begin(.minutes(60)))
+        awake.turnOn()
+        XCTAssertEqual(awake.phase, .off, "the iPhone's button needs a charger")
+    }
+
+    func testExtendingKeepsTheChoice() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60), allowsBattery: true)
+        await report(.on, mac.links[0])
+        mac.power = PowerReading(source: .battery, percent: 50)
+        try awake.begin(.minutes(120))
+        XCTAssertEqual(mac.links[0].sent.last, .change(deadline: mac.now.addingTimeInterval(7200), seconds: 7200, rules: AwakeRules(allowsBattery: true)))
+        XCTAssertThrowsError(try awake.begin(.minutes(30), allowsBattery: false), "that would end it") {
+            XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.unplugged))
+        }
+        XCTAssertEqual(awake.session?.allowsBattery, true)
+        XCTAssertEqual(mac.held.map(\.seconds), [7200])
+    }
+
+    func testALowBatteryEndsItWithoutAGuardToo() async throws {
+        let (awake, mac) = make()
+        mac.power = PowerReading(source: .battery, percent: 25)
+        try awake.begin(.minutes(60), allowsBattery: true)
+        await report(.notStarted(.needsSetup), mac.links[0])
+        awake.tick()
+        XCTAssertNotNil(awake.session)
+        mac.power.percent = 20
+        awake.tick()
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertEqual(awake.notice, "Ended: battery low")
+    }
+
+    func testHeatEndsItWithoutAGuardToo() throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        try awake.begin(.minutes(60))
+        mac.conditions.heat = .critical
+        awake.tick()
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertEqual(awake.notice, "Ended: the Mac got too hot")
+    }
+
+    func testTheNextGuardMayUseTheBatteryToo() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60), allowsBattery: true)
+        await report(.on, mac.links[0])
+        mac.mark.exists = true
+        await report(nil, mac.links[0])
+        guard case .start(_, _, _, let rules)? = mac.links[1].sent.first else { return XCTFail("no start") }
+        XCTAssertTrue(rules.allowsBattery)
+    }
+
+    func testAHotMacStartsNothing() {
+        let (awake, mac) = make()
+        mac.conditions.heat = .critical
+        XCTAssertThrowsError(try awake.begin(.minutes(60))) { XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.hot)) }
+        XCTAssertTrue(mac.links.isEmpty && mac.holds.isEmpty)
+    }
+
     // MARK: Power during a session
 
     func testUnpluggingEndsItWithoutAGuardToo() throws {
@@ -526,6 +754,16 @@ final class StayAwakeTests: XCTestCase {
         await wait(until: awake.phase == .off)
     }
 
+    func testAllowingTheBatteryDuringASessionCounts() throws {
+        let (awake, mac) = make()
+        mac.hasLid = false
+        try awake.begin(.minutes(60))
+        try awake.begin(.minutes(60), allowsBattery: true)
+        mac.power = PowerReading(source: .battery, percent: 80)
+        awake.tick()
+        XCTAssertNotNil(awake.session)
+    }
+
     func testARefusedExtensionLeavesTheSessionAlone() throws {
         let (awake, mac) = make()
         mac.hasLid = false
@@ -556,6 +794,72 @@ final class StayAwakeTests: XCTestCase {
         awake.turnOff()
         XCTAssertNil(awake.notice)
         XCTAssertNil(awake.ended, "nothing to say about an end that was asked for")
+    }
+
+    // MARK: Closing the lid
+
+    func testClosingTheLidLocksTheScreenOnceEachTime() async {
+        let (awake, mac) = make()
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        awake.tick()
+        XCTAssertEqual(mac.locks, 0)
+        mac.conditions.isLidClosed = true
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        awake.tick()
+        XCTAssertEqual(mac.locks, 1, "someone may have unlocked it from afar")
+        mac.conditions.isLidClosed = false
+        mac.conditions.closedLidWantsSleep = false
+        awake.tick()
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 2)
+        XCTAssertNotNil(awake.session)
+    }
+
+    func testAQuickLookDoesNotLeaveAClosedMacUnlocked() async {
+        let (awake, mac) = make()
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 1)
+        // From afar, with the lid still closed.
+        awake.screenWasUnlocked()
+        awake.tick()
+        XCTAssertEqual(mac.locks, 1)
+        // Opened, unlocked and closed again between two looks at the lid.
+        mac.conditions.closedLidWantsSleep = false
+        awake.screenWasUnlocked()
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 2)
+    }
+
+    func testAClosedMacThatDrivesADisplayIsNotLocked() async {
+        let (awake, mac) = make()
+        awake.turnOn()
+        await report(.on, mac.links[0])
+        mac.conditions.isLidClosed = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 0, "without a session it wouldn't sleep either")
+    }
+
+    func testAMacThatFallsAsleepWhenClosedLocksByItself() async {
+        let (awake, mac) = make()
+        awake.turnOn()
+        mac.conditions.closedLidWantsSleep = true
+        awake.tick()
+        XCTAssertEqual(mac.locks, 0, "nothing covers the lid yet")
+        await report(.on, mac.links[0])
+        XCTAssertEqual(mac.locks, 1)
+        let (other, second) = make()
+        other.turnOn()
+        await report(.notStarted(.needsSetup), second.links[0])
+        second.conditions.closedLidWantsSleep = true
+        other.tick()
+        XCTAssertEqual(second.locks, 0)
     }
 
     // MARK: The menu bar
@@ -865,31 +1169,55 @@ final class StayAwakeTests: XCTestCase {
     /// Both look at the clock at the end of a session, and either can be first.
     func testAClosedMacSleepsAtTheEndWhoeverSeesItFirst() async throws {
         for isGuardFirst in [true, false] {
-            let mac = Mac(), sleep = FakeSleep()
-            var links: [RealLink] = []
-            let awake = StayAwake(world: .init(
-                mark: mac.mark, isSleepOff: { sleep.isSleepOff }, hasLid: { true }, hasSetupFile: { true }, power: { mac.power },
-                holdAwake: { FakeHold($0) },
-                startGuard: { onEvent in
-                    links.append(RealLink(AwakeGuardCore(world: .init(
-                        sleep: sleep, mark: mac.mark, power: { mac.power }, takeLock: { _ in true }, dropLock: {}, now: { mac.now },
-                        uptime: { mac.uptime }, pause: { mac.pass($0) }, report: onEvent))))
-                    return links[links.count - 1]
-                }, now: { mac.now }, uptime: { mac.uptime }, defaults: mac.defaults))
-            try awake.begin(.minutes(1))
-            await wait(until: awake.session?.lid == .covered)
-            XCTAssertEqual(sleep.isSleepOff, true)
+            let (mac, sleep, awake, core) = try await together(.minutes(1))
             mac.pass(60)
-            if isGuardFirst { links[0].core.tick() }
+            if isGuardFirst { core.tick() }
             awake.tick()
-            links[0].core.tick()
+            core.tick()
             await wait(until: awake.phase == .off)
             XCTAssertEqual(sleep.isSleepOff, false)
             XCTAssertEqual(sleep.sleeps, 0, "the iPhone hears of it first")
             mac.pass(AwakeGuardCore.sleepDelay)
-            links[0].core.tick()
+            core.tick()
             XCTAssertEqual(sleep.sleeps, 1, isGuardFirst ? "the guard was first" : "Keynod was first")
         }
+    }
+
+    /// A display on a charger keeps a closed Mac awake, but not one that is too hot. macOS asks for that sleep only once.
+    func testAMacThatIsTooHotSleepsWhoeverSeesItFirst() async throws {
+        for isGuardFirst in [true, false] {
+            let (mac, sleep, awake, core) = try await together(.minutes(60))
+            sleep.closedLidWantsSleep = false
+            mac.pass(10)
+            mac.conditions.isLidClosed = true
+            mac.conditions.heat = .critical
+            if isGuardFirst { core.tick() }
+            awake.tick()
+            core.tick()
+            await wait(until: awake.phase == .off)
+            XCTAssertEqual(awake.notice, "Ended: the Mac got too hot")
+            mac.pass(AwakeGuardCore.sleepDelay)
+            core.tick()
+            XCTAssertEqual(sleep.sleeps, 1, isGuardFirst ? "the guard was first" : "Keynod was first")
+        }
+    }
+
+    private func together(_ plan: AwakePlan) async throws -> (mac: Mac, sleep: FakeSleep, awake: StayAwake, core: AwakeGuardCore) {
+        let mac = Mac(), sleep = FakeSleep()
+        var links: [RealLink] = []
+        let awake = StayAwake(world: .init(
+            mark: mac.mark, isSleepOff: { sleep.isSleepOff }, hasLid: { true }, hasSetupFile: { true }, conditions: { mac.conditions },
+            holdAwake: { FakeHold($0) },
+            startGuard: { onEvent in
+                links.append(RealLink(AwakeGuardCore(world: .init(
+                    sleep: sleep, mark: mac.mark, conditions: { mac.conditions }, takeLock: { _ in true }, dropLock: {}, now: { mac.now },
+                    uptime: { mac.uptime }, pause: { mac.pass($0) }, report: onEvent))))
+                return links[links.count - 1]
+            }, lockScreen: {}, now: { mac.now }, uptime: { mac.uptime }, defaults: mac.defaults))
+        try awake.begin(plan)
+        await wait(until: awake.session?.lid == .covered)
+        XCTAssertEqual(sleep.isSleepOff, true)
+        return (mac, sleep, awake, links[0].core)
     }
 
     // MARK: The guard is gone
