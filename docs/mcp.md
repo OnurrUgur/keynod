@@ -153,6 +153,12 @@ The server starts the app only when it needs it. Local tool setup does not grant
 | `run_with_secrets` | Runs `command` (an array: program, then arguments; no shell) with `env` and `files` filled from Keynod. Optional `cwd` and `timeout_seconds` (default 300, at most 3600). |
 | `mapping_status` | Which `keynod.toml` applies to a folder, what it maps, and whether you allowed it (in a git worktree, also through its main checkout). |
 
+### Naming secrets
+
+`list_secrets` returns metadata, not values: titles, ids, tags, descriptions and field names. That metadata is not confidential — a connected agent sees it, so treat a name the way you would treat anything else that can end up in a chat transcript.
+
+Pick names that help you find the right secret without saying more than that, like `OpenAI/Key` or `Billing test/Key`. Keep customer identifiers, sensitive project names, account numbers and any part of the value itself out of titles, descriptions, tags and field names. The value stays concealed either way; the name is the part the agent sees.
+
 ### What none of them do
 
 - **Return a value.** `list_secrets` returns no value at all, not even a plain (non-concealed) field. A key that Key Catcher recognises in a description is replaced before it is listed or searched.
