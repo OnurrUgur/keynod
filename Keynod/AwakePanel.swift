@@ -39,6 +39,8 @@ struct AwakePanel: View {
             if awake.session == nil {
                 stopChanging()
                 form.allowsBattery = true
+            } else if isChanging, let end = awake.session?.until {
+                form.current = end // The iPhone may have picked another one meanwhile.
             }
         }
         .onChange(of: awake.setup) { old, setup in
@@ -57,7 +59,7 @@ struct AwakePanel: View {
                     .accessibilityLabel("The last session: \(ended.why), \(AwakeText.day(ended.at, now: Date()))")
             }
             picker
-            setup
+            if awake.hasLid { setup }
         case .on(let session):
             if session.lid == .asking {
                 if awake.setup == .asking { setup } else { wait("Starting\u{2026}") }
@@ -252,7 +254,7 @@ struct AwakePanel: View {
     @ViewBuilder private var elsewhere: some View {
         warning("Sleep is turned off on this Mac, but not by Keynod. Another app may be keeping it awake, or an earlier version of Keynod didn\u{2019}t turn sleep back on. While it is off, the Mac stays awake with the lid closed too, also on battery.")
         if case .missing(.needsSetup?) = awake.setup {
-            note("Keynod can\u{2019}t turn it back on without the setup below. You can do it yourself in Terminal:")
+            note("Keynod can\u{2019}t turn it back on without \(awake.hasLid ? "the setup below" : "an administrator"). You can do it yourself in Terminal:")
             code("sudo pmset -a disablesleep 0")
         }
         HStack {

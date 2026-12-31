@@ -179,10 +179,13 @@ final class PhoneLink {
     private var cachedMode: LinkMode?
     private var modeLoaded = false
 
-    private var awakeState = LinkAwake(until: nil, at: .distantPast)
+    /// Nil until Stay Awake knows it. Sleep may still be off from an earlier run of Keynod, and an answer mustn't say "off" then.
+    private var awakeState: LinkAwake?
     private var awakeDirty = false
     private var awakeFlushing = false
     private var awakeSent: ContinuousClock.Instant?
+    /// The time zone that was sent last.
+    private var awakeZone: String?
     /// What came of the iPhone's last commands. Saved: one that was refused must not run after a restart either.
     private var answers: [LinkAnswer] = UserDefaults.standard.data(forKey: answersKey)
         .flatMap { try? LinkCoding.decode([LinkAnswer].self, from: $0) } ?? []
@@ -397,9 +400,9 @@ final class PhoneLink {
     /// The iPhone gets it at once, or when the next look at iCloud is allowed.
     func publishAwake(_ state: LinkAwake) {
         lock.withLock {
-            let at = awakeState.at
+            let at = awakeState?.at ?? .distantPast
             awakeState = state
-            awakeState.at = at
+            awakeState?.at = at
             awakeDirty = true
         }
         let gate=CLIServer.shared.updateAdmission
@@ -422,15 +425,16 @@ final class PhoneLink {
     private func flushAwake() async {
         while true {
             let claimed: LinkAwake? = lock.withLock {
-                guard awakeDirty, !awakeFlushing, loadedPhone() != nil else { return nil }
+                guard awakeDirty, !awakeFlushing, var state = awakeState, loadedPhone() != nil else { return nil }
                 awakeDirty = false
                 awakeFlushing = true
                 awakeSent = .now
                 // The iPhone keeps the newest one, so a clock that was set back a little must not hold it up.
                 let now = Date()
-                awakeState.at = awakeState.isFromTheFuture(now: now) ? now : max(now, awakeState.at.addingTimeInterval(0.001))
-                var state = awakeState
+                state.at = state.isFromTheFuture(now: now) ? now : max(now, state.at.addingTimeInterval(0.001))
+                awakeState = state
                 state.zone = TimeZone.current.identifier
+                awakeZone = state.zone
                 state.answers = answers
                 return state
             }
@@ -541,10 +545,13 @@ final class PhoneLink {
     }
 
     /// During a session, or while sleep is stuck off, the state is sent again now and then, so that the iPhone notices when this Mac is gone.
+    /// And once after a trip: the iPhone shows this Mac's time next to its own while they differ.
     private func repeatAwake() {
         lock.withLock {
             // Asleep, a Mac can be awake for a moment without anyone noticing, and that is no session.
-            guard !asleep, awakeState.isRepeated() else { return }
+            guard !asleep else { return }
+            if let awakeZone, awakeZone != TimeZone.current.identifier { return awakeDirty = true }
+            guard awakeState?.isRepeated() == true else { return }
             if let awakeSent, awakeSent.duration(to: .now) < .seconds(Link.awakeRepeat) { return }
             awakeDirty = true
         }

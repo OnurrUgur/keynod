@@ -211,6 +211,8 @@ final class PhoneModel: ObservableObject {
         for (mac, records) in zones {
             adoptMode(from: records, mac: mac)
             adoptAwake(from: records, mac: mac)
+            let awake = state(of: mac).awake
+            talk(with: mac) { $0.giveUp(awake, seen: seenNow) }
             await readRequests(in: records, of: mac, open: &open, present: &present)
         }
         let isKept = { (key: RequestKey) in present.contains(key) || unread.contains(key.zone) }
