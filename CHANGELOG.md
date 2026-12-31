@@ -35,7 +35,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 - MCP setup for Grok Build. ([docs/mcp.md](docs/mcp.md), [#85](https://github.com/OnurrUgur/keynod/pull/85), by [@devkappiushon](https://github.com/devkappiushon))
 - The README's list of keys that Key Catcher recognises matches its rules. ([#88](https://github.com/OnurrUgur/keynod/pull/88), by [@Jalmusta](https://github.com/Jalmusta))
 - The contributor notes cover the in-app updates of 0.6. ([#95](https://github.com/OnurrUgur/keynod/pull/95), by [@sapeya-dev](https://github.com/sapeya-dev))
-- How to name secrets so that an agent finds the right one with `list_secrets`. ([docs/mcp.md](docs/mcp.md), [#106](https://github.com/OnurrUgur/keynod/pull/106), by [@Saksham576](https://github.com/Saksham576))
+- How to name secrets, since a connected agent sees their names through `list_secrets`. ([docs/mcp.md](docs/mcp.md), [#106](https://github.com/OnurrUgur/keynod/pull/106), by [@Saksham576](https://github.com/Saksham576))
 - Tests for the limits of the output that the MCP server captures. ([#107](https://github.com/OnurrUgur/keynod/pull/107), by [@alapha888](https://github.com/alapha888))
 
 Thank you to everyone who contributed to this version: [@devkappiushon](https://github.com/devkappiushon), [@Jalmusta](https://github.com/Jalmusta), [@sapeya-dev](https://github.com/sapeya-dev), [@Saksham576](https://github.com/Saksham576) and [@alapha888](https://github.com/alapha888).
