@@ -2,7 +2,7 @@ import Foundation
 
 /// What the Mac is like right now, as far as a session cares.
 struct AwakeConditions: Equatable {
-    /// As macOS sums it up for apps.
+    /// As macOS sums it up for apps. Long work alone makes it serious, so only critical ends a session.
     enum Heat: Int { case normal, serious, critical }
 
     var power: PowerReading
@@ -37,18 +37,15 @@ struct AwakeRules: Codable, Equatable {
         case .battery, .unknown:
             // Not knowing how much is left is no reason to go on.
             guard let percent = now.power.percent else { return .powerUnknown }
-            if percent <= Self.lowBattery { return .batteryLow }
-            // Closed and off the charger: most likely in a bag.
-            return now.heat == .serious && now.isLidClosed ? .hot : nil
+            return percent <= Self.lowBattery ? .batteryLow : nil
         }
     }
 
-    /// Why a running session ends now, or nil. A reading that failed, or something that may pass, has to come twice in a row.
+    /// Why a running session ends now, or nil. A reading that failed, or a charger that doesn't charge, has to come twice in a row.
     func ends(_ now: AwakeConditions, before: AwakeConditions?) -> Stop? {
         if isRunningEmpty(now), let before, isRunningEmpty(before) { return .batteryLow }
         guard let stop = stopsStart(now) else { return nil }
-        let isSure = stop != .powerUnknown && (stop != .hot || now.heat == .critical)
-        return isSure || before.flatMap(stopsStart) == stop ? stop : nil
+        return stop != .powerUnknown || before.flatMap(stopsStart) == stop ? stop : nil
     }
 
     /// No reason not to start: charging takes a moment to begin.

@@ -36,7 +36,7 @@ The Mac decides, with the same limits as for a session started there, and answer
 - **On a charger** by default: on battery a session doesn't start, and unplugging ends it. When macOS doesn't say whether a charger is connected, Keynod doesn't assume one, and says that it can't tell. A desktop Mac always counts as connected, except while a UPS runs it.
 - **On battery** when you turn on **Allow on battery**. That counts for one session, and Keynod doesn't remember it. Unplugged, it doesn't start at 20% or less, and it ends at 20%, or when macOS doesn't say how full the battery is.
 - **On a charger that is too weak**, a session ends when the battery is at 10% and doesn't charge.
-- **A hot Mac** ends any session once macOS calls the heat critical. On battery with the lid closed, one step earlier: the Mac may be in a bag.
+- **A hot Mac** ends any session once macOS calls the heat critical, whatever the power source and the lid. A Mac that is only warm from long work goes on.
 
 These limits matter because macOS, while sleep is turned off for a closed lid, also skips the sleep it would force on a Mac that is overheating or has an empty battery. They are no promise that a closed Mac stays cool. It needs room for air: don't carry it in a bag while Stay Awake is on.
 
