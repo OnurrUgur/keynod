@@ -116,6 +116,8 @@ final class AwakeGuardCore {
     /// Until when that keeps this one from saying that sleep is back on.
     private var doubtEnd: TimeInterval = 0
     private var skipsSleep = false
+    /// The mark is still there after this session, so it isn't the sign of a new one.
+    private var leftMark = false
 
     init(world: AwakeGuardWorld) { self.world = world }
 
@@ -218,7 +220,7 @@ final class AwakeGuardCore {
         case .leaving(let end, let tries, let next):
             guard world.uptime() >= next else { return }
             // A new session may have begun meanwhile: its mark is there first. Or the lid was opened.
-            guard !world.mark.exists, world.sleep.isSleepOff != true, wantsSleep(after: end),
+            guard leftMark || !world.mark.exists, world.sleep.isSleepOff != true, wantsSleep(after: end),
                   !world.sleep.sleepNow(), tries > 1 else { return phase = .done }
             phase = .leaving(end, tries: tries - 1, next: world.uptime() + 1)
         }
@@ -303,17 +305,19 @@ final class AwakeGuardCore {
         switch result {
         case .done: settles(on: false) && !world.sleep.hasUnfinishedCommand
         // Nothing was changed by it. Sleep can be on all the same, for example when nothing ever turned it off.
-        case .refused, .failed: world.sleep.isSleepOff == false && !world.sleep.hasUnfinishedCommand
+        case .refused: world.sleep.isSleepOff == false && !world.sleep.hasUnfinishedCommand
+        // What the command before it did may still be on its way, and nothing would undo it.
+        case .failed: !settles(on: true) && world.sleep.isSleepOff == false && !world.sleep.hasUnfinishedCommand
         }
     }
 
     private func settles(on off: Bool) -> Bool {
-        let end = world.uptime() + Self.settling
-        while world.sleep.isSleepOff != off {
-            guard world.uptime() < end else { return false }
+        // Looks, not seconds: someone may close the lid in this moment, and the Mac sleeps through them.
+        for _ in 0..<Int(Self.settling * 10) {
+            if world.sleep.isSleepOff == off { return true }
             world.pause(0.1)
         }
-        return true
+        return world.sleep.isSleepOff == off
     }
 
     private func finish(_ end: AwakeGuard.End) {
@@ -322,6 +326,7 @@ final class AwakeGuardCore {
         // Keynod may have seen the heat first: then this guard only heard "stop".
         let why = world.conditions().heat == .critical ? .hot : end
         let sleeps = !skipsSleep && end != .signal && end != .turnedOnElsewhere && wantsSleep(after: why)
+        leftMark = world.mark.exists
         phase = sleeps ? .leaving(why, tries: 3, next: world.uptime() + Self.sleepDelay) : .done
         // The next session doesn't have to wait for that, and stops it.
         world.dropLock()

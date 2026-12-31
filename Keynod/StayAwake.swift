@@ -72,10 +72,12 @@ final class StayAwake: ObservableObject {
         case .ending(let until), .stuck(let until): until
         }
     }
-    /// What the iPhone gets to know. `at` and the answers are added when it is sent.
-    nonisolated static func report(_ phase: Phase) -> LinkAwake {
+    /// What the iPhone gets to know. `at` and the answers are added when it is sent. Nil while sleep may still be off
+    /// from an earlier run of Keynod: "off" would be too early, so the last report stays until it is known.
+    nonisolated static func report(_ phase: Phase) -> LinkAwake? {
         var state = LinkAwake(until: until(phase), at: .distantPast)
         switch phase {
+        case .ending(until: nil): return nil
         case .off, .ending: break
         case .on(let session):
             if case .mustStayOpen = session.lid { (state.until, state.lidOpenUntil) = (nil, session.until) }
@@ -110,8 +112,11 @@ final class StayAwake: ObservableObject {
     }
     var session: Session? { if case .on(let session) = phase { session } else { nil } }
     var isStuck: Bool { if case .stuck = phase { true } else { false } }
-    var untilText: String? { until.map { AwakeText.clock($0) } }
-    var needsSetup: Bool { if case .missing = setup { true } else { false } }
+    /// With the day when the same time comes twice before the end.
+    var untilText: String? {
+        until.map { $0.timeIntervalSince(world.now()) < 24 * 3600 ? AwakeText.clock($0) : AwakeText.day($0, now: world.now()) }
+    }
+    var needsSetup: Bool { if hasLid, case .missing = setup { true } else { false } }
     /// Why the Mac's power or heat doesn't allow a session now.
     func problem(allowsBattery: Bool) -> AwakeRules.Stop? { AwakeRules(allowsBattery: allowsBattery).stopsStart(world.conditions()) }
     /// Only then is there a choice to offer.
@@ -158,6 +163,8 @@ final class StayAwake: ObservableObject {
     private(set) lazy var hasLid = world.hasLid()
     private var rules = AwakeRules()
     private var hold: AwakeHold?
+    /// The end that was picked. The session shows an earlier one while the Mac's clock is behind.
+    private var deadline = Date.distantPast
     /// When the session is over on the clock that can't be set.
     private var uptimeEnd: TimeInterval = 0
     private var lastConditions: AwakeConditions?
@@ -171,6 +178,8 @@ final class StayAwake: ObservableObject {
     private var setupNumber = 0
     /// Why the session ends, to show once it is over.
     private var endNotice: String?
+    /// The guard couldn't begin or go on with a session that wasn't over.
+    private var isCutShort = false
     /// When someone at this Mac last started, changed or ended a session. What was asked for on an iPhone before
     /// that, and arrives later, is out of date. Saved: Keynod may be opened again in between.
     private(set) var changedHere: Date? {
@@ -234,7 +243,7 @@ final class StayAwake: ObservableObject {
         }
         guard link?.waitUntilOver(5) == true, !(world.mark.exists && world.isSleepOff() != false) else {
             NSLog("Keynod stay awake: could not turn sleep back on before quitting")
-            if !isStuck { isStuckNow() }
+            isStuckNow()
             if link != nil { expectAnAnswer() } // For someone who doesn't quit after all.
             return false
         }
@@ -266,6 +275,7 @@ final class StayAwake: ObservableObject {
         guard let newHold = world.holdAwake(seconds) else { throw StartProblem.failed }
         hold?.release()
         hold = newHold
+        deadline = end
         uptimeEnd = world.uptime() + seconds
         lastConditions = conditions
         self.rules = rules
@@ -281,12 +291,13 @@ final class StayAwake: ObservableObject {
         notice = nil
         ended = nil
         isSleepOffElsewhere = false
+        lockIfClosed(conditions) // The next look is put off by this.
         watch()
         if let link {
             link.send(.change(deadline: end, seconds: seconds, rules: rules))
         } else if hasLid, setup != .asking { // The answer to that starts one.
             // Also for a session that runs without one: the setup may be done by now.
-            startGuard(until: end)
+            startGuard()
         }
     }
 
@@ -386,21 +397,22 @@ final class StayAwake: ObservableObject {
     private var isOffAgain: Bool { phase == .off && world.mark.exists && world.isSleepOff() == true }
 
     /// Every few seconds during a session. A guard ends it by the same rules, also when Keynod hangs.
+    /// Also while sleep is stuck off, for the lid.
     func tick() {
-        guard var session else { return }
         let conditions = world.conditions()
         defer { lastConditions = conditions }
         lockIfClosed(conditions)
-        if world.now() >= session.until || world.uptime() >= uptimeEnd {
+        guard var session else { return watch() }
+        if world.now() >= deadline || world.uptime() >= uptimeEnd {
             quit()
         } else if let stop = rules.ends(conditions, before: lastConditions) {
             endNotice = Self.notice(.init(stop))
             quit()
         } else {
             // Someone set the Mac's clock back. The session doesn't get longer, so its end is earlier on that clock,
-            // and more time is added to that one.
-            let end = world.now().addingTimeInterval(uptimeEnd - world.uptime())
-            if session.until.timeIntervalSince(end) > 5 {
+            // and more time is added to that one. Once the clock is right again, so is the end.
+            let end = min(deadline, world.now().addingTimeInterval(uptimeEnd - world.uptime()))
+            if abs(session.until.timeIntervalSince(end)) > 5 {
                 session.until = end
                 phase = .on(session)
             }
@@ -412,7 +424,7 @@ final class StayAwake: ObservableObject {
     /// instead, and whoever opens the lid would find everything open. Once each time the lid is closed.
     private func lockIfClosed(_ conditions: AwakeConditions) {
         guard conditions.closedLidWantsSleep else { return isLockedForLid = false }
-        guard !isLockedForLid, session?.lid == .covered else { return }
+        guard !isLockedForLid, session?.lid == .covered || isStuck else { return }
         isLockedForLid = true
         world.lockScreen()
     }
@@ -438,9 +450,9 @@ final class StayAwake: ObservableObject {
     /// Tries the rule. During a session that needs an open lid, a rule that is there now covers the lid too.
     func checkSetup() {
         guard link == nil, hasLid else { return }
-        if let session {
+        if session != nil {
             setup = .checking
-            startGuard(until: session.until)
+            startGuard()
         } else if phase == .off {
             setup = .checking
             run { $0.send(.check) }
@@ -476,12 +488,12 @@ final class StayAwake: ObservableObject {
 
     // MARK: The guard
 
-    private func startGuard(until end: Date) {
-        run { $0.send(.start(version: AwakeGuard.version, deadline: end, seconds: timeLeft(end), rules: rules)) }
+    private func startGuard() {
+        run { $0.send(.start(version: AwakeGuard.version, deadline: deadline, seconds: timeLeft, rules: rules)) }
     }
 
     /// By both clocks.
-    private func timeLeft(_ end: Date) -> TimeInterval { min(end.timeIntervalSince(world.now()), uptimeEnd - world.uptime()) }
+    private var timeLeft: TimeInterval { min(deadline.timeIntervalSince(world.now()), uptimeEnd - world.uptime()) }
 
     private func restore() {
         // Still awake until it worked, for the iPhone too.
@@ -546,16 +558,17 @@ final class StayAwake: ObservableObject {
             goOnWithoutGuard(problem)
         case .stuck(let problem)?:
             if problem == .needsSetup { setup = .missing(problem) }
+            if session != nil, timeLeft > 1 { isCutShort = true }
             isStuckNow()
         case .off(let end)?:
             NSLog("%@", "Keynod stay awake: sleep is back on (\(end.rawValue))")
             if needsSetup || setup == .checking { setup = .unknown }
-            if end == .deadline, let session, timeLeft(session.until) > 1 {
+            if end == .deadline, session != nil, timeLeft > 1 {
                 // It got another end while the guard was already ending it.
                 dropLink()
-                return startGuard(until: session.until)
+                return startGuard()
             }
-            endNotice = endNotice ?? Self.notice(end)
+            endNotice = endNotice ?? Self.notice(end) ?? (isCutShort ? Self.problemNotice : nil)
             finish()
         case nil:
             guardIsGone()
@@ -588,9 +601,9 @@ final class StayAwake: ObservableObject {
             return
         }
         NSLog("Keynod stay awake: the guard is gone")
-        if let session, session.lid == .covered, restarts == 0, timeLeft(session.until) > 0 {
+        if let session, session.lid == .covered, restarts == 0, timeLeft > 0 {
             restarts = 1
-            startGuard(until: session.until)
+            startGuard()
         } else {
             undo()
         }
@@ -600,7 +613,7 @@ final class StayAwake: ObservableObject {
     private func undo() {
         dropLink()
         guard world.mark.exists || restoresAnyones else { return goOnWithoutGuard(.failed) }
-        if session != nil { endNotice = "Ended by a problem" }
+        if session != nil { endNotice = Self.problemNotice }
         letGo()
         restarts += 1
         guard restarts > 2 else { return restore() }
@@ -617,8 +630,10 @@ final class StayAwake: ObservableObject {
     }
 
     private func isStuckNow() {
-        letGo()
+        // A guard says it again every few seconds, which must not put off the next look at the lid.
+        if !isStuck { letGo() }
         phase = .stuck(until: until)
+        if timer == nil { watch() }
         notice = nil
         answer(false)
     }
@@ -653,6 +668,7 @@ final class StayAwake: ObservableObject {
             showNotice(endNotice, for: nil)
         }
         endNotice = nil
+        isCutShort = false
         lookElsewhere()
         guard phase == .off else { return } // Sleep is off again already.
         answer(true)
@@ -678,8 +694,8 @@ final class StayAwake: ObservableObject {
     }
 
     private func watch() {
-        guard let session else { return }
-        let left = min(session.until.timeIntervalSince(world.now()), uptimeEnd - world.uptime())
+        guard session != nil || isStuck else { return }
+        let left = isStuck ? AwakeGuardCore.tick : timeLeft
         timer?.invalidate()
         let timer = Timer(timeInterval: max(0.05, min(AwakeGuardCore.tick, left)), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -693,6 +709,7 @@ final class StayAwake: ObservableObject {
         }
     }
 
+    private static let problemNotice = "Ended by a problem"
     /// For an end that the user didn't ask for and wouldn't expect.
     private static func notice(_ end: AwakeGuard.End) -> String? {
         switch end {
@@ -701,7 +718,7 @@ final class StayAwake: ObservableObject {
         case .batteryLow: "Ended: battery low"
         case .hot: "Ended: the Mac got too hot"
         case .turnedOnElsewhere: "Ended: sleep was turned on outside Keynod"
-        case .signal: "Ended by a problem" // Someone ended the guard alone.
+        case .signal: problemNotice // Someone ended the guard alone.
         case .deadline, .stopped, .appGone, .restored: nil
         }
     }

@@ -183,6 +183,8 @@ final class PhoneLink {
     private var awakeDirty = false
     private var awakeFlushing = false
     private var awakeSent: ContinuousClock.Instant?
+    /// The time zone that was sent last.
+    private var awakeZone: String?
     /// What came of the iPhone's last commands. Saved: one that was refused must not run after a restart either.
     private var answers: [LinkAnswer] = UserDefaults.standard.data(forKey: answersKey)
         .flatMap { try? LinkCoding.decode([LinkAnswer].self, from: $0) } ?? []
@@ -431,6 +433,7 @@ final class PhoneLink {
                 awakeState.at = awakeState.isFromTheFuture(now: now) ? now : max(now, awakeState.at.addingTimeInterval(0.001))
                 var state = awakeState
                 state.zone = TimeZone.current.identifier
+                awakeZone = state.zone
                 state.answers = answers
                 return state
             }
@@ -541,10 +544,13 @@ final class PhoneLink {
     }
 
     /// During a session, or while sleep is stuck off, the state is sent again now and then, so that the iPhone notices when this Mac is gone.
+    /// And once after a trip: the iPhone shows this Mac's time next to its own while they differ.
     private func repeatAwake() {
         lock.withLock {
             // Asleep, a Mac can be awake for a moment without anyone noticing, and that is no session.
-            guard !asleep, awakeState.isRepeated() else { return }
+            guard !asleep else { return }
+            if let awakeZone, awakeZone != TimeZone.current.identifier { return awakeDirty = true }
+            guard awakeState.isRepeated() else { return }
             if let awakeSent, awakeSent.duration(to: .now) < .seconds(Link.awakeRepeat) { return }
             awakeDirty = true
         }
