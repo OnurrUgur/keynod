@@ -9,13 +9,9 @@ struct AwakePanel: View {
     /// The form is open for a session that runs.
     @State private var isChanging = false
     @State private var problem: String?
-    /// Someone clicked Check, so its result is worth showing.
-    @State private var checkedSetup = false
     @State private var isTryingAgain = false
     @State private var copied: String?
     @State private var isRemote = PhoneLink.shared.isRemote
-    /// Someone who works with the lid open doesn't need to be asked every time.
-    @AppStorage("stayAwakeSetupDeclined") private var declinesSetup = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -42,11 +38,11 @@ struct AwakePanel: View {
             isTryingAgain = false
             if awake.session == nil {
                 stopChanging()
-                form.allowsBattery = false
+                form.allowsBattery = true
             }
         }
-        .onChange(of: awake.setup) { _, setup in
-            guard checkedSetup else { return }
+        .onChange(of: awake.setup) { old, setup in
+            guard old == .checking else { return }
             if setup == .ready { say("The setup is done.") }
             if case .missing(let why?) = setup { say(why.setupText) }
         }
@@ -61,10 +57,10 @@ struct AwakePanel: View {
                     .accessibilityLabel("The last session: \(ended.why), \(AwakeText.day(ended.at, now: Date()))")
             }
             picker
-            if awake.needsSetup || awake.setup == .checking || checkedSetup { setup }
+            setup
         case .on(let session):
             if session.lid == .asking {
-                wait("Starting\u{2026}")
+                if awake.setup == .asking { setup } else { wait("Starting\u{2026}") }
                 HStack {
                     Spacer()
                     Button("Stop") { awake.turnOff() }
@@ -118,7 +114,7 @@ struct AwakePanel: View {
         if awake.hasBattery {
             Toggle("Allow on battery", isOn: $form.allowsBattery)
             if form.allowsBattery {
-                note("Unplugged, it uses up the battery and warms the Mac. It ends at \(AwakeRules.lowBattery)%, or when the Mac gets too hot. Don\u{2019}t carry the Mac in a bag meanwhile.")
+                note("Unplugged, it ends at \(AwakeRules.lowBattery)%. Don\u{2019}t carry the Mac in a bag meanwhile.")
             }
         }
 
@@ -262,7 +258,6 @@ struct AwakePanel: View {
         HStack {
             Spacer()
             Button("Turn Sleep Back On") {
-                declinesSetup = false
                 awake.restoreNormalSleep()
             }
         }
@@ -272,56 +267,30 @@ struct AwakePanel: View {
     // MARK: Setup
 
     @ViewBuilder private var setup: some View {
-        if declinesSetup, awake.needsSetup {
-            Button("Set up for a closed lid\u{2026}") { declinesSetup = false }
-                .controlSize(.small)
-        } else {
-            setupCard
-        }
-    }
-
-    private var setupCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(awake.setup == .ready ? "Works with the lid closed" : "With the lid closed too")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .accessibilityAddTraits(.isHeader)
-            switch awake.setup {
-            case .ready:
-                note("The setup is done.")
-            case .checking:
-                wait("Checking the setup\u{2026}")
-            case .missing, .unknown:
-                note("Without a one-time setup, the Mac stays awake only while its lid is open. Run this in Terminal, then open this again. It needs an administrator account and asks for its password. After that, your account can turn this one sleep setting on and off without a password, and nothing else.")
-                code(StayAwake.setupCommand(user: NSUserName(), id: getuid()))
-                if case .missing(let why?) = awake.setup { warning(why.setupText) }
-                // Four in one row don't fit, and the names of these were cut off.
-                HStack {
-                    Button("Open Terminal") { openTerminal() }
-                    Button("Check") {
-                        checkedSetup = true
-                        awake.checkSetup()
-                    }
-                }
-                HStack {
-                    SwiftUI.Link("More", destination: Self.guide)
-                        .help("What it changes, and how to take it back")
-                    Spacer()
-                    Button("Not Now") { declinesSetup = true }
-                        .buttonStyle(.link)
-                }
+        switch awake.setup {
+        case .unknown, .ready:
+            EmptyView()
+        case .checking:
+            wait("Checking the setup\u{2026}")
+        case .asking:
+            wait("Waiting for an administrator\u{2019}s password\u{2026}")
+            note("macOS asks for it once, so that the Mac stays awake with the lid closed. Keynod uses it for this one sleep setting and doesn\u{2019}t see the password.")
+        case .missing(nil) where awake.session == nil:
+            note("The first time, macOS may ask for an administrator\u{2019}s password, so that it works with the lid closed too.")
+        case .missing(let why):
+            let isRule = why == nil || why == .needsSetup
+            if let why, !isRule { warning(why.setupText) }
+            if isRule { note("Without a one-time setup, the Mac stays awake only while its lid is open. macOS asks for an administrator\u{2019}s password; Keynod doesn\u{2019}t see it.") }
+            HStack {
+                SwiftUI.Link("More", destination: Self.guide)
+                    .help("What it changes, and how to take it back")
+                Spacer()
+                Button(isRule ? "Set Up\u{2026}" : "Check Again") { isRule ? awake.setUp() : awake.checkSetup() }
             }
         }
-        .padding(10)
-        .background(Theme.hover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private static let guide = URL(string: "https://github.com/OnurrUgur/keynod/blob/main/docs/stay-awake.md#setup")!
-
-    private func openTerminal() {
-        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
-        NSWorkspace.shared.openApplication(at: terminal, configuration: NSWorkspace.OpenConfiguration())
-    }
 
     // MARK: Pieces
 
@@ -393,7 +362,7 @@ extension StayAwake {
     var status: String? {
         if let notice { return notice }
         if isStuck { return "Still awake \u{00B7} Try again" }
-        if session?.lid == .asking { return "Starting\u{2026}" }
+        if session?.lid == .asking { return setup == .asking ? "Waiting for password\u{2026}" : "Starting\u{2026}" }
         if isSleepOffElsewhere { return "Sleep is off" }
         if case .ending(nil) = phase { return "Turning sleep on\u{2026}" }
         guard let untilText else { return nil }
@@ -468,7 +437,7 @@ private extension AwakeGuard.Problem {
 
     var setupText: String {
         switch self {
-        case .needsSetup: "Not yet: macOS still asks for a password."
+        case .needsSetup: "The setup isn\u{2019}t done."
         case .takenByOther: "Sleep is turned off right now, so Keynod can\u{2019}t check. It tries at the next start."
         case .busy, .failed: "The check didn\u{2019}t work. Try again."
         }

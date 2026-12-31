@@ -6,8 +6,9 @@ import Foundation
 /// Two things do that, and each session uses what it can:
 /// - a power assertion stops idle sleep. It needs no rights, and macOS drops it by itself when Keynod is gone;
 /// - with a closed lid only `pmset disablesleep` helps. An `AwakeGuard` process turns that on and off again
-///   through a narrow sudoers rule. A Mac without a lid doesn't need it, and a session goes on without it
-///   when the rule is missing: then it lasts while the lid is open.
+///   through a narrow sudoers rule. The first session started at the Mac asks for the password that adds it.
+///   A Mac without a lid doesn't need it, and a session goes on without it when nobody adds the rule: then it
+///   lasts while the lid is open.
 ///
 /// A session is over only when the guard says that sleep is back on.
 @MainActor
@@ -48,6 +49,8 @@ final class StayAwake: ObservableObject {
         /// Most likely done, but not tried since Keynod started.
         case unknown
         case checking
+        /// macOS asks for an administrator's password, to add the rule.
+        case asking
         /// Why it doesn't work. Nil when nobody tried yet.
         case missing(AwakeGuard.Problem?)
         case ready
@@ -115,14 +118,14 @@ final class StayAwake: ObservableObject {
     var hasBattery: Bool { hasLid || world.conditions().power.percent != nil }
 
     nonisolated static let setupFile = "/etc/sudoers.d/keynod-pmset"
-    /// For the user to run in Terminal. `visudo` refuses a rule that it can't read, and asks `VISUAL` before `EDITOR`.
+    /// For root to run. `visudo` refuses a rule that it can't read, and asks `VISUAL` before `EDITOR`.
     /// It adds a line, so the rule of another account on this Mac stays. The same line twice does no harm.
-    nonisolated static func setupCommand(user: String, id: UInt32) -> String {
+    nonisolated static func setupScript(user: String, id: UInt32) -> String {
         // In a rule, a name with a space or a backslash (a company account) would need escaping. A number doesn't.
-        let isPlain = user.range(of: "^[A-Za-z_][A-Za-z0-9_.-]*$", options: .regularExpression) != nil
+        let isPlain = user.range(of: "^[A-Za-z_][A-Za-z0-9_.-]*\\z", options: .regularExpression) != nil
         let who = isPlain && user != "ALL" ? user : "#\(id)"
         return "echo '\(who) ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0'"
-            + " | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f \(setupFile)"
+            + " | VISUAL='/usr/bin/tee -a' EDITOR='/usr/bin/tee -a' /usr/sbin/visudo -f \(setupFile)"
     }
 
     /// Keynod 0.6.0 and older kept the end of a session here, and nothing else.
@@ -138,6 +141,8 @@ final class StayAwake: ObservableObject {
         /// Stops idle sleep for at most this long. Nil when macOS says no.
         var holdAwake: (TimeInterval) -> AwakeHold?
         var startGuard: (@escaping (AwakeGuard.Event?) -> Void) throws -> AwakeGuardLink
+        /// Shows macOS's password dialog and says later whether the rule was added. The result closes the dialog.
+        var askForSetup: (@escaping (Bool) -> Void) -> () -> Void
         var lockScreen: () -> Void
         /// How long an end may take. The guard says so when a step fails, so one that says nothing for this long hangs.
         var patience: TimeInterval = 90
@@ -160,6 +165,10 @@ final class StayAwake: ObservableObject {
     private var isLockedForLid = false
     /// A session that would end with the lid closed isn't wanted.
     private var needsClosedLid = false
+    /// Someone at this Mac clicked Start, so there is someone to ask for a password.
+    private var mayAskForSetup = false
+    private var closeSetup: (() -> Void)?
+    private var setupNumber = 0
     /// Why the session ends, to show once it is over.
     private var endNotice: String?
     /// When someone at this Mac last started, changed or ended a session. What was asked for on an iPhone before
@@ -236,17 +245,18 @@ final class StayAwake: ObservableObject {
     // MARK: Sessions
 
     /// Someone at this Mac starts a session, or gives the running one another end.
-    /// `allowsBattery`: nil leaves it as it is, and a new session needs a charger.
+    /// `allowsBattery`: nil leaves it as it is, and a new session may use it.
     func begin(_ plan: AwakePlan, allowsBattery: Bool? = nil) throws {
-        try launch(plan, allowsBattery: allowsBattery)
+        try launch(plan, allowsBattery: allowsBattery, mayAskForSetup: true)
         changedHere = world.now()
     }
 
     /// `needsClosedLid`: for someone who can't see the Mac. Without a guard there is no session then.
-    private func launch(_ plan: AwakePlan, allowsBattery: Bool? = nil, needsClosedLid: Bool = false) throws {
+    private func launch(_ plan: AwakePlan, allowsBattery: Bool? = nil, needsClosedLid: Bool = false,
+                        mayAskForSetup: Bool = false) throws {
         let now = world.now(), end: Date
         do { end = try plan.end(from: now) } catch { throw StartProblem.plan(error as? AwakePlan.Problem ?? .over) }
-        let rules = AwakeRules(allowsBattery: allowsBattery ?? session?.allowsBattery ?? false), conditions = world.conditions()
+        let rules = AwakeRules(allowsBattery: allowsBattery ?? session?.allowsBattery ?? true), conditions = world.conditions()
         if let stop = rules.stopsStart(conditions) { throw StartProblem.power(stop) }
         let seconds = end.timeIntervalSince(now)
 
@@ -266,6 +276,7 @@ final class StayAwake: ObservableObject {
             dropLink() // One that checks the setup.
         }
         if isNew || !needsClosedLid { self.needsClosedLid = needsClosedLid }
+        self.mayAskForSetup = mayAskForSetup
         phase = .on(session)
         notice = nil
         ended = nil
@@ -273,7 +284,7 @@ final class StayAwake: ObservableObject {
         watch()
         if let link {
             link.send(.change(deadline: end, seconds: seconds, rules: rules))
-        } else if hasLid {
+        } else if hasLid, setup != .asking { // The answer to that starts one.
             // Also for a session that runs without one: the setup may be done by now.
             startGuard(until: end)
         }
@@ -436,6 +447,33 @@ final class StayAwake: ObservableObject {
         }
     }
 
+    /// Lets macOS ask for the password that adds the rule. A session that runs goes on meanwhile.
+    func setUp() {
+        guard hasLid, setup != .asking, link == nil, phase == .off || session != nil else { return }
+        setup = .asking
+        setupNumber += 1
+        let number = setupNumber
+        closeSetup = world.askForSetup { [weak self] isDone in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.setupNumber == number else { return }
+                    self.closeSetup = nil
+                    self.mayAskForSetup = false // Once for each Start, whatever came of it.
+                    // Trying it is the proof, and covers the lid for a session that runs.
+                    if isDone { self.checkSetup() } else { self.goOnWithoutGuard(.needsSetup) }
+                }
+            }
+        }
+    }
+
+    private func stopSetup() {
+        guard setup == .asking else { return }
+        setup = .missing(.needsSetup)
+        setupNumber += 1
+        closeSetup?()
+        closeSetup = nil
+    }
+
     // MARK: The guard
 
     private func startGuard(until end: Date) {
@@ -527,6 +565,7 @@ final class StayAwake: ObservableObject {
     /// The guard changed nothing, so the assertion alone keeps the Mac awake while the lid is open.
     private func goOnWithoutGuard(_ problem: AwakeGuard.Problem) {
         dropLink()
+        if problem == .needsSetup, mayAskForSetup, session?.lid == .asking { return setUp() }
         if problem == .needsSetup || session == nil && setup == .checking {
             setup = .missing(problem)
         } else if setup == .checking {
@@ -591,6 +630,7 @@ final class StayAwake: ObservableObject {
 
     /// Everything of a session that isn't the guard's.
     private func letGo() {
+        stopSetup()
         hold?.release()
         hold = nil
         timer?.invalidate()

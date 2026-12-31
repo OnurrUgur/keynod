@@ -12,6 +12,11 @@ if CommandLine.arguments.dropFirst().first == AwakeGuard.argument {
     AwakeGuard.run(folder: Store.dataDir)
 }
 
+// Started by Keynod itself to ask for the closed lid's one-time setup.
+if CommandLine.arguments.dropFirst().first == AwakeSetup.argument {
+    AwakeSetup.run()
+}
+
 let delegate = AppDelegate()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.run()

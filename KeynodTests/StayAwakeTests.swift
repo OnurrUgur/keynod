@@ -39,6 +39,9 @@ final class StayAwakeTests: XCTestCase {
         var refusesHolds = false
         var startFails = false
         var locks = 0
+        /// One for each password dialog: true once the rule was added.
+        var setupAnswers: [(Bool) -> Void] = []
+        var closedSetups = 0
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         var uptime: TimeInterval = 5000
         var patience: TimeInterval = 90
@@ -68,6 +71,9 @@ final class StayAwakeTests: XCTestCase {
                 let link = FakeLink(onEvent)
                 mac.links.append(link)
                 return link
+            }, askForSetup: { answer in
+                mac.setupAnswers.append(answer)
+                return { mac.closedSetups += 1 }
             }, lockScreen: { mac.locks += 1 }, patience: mac.patience, now: { mac.look() }, uptime: { mac.uptime }, defaults: mac.defaults))
         return (awake, mac)
     }
@@ -75,6 +81,11 @@ final class StayAwakeTests: XCTestCase {
     /// Events arrive through the main queue.
     private func report(_ event: AwakeGuard.Event?, _ link: FakeLink) async {
         link.onEvent(event)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    }
+
+    private func answerSetup(_ isDone: Bool, _ mac: Mac) async {
+        mac.setupAnswers.last?(isDone)
         await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
     }
 
@@ -125,9 +136,9 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(awake.phase, .off)
     }
 
-    func testNotOnBattery() {
+    func testNotOnALowBattery() {
         let (awake, mac) = make()
-        mac.power = PowerReading(source: .battery, percent: 90)
+        mac.power = PowerReading(source: .battery, percent: 20)
         awake.turnOn()
         XCTAssertTrue(mac.links.isEmpty && mac.holds.isEmpty)
         XCTAssertEqual(awake.phase, .off)
@@ -155,7 +166,7 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(seconds, 1800)
         XCTAssertEqual(mac.held.map(\.seconds), [1800])
         await report(.on, mac.links[0])
-        XCTAssertEqual(awake.session, .init(until: deadline, lid: .covered))
+        XCTAssertEqual(awake.session, .init(until: deadline, lid: .covered, allowsBattery: true))
     }
 
     func testAPlanThatMakesNoSenseChangesNothing() async throws {
@@ -177,8 +188,8 @@ final class StayAwakeTests: XCTestCase {
         mac.pass(600)
         try awake.begin(.minutes(120))
         XCTAssertEqual(mac.links.count, 1)
-        XCTAssertEqual(mac.links[0].sent.last, .change(deadline: mac.now.addingTimeInterval(7200), seconds: 7200, rules: AwakeRules()))
-        XCTAssertEqual(awake.session, .init(until: mac.now.addingTimeInterval(7200), lid: .covered))
+        XCTAssertEqual(mac.links[0].sent.last, .change(deadline: mac.now.addingTimeInterval(7200), seconds: 7200, rules: AwakeRules(allowsBattery: true)))
+        XCTAssertEqual(awake.session, .init(until: mac.now.addingTimeInterval(7200), lid: .covered, allowsBattery: true))
         XCTAssertEqual(mac.held.map(\.seconds), [7200])
         mac.pass(1800)
         awake.tick()
@@ -218,7 +229,7 @@ final class StayAwakeTests: XCTestCase {
         await report(.off(.deadline), mac.links[0])
         XCTAssertTrue(isStart(mac.links[1].sent.first))
         await report(.on, mac.links[1])
-        XCTAssertEqual(awake.session, .init(until: mac.now.addingTimeInterval(1800), lid: .covered))
+        XCTAssertEqual(awake.session, .init(until: mac.now.addingTimeInterval(1800), lid: .covered, allowsBattery: true))
         XCTAssertEqual(mac.held.count, 1)
         mac.pass(1800)
         await report(.off(.deadline), mac.links[1])
@@ -229,7 +240,7 @@ final class StayAwakeTests: XCTestCase {
 
     func testAReasonIsShownOnlyOnceItIsOver() async throws {
         let (awake, mac) = make()
-        try awake.begin(.minutes(60))
+        try awake.begin(.minutes(60), allowsBattery: false)
         await report(.on, mac.links[0])
         mac.power.source = .battery
         awake.tick()
@@ -263,6 +274,7 @@ final class StayAwakeTests: XCTestCase {
         try awake.begin(.minutes(60))
         XCTAssertNil(StayAwake.report(awake.phase).sessionEnd(now: mac.now))
         await report(.notStarted(.needsSetup), mac.links[0])
+        await answerSetup(false, mac)
         XCTAssertNil(StayAwake.report(awake.phase).until, "all that an older iPhone reads")
         XCTAssertEqual(StayAwake.report(awake.phase).lidOpenUntil, awake.until)
         try awake.begin(.minutes(60))
@@ -274,7 +286,7 @@ final class StayAwakeTests: XCTestCase {
     func testTheIPhoneIsToldAboutTheBatteryAndAboutSleepThatIsStuck() async throws {
         let (awake, mac) = make()
         mac.hasLid = false
-        try awake.begin(.minutes(60))
+        try awake.begin(.minutes(60), allowsBattery: false)
         XCTAssertNil(StayAwake.report(awake.phase).battery)
         try awake.begin(.minutes(60), allowsBattery: true)
         XCTAssertEqual(StayAwake.report(awake.phase).battery, true)
@@ -446,6 +458,7 @@ final class StayAwakeTests: XCTestCase {
         try awake.begin(.minutes(60))
         await report(.notStarted(.needsSetup), mac.links[0])
         await report(nil, mac.links[0])
+        await answerSetup(false, mac)
         XCTAssertEqual(awake.session?.lid, .mustStayOpen(.needsSetup))
         XCTAssertNotNil(awake.until)
         XCTAssertTrue(awake.needsSetup)
@@ -460,6 +473,7 @@ final class StayAwakeTests: XCTestCase {
         let (awake, mac) = make()
         try awake.begin(.minutes(60))
         await report(.notStarted(.needsSetup), mac.links[0])
+        await answerSetup(false, mac)
         try awake.begin(.minutes(60))
         XCTAssertTrue(isStart(mac.links[1].sent.first))
         XCTAssertEqual(awake.session?.lid, .mustStayOpen(.needsSetup), "until the guard says otherwise")
@@ -542,6 +556,7 @@ final class StayAwakeTests: XCTestCase {
         let (awake, mac) = make()
         try awake.begin(.minutes(60))
         await report(.notStarted(.needsSetup), mac.links[0])
+        await answerSetup(false, mac)
         let end = awake.until
         awake.checkSetup()
         XCTAssertTrue(isStart(mac.links[1].sent.first))
@@ -565,12 +580,93 @@ final class StayAwakeTests: XCTestCase {
     }
 
     func testTheRuleNamesTheUserInAWaySudoReads() {
-        let plain = StayAwake.setupCommand(user: "jane", id: 501)
+        let plain = StayAwake.setupScript(user: "jane", id: 501)
         XCTAssertEqual(plain, "echo 'jane ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0'"
-            + " | sudo VISUAL='tee -a' EDITOR='tee -a' visudo -f /etc/sudoers.d/keynod-pmset", "adds a line, and leaves another account's")
-        for user in ["CORP\\jane", "jane doe", "jane'; rm -rf ~; '", "ALL", "%admin", "#501", ""] {
-            XCTAssertTrue(StayAwake.setupCommand(user: user, id: 502).hasPrefix("echo '#502 ALL=(root)"), user)
+            + " | VISUAL='/usr/bin/tee -a' EDITOR='/usr/bin/tee -a' /usr/sbin/visudo -f /etc/sudoers.d/keynod-pmset",
+            "adds a line, and leaves another account's")
+        for user in ["CORP\\jane", "jane doe", "jane'; rm -rf ~; '", "jane\" & \"", "jane\n", "ALL", "%admin", "#501", ""] {
+            let script = StayAwake.setupScript(user: user, id: 502)
+            XCTAssertTrue(script.hasPrefix("echo '#502 ALL=(root)"), user)
+            XCTAssertFalse(script.contains("\"") || script.contains("\\") || script.contains("\n"), "it goes into AppleScript as it is")
         }
+    }
+
+    func testTheFirstStartAsksForThePasswordAndThenCoversTheLid() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60))
+        await report(.notStarted(.needsSetup), mac.links[0])
+        await report(nil, mac.links[0])
+        XCTAssertEqual(mac.setupAnswers.count, 1)
+        XCTAssertEqual(awake.setup, .asking)
+        XCTAssertEqual(awake.session?.lid, .asking)
+        XCTAssertEqual(mac.held.count, 1)
+        try awake.begin(.minutes(30))
+        XCTAssertEqual(mac.links.count, 1, "the answer starts the guard")
+        await answerSetup(true, mac)
+        guard case .start(_, _, let seconds, let rules)? = mac.links[1].sent.first else { return XCTFail("no start") }
+        XCTAssertEqual(seconds, 1800)
+        XCTAssertTrue(rules.allowsBattery)
+        await report(.on, mac.links[1])
+        XCTAssertEqual(awake.session?.lid, .covered)
+        XCTAssertEqual(awake.setup, .ready)
+        XCTAssertEqual(mac.setupAnswers.count, 1)
+    }
+
+    func testARuleThatDoesntHelpIsntAskedForAgain() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60))
+        await report(.notStarted(.needsSetup), mac.links[0])
+        await answerSetup(true, mac)
+        await report(.notStarted(.needsSetup), mac.links[1])
+        XCTAssertEqual(mac.setupAnswers.count, 1)
+        XCTAssertEqual(awake.session?.lid, .mustStayOpen(.needsSetup))
+    }
+
+    func testANoForASessionThatStartedMeanwhileIsANo() async throws {
+        let (awake, mac) = make()
+        mac.hasSetupFile = false
+        awake.setUp()
+        try awake.begin(.minutes(60))
+        await answerSetup(false, mac)
+        XCTAssertEqual(mac.setupAnswers.count, 1)
+        XCTAssertEqual(awake.session?.lid, .mustStayOpen(.needsSetup))
+    }
+
+    func testStoppingTakesThePasswordDialogBack() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60))
+        await report(.notStarted(.needsSetup), mac.links[0])
+        awake.turnOff()
+        XCTAssertEqual(awake.phase, .off)
+        XCTAssertEqual(mac.closedSetups, 1)
+        XCTAssertTrue(awake.needsSetup)
+        await answerSetup(true, mac)
+        XCTAssertEqual(awake.phase, .off, "an answer that comes too late starts nothing")
+        XCTAssertEqual(mac.links.count, 1)
+    }
+
+    func testTheSetupCanBeDoneLater() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(60))
+        await report(.notStarted(.needsSetup), mac.links[0])
+        await answerSetup(false, mac)
+        XCTAssertEqual(awake.session?.lid, .mustStayOpen(.needsSetup))
+        awake.setUp()
+        XCTAssertNotNil(awake.until, "the session goes on meanwhile")
+        await answerSetup(true, mac)
+        await report(.on, mac.links[1])
+        XCTAssertEqual(awake.session?.lid, .covered)
+    }
+
+    func testNobodyIsAskedForAPasswordFromTheIPhone() async {
+        let (awake, mac) = make()
+        async let answer = awake.set(until: mac.now.addingTimeInterval(3600), allowsBattery: true)
+        while mac.links.isEmpty { await Task.yield() }
+        await report(.notStarted(.needsSetup), mac.links[0])
+        let result = await answer
+        XCTAssertEqual(result, LinkAnswer.done)
+        XCTAssertEqual(awake.session?.lid, .mustStayOpen(.needsSetup))
+        XCTAssertTrue(mac.setupAnswers.isEmpty)
     }
 
     /// Someone with an iPhone can't see that the lid has to stay open.
@@ -589,20 +685,22 @@ final class StayAwakeTests: XCTestCase {
 
     // MARK: On battery
 
-    func testBatteryIsAllowedForOneSessionOnly() async throws {
+    func testTheBatteryIsAllowedUnlessSomeoneSaysNo() async throws {
         let (awake, mac) = make()
-        mac.power = PowerReading(source: .battery, percent: 80)
-        XCTAssertThrowsError(try awake.begin(.minutes(60))) { XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.unplugged)) }
-        try awake.begin(.minutes(60), allowsBattery: true)
-        guard case .start(_, _, _, let rules)? = mac.links[0].sent.first else { return XCTFail("no start") }
-        XCTAssertTrue(rules.allowsBattery)
+        try awake.begin(.minutes(60))
         await report(.on, mac.links[0])
         XCTAssertEqual(awake.session?.allowsBattery, true)
+        mac.power = PowerReading(source: .battery, percent: 80)
+        awake.tick()
+        XCTAssertNotNil(awake.session, "unplugging changes nothing")
         awake.turnOff()
         await report(.off(.stopped), mac.links[0])
-        XCTAssertThrowsError(try awake.begin(.minutes(60)))
+        XCTAssertThrowsError(try awake.begin(.minutes(60), allowsBattery: false)) {
+            XCTAssertEqual($0 as? StayAwake.StartProblem, .power(.unplugged))
+        }
         awake.turnOn()
-        XCTAssertEqual(awake.phase, .off, "the iPhone's button needs a charger")
+        guard case .start(_, _, _, let rules)? = mac.links[1].sent.first else { return XCTFail("no start") }
+        XCTAssertTrue(rules.allowsBattery, "that no was for one session")
     }
 
     func testExtendingKeepsTheChoice() async throws {
@@ -664,7 +762,7 @@ final class StayAwakeTests: XCTestCase {
     func testUnpluggingEndsItWithoutAGuardToo() throws {
         let (awake, mac) = make()
         mac.hasLid = false
-        try awake.begin(.minutes(60))
+        try awake.begin(.minutes(60), allowsBattery: false)
         mac.power.source = .battery
         awake.tick()
         XCTAssertEqual(awake.phase, .off)
@@ -684,7 +782,7 @@ final class StayAwakeTests: XCTestCase {
     func testOneFailedPowerReadingEndsNothing() throws {
         let (awake, mac) = make()
         mac.hasLid = false
-        try awake.begin(.minutes(60))
+        try awake.begin(.minutes(60), allowsBattery: false)
         mac.power.source = .unknown
         awake.tick()
         XCTAssertNotNil(awake.session)
@@ -779,7 +877,7 @@ final class StayAwakeTests: XCTestCase {
     func testWhyItEndedStaysUntilTheNextSession() throws {
         let (awake, mac) = make()
         mac.hasLid = false
-        try awake.begin(.minutes(60))
+        try awake.begin(.minutes(60), allowsBattery: false)
         mac.pass(600)
         mac.power = PowerReading(source: .battery)
         awake.tick()
@@ -1225,7 +1323,7 @@ final class StayAwakeTests: XCTestCase {
                     sleep: sleep, mark: mac.mark, conditions: { mac.conditions }, takeLock: { _ in true }, dropLock: {}, now: { mac.now },
                     uptime: { mac.uptime }, pause: { mac.pass($0) }, report: onEvent))))
                 return links[links.count - 1]
-            }, lockScreen: {}, now: { mac.now }, uptime: { mac.uptime }, defaults: mac.defaults))
+            }, askForSetup: { _ in {} }, lockScreen: {}, now: { mac.now }, uptime: { mac.uptime }, defaults: mac.defaults))
         try awake.begin(plan)
         await wait(until: awake.session?.lid == .covered)
         XCTAssertEqual(sleep.isSleepOff, true)
