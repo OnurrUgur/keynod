@@ -260,7 +260,8 @@ private struct KeepAwakeSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isRunning ? "Change" : "Start") {
                         // The iPhone's clock decides the moment; the Mac checks it again.
-                        guard let end = end(now: Date()) else { return }
+                        // A second ago, because that is what the screen may still show when a time becomes tomorrow's.
+                        guard let end = end(now: Date().addingTimeInterval(-1)) else { return }
                         set(end, form.allowsBattery)
                         dismiss()
                     }
