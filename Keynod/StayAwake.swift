@@ -321,10 +321,11 @@ final class StayAwake: ObservableObject {
     private func quit() {
         switch phase {
         case .off, .ending: return
-        case .on(let session):
+        case .on:
             letGo()
             guard link != nil || world.mark.exists else { return finish() }
-            phase = .ending(until: session.until)
+            // Not the end of one that never got going: nobody was told that this Mac stays awake.
+            phase = .ending(until: until)
             if link != nil { expectAnAnswer() }
         case .stuck:
             restarts = 0

@@ -339,6 +339,7 @@ final class StayAwakeTests: XCTestCase {
         var answer = try await answerWithoutGuard(awake, mac, until: anHour)
         XCTAssertEqual(answer, LinkAnswer.failed, "the guard hangs")
         XCTAssertNil(awake.session)
+        XCTAssertNil(StayAwake.report(awake.phase).sessionEnd(now: mac.now), "the iPhone doesn't get to see it as one that runs")
         XCTAssertTrue(mac.held.isEmpty)
         XCTAssertEqual(mac.links[0].sent.last, .stop)
         XCTAssertNil(awake.changedHere, "nobody did anything at this Mac")
