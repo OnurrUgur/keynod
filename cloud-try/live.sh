@@ -50,9 +50,10 @@ panel; shot live-01-panel; ui press Start; soon "macOS asks for a password" asks
 pkill -f awake-setup; sleep 1.5; ok "without the password it goes on" held; ok "sleep itself is on" "! off"; panel; ok "the panel is there for VoiceOver" "ui has Extend 4 > /dev/null"; ui dump | cut -c1-120 | sed -n 2,18p; shot live-02-lid-open; ui text "Keep the lid open"
 ui press "Set Up*"; soon "Set Up asks again" asks; panel; ui press Stop; soon "Stop takes the dialog back" "! asks"; ok "nothing is held" "! held"
 say "The password, typed into the dialog"
-word="try$RANDOM$RANDOM"; root "dscl . -passwd /Users/$(whoami) $word"; root "sysadminctl -adminUser x 2>/dev/null; dscl . -authonly $(whoami) $word && echo the new password counts"
-panel; ui press Start; soon "macOS asks" asks; sleep 4; shot live-02a-dialog; /tmp/typing "$word"; sleep 3; shot live-02b-typed
-if off; then echo "  ok: the password did it"; else echo "  the dialog wasn't filled in from here"; ui press Stop; sleep 1; pkill -f awake-setup; root "security authorizationdb write system.privilege.admin allow" | tail -1; panel; ui press Start; fi
+word="try$RANDOM$RANDOM"; root "sysadminctl -addUser tryadmin -fullName tryadmin -password $word -admin 2>&1 | tail -2; dscl . -authonly tryadmin $word && echo the throwaway administrator is there"
+panel; ui press Start; soon "macOS asks" asks; sleep 4; shot live-02a-dialog; /tmp/typing tryadmin wrong; sleep 4; shot live-02b-wrong; ok "a wrong password adds nothing" "! off && ! ls /etc/sudoers.d/keynod-pmset 2>/dev/null"; ok "the dialog still asks" asks
+/tmp/typing tryadmin "$word"; soon "the password did it" off 40; shot live-02c-typed
+if ! off; then echo "  the dialog wasn't filled in from here"; pkill -f awake-setup; sleep 1; panel; ui press Stop; sleep 1; root "security authorizationdb write system.privilege.admin allow" | tail -1; panel; ui press Start; fi
 soon "the rule is there and the lid is covered" off; root "ls -l /etc/sudoers.d/keynod-pmset; cat /etc/sudoers.d/keynod-pmset; visudo -c | tail -3"; ok "no dialog is left" "! asks"
 sleep 1; panel; shot live-03-covered; ui text "It works with"; ui press Stop; soon "Stop" "! off"; panel; ui press Start; sleep 2; ok "the next start asks for nothing" "off && ! asks"
 say "Extend and change"

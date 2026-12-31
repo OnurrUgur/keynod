@@ -1,7 +1,7 @@
 // Types a throwaway password into the system's dialog, on a Mac in the cloud that is gone afterwards.
 import AppKit
 import ApplicationServices
-let word = CommandLine.arguments[1]
+let user = CommandLine.arguments[1], word = CommandLine.arguments[2]
 let agent = NSWorkspace.shared.runningApplications.filter { ["com.apple.SecurityAgent", "com.apple.CoreAuthenticationUI", "com.apple.coreautha"].contains($0.bundleIdentifier ?? "") || ($0.localizedName ?? "").contains("SecurityAgent") }
 print("  dialog of:", agent.map { "\($0.localizedName ?? "?") \($0.processIdentifier)" })
 func get(_ e: AXUIElement, _ n: String) -> Any? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, n as CFString, &v) == .success ? v : nil }
@@ -16,6 +16,7 @@ func walk(_ e: AXUIElement, _ d: Int) {
 }
 for a in agent { let app = AXUIElementCreateApplication(a.processIdentifier); (get(app, kAXWindowsAttribute) as? [AXUIElement] ?? []).forEach { walk($0, 0) } }
 print("  buttons:", buttons.map(\.0))
+if fields.count > 1 { print("  user:", AXUIElementSetAttributeValue(fields[0], kAXFocusedAttribute as CFString, kCFBooleanTrue).rawValue, AXUIElementSetAttributeValue(fields[0], kAXValueAttribute as CFString, user as CFString).rawValue); usleep(300_000) }
 if let field = fields.last {
     print("  focus:", AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue).rawValue, "value:", AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, word as CFString).rawValue)
     usleep(300_000)
