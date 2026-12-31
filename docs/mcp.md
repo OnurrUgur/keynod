@@ -15,6 +15,7 @@ Install Keynod and use **Set Up Keynod** to link the CLI at `~/.local/bin/keynod
 | Grok Build, formerly Cursor (local editor / Agents Window) | `~/.cursor/mcp.json` | Config shape checked against the official documentation only; live client/approval test pending. |
 | Claude Desktop (local MCP) | Developer config JSON | Standard local stdio config documented by MCP; live client/approval test pending. |
 | Google Antigravity App / CLI / IDE | MCP CLI or config JSON | Published v0.5.0 and unsigned preview: actual Antigravity CLI add/list enabled in isolated HOME; tool execution/approval and App/IDE not run. |
+| OpenCode v2 (local MCP) | CLI or `mcp.servers` config | Documentation only; local macOS connection/approval unverified unless actually tested. |
 | Remote cloud-only session, Windows, Linux | Not supported | No local macOS Keychain or approval app on that machine. |
 
 The published v0.5.0 DMG matched the GitHub API release asset digest and passed signature/Gatekeeper checks. Its local CLI and the unsigned development candidate both passed raw MCP initialization/four-tool listing and local client setup smoke checks in isolated environments (28 December 2026). No real vault, live credential or tool invocation was used. The development candidate is not a published release, and this evidence does not prove client-specific UI, timeouts or approval/cancellation behavior. Verify each local client with the harmless test below before connecting a real secret.
@@ -123,6 +124,38 @@ For the App or IDE, open the MCP Servers panel under Customizations (if needed s
 ```
 
 Reload the MCP panel and confirm connected status and the expected tools. See [Google's official MCP documentation](https://antigravity.google/docs/mcp/).
+
+### OpenCode v2
+
+This is for OpenCode v2 on the same Mac as Keynod (local stdio). Add Keynod globally with the absolute lowercase `keynod` CLI path:
+
+```bash
+opencode mcp add keynod --global -- "$(command -v keynod)" mcp
+opencode mcp list
+```
+
+The path must point to the `keynod` CLI link (lowercase), not the GUI app executable.
+
+If you edit config directly, use the current v2 `mcp.servers` shape with `type: "local"` and an executable/argument array. Keep other configured servers in place and do not commit a personal machine path or credentials:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "keynod": {
+        "type": "local",
+        "command": ["/Users/YOUR_NAME/.local/bin/keynod", "mcp"]
+      }
+    }
+  }
+}
+```
+
+Replace the path with the absolute path printed by `command -v keynod`. To remove Keynod, delete only the `keynod` entry from `mcp.servers` (leave other servers unchanged).
+
+This setup is documented only here. Local macOS only; the client connection and approval flow are unverified unless you test it. For a safe local check, use the [fake-key smoke test](#first-connection-and-fake-key-smoke-test) with a synthetic secret.
+
+See the [OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/).
 
 ### First connection and fake-key smoke test
 
