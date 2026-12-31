@@ -428,8 +428,15 @@ struct LinkAwake: Codable, Equatable {
         return end
     }
 
+    /// The session's time is up, and the Mac hasn't said that it is over. It may still try to turn sleep back on, or be
+    /// offline. A Mac with 0.6.0 or older doesn't say.
+    func isEnding(now: Date = Date()) -> Bool {
+        guard answersCommands, let end = until ?? lidOpenUntil else { return false }
+        return end <= now
+    }
+
     /// Something the iPhone would go on showing if this Mac were gone, so the Mac repeats it.
-    func isRepeated(now: Date = Date()) -> Bool { stuck == true || sessionEnd(now: now) != nil }
+    func isRepeated(now: Date = Date()) -> Bool { stuck == true || sessionEnd(now: now) != nil || isEnding(now: now) }
 
     /// The Mac stopped repeating its state, so it may be asleep, off or offline. Or its clock is off, and nobody can tell.
     func isStale(now: Date = Date()) -> Bool {

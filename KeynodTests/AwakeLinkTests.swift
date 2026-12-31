@@ -185,6 +185,25 @@ final class AwakeLinkTests: XCTestCase {
         XCTAssertFalse(LinkAwake(until: nil, at: now, answers: []).isStale(now: now.addingTimeInterval(86400)))
     }
 
+    /// Only the Mac knows whether a session whose time is up is over.
+    func testASessionIsOverWhenTheMacSaysSo() {
+        for lidOpen in [false, true] {
+            let end = now.addingTimeInterval(-1)
+            var state = LinkAwake(until: lidOpen ? nil : end, at: now.addingTimeInterval(-60), lidOpenUntil: lidOpen ? end : nil, answers: [])
+            XCTAssertNil(state.sessionEnd(now: now), "it can't be changed any more")
+            XCTAssertTrue(state.isEnding(now: now))
+            XCTAssertTrue(state.isRepeated(now: now))
+            XCTAssertFalse(state.isStale(now: now))
+            state.at = now.addingTimeInterval(-1800)
+            XCTAssertTrue(state.isStale(now: now), "the Mac may be gone")
+            XCTAssertFalse(state.isEnding(now: end.addingTimeInterval(-1)))
+            state.answers = nil
+            XCTAssertFalse(state.isEnding(now: now) || state.isRepeated(now: now) || state.isStale(now: now), "0.6.0 and older don't say so")
+        }
+        let off = LinkAwake(until: nil, at: now, answers: [])
+        XCTAssertFalse(off.isEnding(now: now) || off.isRepeated(now: now))
+    }
+
     // MARK: What the card says about commands
 
     private func asked(_ action: String = "awake-set", _ offset: TimeInterval = 0) -> LinkAsked {
@@ -257,6 +276,7 @@ final class AwakeLinkTests: XCTestCase {
         XCTAssertFalse(stays("awake-set", report(60, lidOpen: true), after: report()))
         XCTAssertFalse(stays("sleep", report(), after: report(60, stuck: true)))
         XCTAssertFalse(stays("awake-off", report(), after: report(60)), "it was over a little later")
+        XCTAssertTrue(stays("awake-off", report(-1), after: report(60)), "its time is up, but the Mac still tries")
         XCTAssertTrue(stays("awake-set", report(60), after: report(60)), "a change: the session is still the same one")
         XCTAssertTrue(stays("awake-set", report(), after: report(60)))
         XCTAssertTrue(stays("awake-off", report(60, stuck: true), after: report(60)))

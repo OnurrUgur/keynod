@@ -57,7 +57,7 @@ struct LinkTalk: Codable, Equatable {
             problem = Problem(action: over.action, text: "The Mac never answered. If it hasn\u{2019}t happened by now, it won\u{2019}t.", seen: seen)
         }
         // Whatever the Mac said about the command, that is what it was for.
-        if problem?.action == "awake-off", state.stuck != true, state.sessionEnd(now: now) == nil { problem = nil }
+        if problem?.action == "awake-off", !state.isRepeated(now: now) { problem = nil }
     }
 
     /// The app is on the screen.

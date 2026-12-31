@@ -321,19 +321,50 @@ final class StayAwakeTests: XCTestCase {
         XCTAssertEqual(awake.until, mac.now.addingTimeInterval(AwakePlan.longest))
     }
 
-    func testTheIPhoneIsNotToldThatItWorkedBeforeItDid() async throws {
-        let (awake, mac) = make()
-        let anHour = mac.now.addingTimeInterval(3600)
-        async let first = awake.set(until: anHour, allowsBattery: false)
-        while mac.links.isEmpty { await Task.yield() }
+    /// The answer to the iPhone when the guard says nothing in time.
+    private func answerWithoutGuard(_ awake: StayAwake, _ mac: Mac, until end: Date, meanwhile: () throws -> Void = {}) async throws -> String {
+        let links = mac.links.count
+        async let answer = awake.set(until: end, allowsBattery: false)
+        while mac.links.count == links, awake.session?.until != end { await Task.yield() }
+        try meanwhile()
         mac.uptime += 44
         try await Task.sleep(nanoseconds: 500_000_000)
         mac.uptime += 2
-        var answer = await first
+        return await answer
+    }
+
+    func testAStartThatTheIPhoneHeardHadFailedDoesNotGoOn() async throws {
+        let (awake, mac) = make()
+        let anHour = mac.now.addingTimeInterval(3600)
+        var answer = try await answerWithoutGuard(awake, mac, until: anHour)
         XCTAssertEqual(answer, LinkAnswer.failed, "the guard hangs")
-        awake.turnOff()
+        XCTAssertNil(awake.session)
+        XCTAssertTrue(mac.held.isEmpty)
+        XCTAssertEqual(mac.links[0].sent.last, .stop)
+        XCTAssertNil(awake.changedHere, "nobody did anything at this Mac")
         answer = await awake.set(until: anHour, allowsBattery: false)
         XCTAssertEqual(answer, LinkAnswer.notOver)
+        // It answers after all.
+        await report(.on, mac.links[0])
+        XCTAssertNil(awake.session)
+        XCTAssertTrue(mac.held.isEmpty)
+        await report(.off(.stopped), mac.links[0])
+        XCTAssertEqual(awake.phase, .off)
+    }
+
+    func testAChangeThatTheIPhoneHeardHadFailedLeavesTheSessionAlone() async throws {
+        let (awake, mac) = make()
+        try awake.begin(.minutes(30))
+        let answer = try await answerWithoutGuard(awake, mac, until: mac.now.addingTimeInterval(3600))
+        XCTAssertEqual(answer, LinkAnswer.failed)
+        XCTAssertNotNil(awake.session, "it was there before")
+    }
+
+    func testAStartThatSomeoneTookOverAtTheMacGoesOn() async throws {
+        let (awake, mac) = make()
+        let answer = try await answerWithoutGuard(awake, mac, until: mac.now.addingTimeInterval(3600)) { try awake.begin(.minutes(30)) }
+        XCTAssertEqual(answer, LinkAnswer.failed)
+        XCTAssertEqual(awake.session?.until, mac.now.addingTimeInterval(1800))
     }
 
     func testOnlyWhatSomeoneDoesAtThisMacCountsAsDoneHere() async throws {
