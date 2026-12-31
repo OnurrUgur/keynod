@@ -212,11 +212,12 @@ enum ApprovalText {
                 i += 1
                 continue
             }
-            guard !argument.hasPrefix("-"), file == nil else { return nil }
+            guard (!argument.hasPrefix("-") || argument == "-"), file == nil else { return nil }
             file = argument
             i += 1
         }
         guard let file else { return nil }
+        if file == "-" { return "-" }
         return destination(file, cwd: cwd, home: home, realpath: realpath)
     }
 
@@ -239,7 +240,8 @@ enum ApprovalText {
             if let target { text += " --to " + tilde(target, home: home) }
             if argv.dropFirst(2).contains("--force") { text += " --force" }
         } else if purpose == "import" {
-            if let target { text += " " + tilde(target, home: home) }
+            if target == "-" { text += " - (standard input)" }
+            else if let target { text += " " + tilde(target, home: home) }
         }
         return CommandText(lead: flatten(text), program: nil, arguments: "")
     }

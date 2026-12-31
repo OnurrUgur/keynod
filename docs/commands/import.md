@@ -20,6 +20,19 @@ keynod run -- npm run dev     # your usual command
 - `--plain NAME` (repeatable) keeps a setting such as `PORT` as a plain field: `keynod list` shows its value and using it needs no approval. The approval names those variables first and in full; when there are too many for the Touch ID dialog, Keynod's own window lists them all. `--dry-run` suggests which ones look like settings; nothing is stored readable without the flag.
 - The next step it prints names your project's own command when a `package.json`, `Makefile` or `Procfile` shows a likely one. No project file is changed.
 
+## From another tool
+
+Read from standard input with `-` (any tool that prints `NAME=value` lines works). `--title` is required because there is no file name to use:
+
+```bash
+op inject --in-file .env | keynod import - --title "My App"
+doppler secrets download --no-file --format env | keynod import - --title "My App"
+```
+
+The values go straight from one tool to Keynod and are not written to a file by Keynod. Same limits and the same single approval as a file import.
+
+If a value is an unresolved 1Password reference (`op://...`), the import stops before approval and names the variables. Resolve references first (for example with `op inject`), then import the real values.
+
 ## What it does with the file
 
 - Reads `NAME=value` lines, with `export`, comments, quotes and multi-line quoted values such as PEM keys. A name set twice keeps its last value; empty values are skipped; `${...}` is stored as written, not expanded.
