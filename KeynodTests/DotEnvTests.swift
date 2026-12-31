@@ -172,6 +172,16 @@ final class DotEnvTests: XCTestCase {
         XCTAssertEqual(refs.map(\.name), ["OPENAI_API_KEY", "AWS_ID"])
     }
 
+    func testReferencesInBracesAreUnresolvedToo() throws {
+        let entries = try DotEnv.parse("""
+            AWS_ID={{ op://dev/aws/Access Keys/id }}
+            AWS_KEY="{{op://dev/aws/key}}"
+            TEMPLATE={{ name }}
+            DOCS=see op://dev/openai/credential
+            """)
+        XCTAssertEqual(DotEnv.unresolvedReferences(in: entries).map(\.name), ["AWS_ID", "AWS_KEY"])
+    }
+
     func testEmptyInputFailsLikeEmptyStdin() throws {
         XCTAssertThrowsError(try DotEnv.plan(try DotEnv.parse(""))) { error in
             XCTAssertEqual("\(error)", "no variable with a value to import")

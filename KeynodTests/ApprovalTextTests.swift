@@ -131,6 +131,8 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertNil(source(["keynod", "import", ".env", "--plain"]), "--plain without its value")
         XCTAssertEqual(source(["keynod", "import", "-", "--title", "My App"]), "-", "stdin is a source, not a path")
         XCTAssertEqual(source(["keynod", "import", "--title", "My App", "-"]), "-")
+        XCTAssertEqual(source(["keynod", "import", "./-"]), "/Users/dev/src/app/-", "a file named - is still a path")
+        XCTAssertNil(source(["keynod", "import", "-", ".env", "--title", "My App"]), "one source only")
     }
 
     // MARK: Command text

@@ -15,6 +15,7 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 - Stay Awake works without the `sudo` rule: on a Mac without a lid always, and on a laptop for as long as the lid is open. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
 - On the iPhone, **Keep awake…** offers the same lengths, **Allow on battery**, and **Change…** and **Stop** for any session. The Mac answers, so the card says when it is on, and why when it isn't. It needs this version on both, and both apps built from source with your own Apple Developer team, like everything else on the iPhone; the signed download is Mac only. With an older version on either side the button works as before. ([docs/stay-awake.md](docs/stay-awake.md#from-your-iphone), [#96](https://github.com/OnurrUgur/keynod/issues/96))
 - When you check for updates during a Stay Awake session, Keynod says that installing one ends the session. ([#96](https://github.com/OnurrUgur/keynod/issues/96))
+- `keynod import -` stores `NAME=value` lines from standard input, so keys move from 1Password, Doppler or another tool into the Vault without a file: `op inject --in-file .env | keynod import - --title "My App"`. A value that is still a 1Password reference stops an import, with the command to run instead. ([docs/commands/import.md](docs/commands/import.md#from-another-tool), [#112](https://github.com/OnurrUgur/keynod/pull/112), by [@ssmurfgg04-gif](https://github.com/ssmurfgg04-gif))
 
 ### Fixed
 
@@ -33,12 +34,13 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 - Linking the `keynod` command by hand: the guide no longer replaces a command that is already there. ([#84](https://github.com/OnurrUgur/keynod/pull/84), by [@devkappiushon](https://github.com/devkappiushon))
 - MCP setup for Grok Build. ([docs/mcp.md](docs/mcp.md), [#85](https://github.com/OnurrUgur/keynod/pull/85), by [@devkappiushon](https://github.com/devkappiushon))
+- MCP setup for Gemini CLI and OpenCode v2. ([docs/mcp.md](docs/mcp.md), [#113](https://github.com/OnurrUgur/keynod/pull/113) and [#114](https://github.com/OnurrUgur/keynod/pull/114), by [@ssmurfgg04-gif](https://github.com/ssmurfgg04-gif))
 - The README's list of keys that Key Catcher recognises matches its rules. ([#88](https://github.com/OnurrUgur/keynod/pull/88), by [@Jalmusta](https://github.com/Jalmusta))
 - The contributor notes cover the in-app updates of 0.6. ([#95](https://github.com/OnurrUgur/keynod/pull/95), by [@sapeya-dev](https://github.com/sapeya-dev))
 - How to name secrets, since a connected agent sees their names through `list_secrets`. ([docs/mcp.md](docs/mcp.md), [#106](https://github.com/OnurrUgur/keynod/pull/106), by [@Saksham576](https://github.com/Saksham576))
 - Tests for the limits of the output that the MCP server captures. ([#107](https://github.com/OnurrUgur/keynod/pull/107), by [@alapha888](https://github.com/alapha888))
 
-Thank you to everyone who contributed to this version: [@devkappiushon](https://github.com/devkappiushon), [@Jalmusta](https://github.com/Jalmusta), [@sapeya-dev](https://github.com/sapeya-dev), [@Saksham576](https://github.com/Saksham576) and [@alapha888](https://github.com/alapha888).
+Thank you to everyone who contributed to this version: [@devkappiushon](https://github.com/devkappiushon), [@Jalmusta](https://github.com/Jalmusta), [@sapeya-dev](https://github.com/sapeya-dev), [@Saksham576](https://github.com/Saksham576), [@alapha888](https://github.com/alapha888) and [@ssmurfgg04-gif](https://github.com/ssmurfgg04-gif).
 
 ## [0.6.0] - 2026-12-30
 

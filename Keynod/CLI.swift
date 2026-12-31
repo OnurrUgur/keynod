@@ -30,6 +30,10 @@ enum CLI {
                                                  never prints a value; the file itself is left as it is).
                                                  --map writes a keynod.toml next to it that names them all;
                                                  --plain keeps a setting such as PORT readable
+      <another tool> | keynod import - --title "T" [--map] [--plain NAME]... [--dry-run]
+                                                 the same for NAME=value lines from standard input, such
+                                                 as `op inject`'s or `doppler secrets download`'s;
+                                                 --map writes the keynod.toml in the current folder
       keynod import --check <file> [--title "T"] which of the file's variables are in the Vault and in
                                                  keynod.toml, by name, and whether the file can go
       keynod scan [path]... [--json]             find keys that sit in files in plain text (this folder,
@@ -321,6 +325,11 @@ enum CLI {
         let shown: String
         let data: Data
         if fromStdin {
+            // Values typed or pasted here would show on the screen.
+            if isatty(0) != 0 {
+                fail("import: nothing is piped in; put the command that prints the variables before it, for example:"
+                    + "\n  op inject --in-file .env | keynod import - --title \"My App\"")
+            }
             file = cwd()
             shown = "standard input"
             data = readImportStdin()
@@ -346,13 +355,15 @@ enum CLI {
         guard !name.isEmpty, !name.contains("\n") else { fail("import: the title must be one non-empty line") }
         let names = plan.variables.map(\.name)
         plan.notes.forEach { fputs("keynod: note: \($0)\n", stderr) }
-        let refs = DotEnv.unresolvedReferences(in: plan.variables)
+        // --check compares names only, so a file that keeps its references can still be checked.
+        let refs = check ? [] : DotEnv.unresolvedReferences(in: plan.variables)
         if !refs.isEmpty {
             let refNames = refs.map(\.name).joined(separator: ", ")
             var message = "import: \(shown) has unresolved 1Password references in: \(refNames) (values not shown)."
             message += "\nResolve them first, then import the real values, for example:"
-            message += "\n  op inject --in-file .env | keynod import - --title \"\(ApprovalText.flatten(name))\""
-            if refs.contains(where: { $0.value.contains(" ") }) {
+            message += "\n  op inject --in-file \(fromStdin ? ".env" : ApprovalText.shellPath(file, home: NSHomeDirectory()))"
+                + " | keynod import - --title \(ClaudeHooks.shellQuoted(ApprovalText.flatten(name)))"
+            if refs.contains(where: { $0.value.hasPrefix("op://") && $0.value.contains(" ") }) {
                 message += "\nA reference with a space (such as op://dev/aws/Access Keys/id) must be written as {{ op://dev/aws/Access Keys/id }} in the file before op inject can read it."
             }
             fail(message)
