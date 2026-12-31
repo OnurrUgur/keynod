@@ -15,6 +15,7 @@ Install Keynod and use **Set Up Keynod** to link the CLI at `~/.local/bin/keynod
 | Grok Build, formerly Cursor (local editor / Agents Window) | `~/.cursor/mcp.json` | Config shape checked against the official documentation only; live client/approval test pending. |
 | Claude Desktop (local MCP) | Developer config JSON | Standard local stdio config documented by MCP; live client/approval test pending. |
 | Google Antigravity App / CLI / IDE | MCP CLI or config JSON | Published v0.5.0 and unsigned preview: actual Antigravity CLI add/list enabled in isolated HOME; tool execution/approval and App/IDE not run. |
+| Gemini CLI (local MCP) | CLI (`gemini mcp add`, user scope) | Documentation only; runtime unverified unless actually tested. |
 | Remote cloud-only session, Windows, Linux | Not supported | No local macOS Keychain or approval app on that machine. |
 
 The published v0.5.0 DMG matched the GitHub API release asset digest and passed signature/Gatekeeper checks. Its local CLI and the unsigned development candidate both passed raw MCP initialization/four-tool listing and local client setup smoke checks in isolated environments (28 December 2026). No real vault, live credential or tool invocation was used. The development candidate is not a published release, and this evidence does not prove client-specific UI, timeouts or approval/cancellation behavior. Verify each local client with the harmless test below before connecting a real secret.
@@ -123,6 +124,27 @@ For the App or IDE, open the MCP Servers panel under Customizations (if needed s
 ```
 
 Reload the MCP panel and confirm connected status and the expected tools. See [Google's official MCP documentation](https://antigravity.google/docs/mcp/).
+
+### Gemini CLI
+
+This is for Gemini CLI on the same Mac as Keynod (local stdio). Add Keynod with an explicit user scope and the absolute lowercase `keynod` CLI path:
+
+```bash
+gemini mcp add --scope user keynod -- "$(command -v keynod)" mcp
+gemini mcp list
+```
+
+To remove only Keynod (same scope), run:
+
+```bash
+gemini mcp remove --scope user keynod
+```
+
+A local stdio server may show `Disconnected` in an untrusted folder. Only trust a folder that you already know and trust. Do not use the server `--trust` flag or `trust: true`; they bypass Gemini CLI's own tool confirmations.
+
+This setup is documented only here (runtime unverified unless you test it). A connection-list result does not prove tool execution, approval, or cancellation. For a safe local check, use the [fake-key smoke test](#first-connection-and-fake-key-smoke-test) with a synthetic secret.
+
+See the [official Gemini CLI MCP documentation](https://geminicli.com/docs/tools/mcp-server/#managing-mcp-servers-with-gemini-mcp).
 
 ### First connection and fake-key smoke test
 
