@@ -5,24 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: brew install xcodegen && python3 scripts/resolve-verqod.py --locked && make project
-      - run: xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Release -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
-      - name: The app itself
-        timeout-minutes: 12
-        run: bash cloud-try/live.sh build/Build/Products/Release/Keynod.app 2>&1
-      - if: always()
-        run: bash cloud-try/show.sh out 1400
   phone:
     runs-on: macos-15
     timeout-minutes: 30

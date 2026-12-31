@@ -294,19 +294,22 @@ final class StayAwake: ObservableObject {
     }
 
     /// For the iPhone: starts or changes a session, and waits until it is known what it can do.
-    /// Returns a `LinkAnswer` result.
+    /// Returns a `LinkAnswer` result. A session that it says has failed doesn't start later.
     func set(until end: Date, allowsBattery: Bool) async -> String {
         // The iPhone's clock may be a little ahead.
         let longest = world.now().addingTimeInterval(AwakePlan.longest)
         let end = end > longest && end < longest.addingTimeInterval(Link.clockSkew) ? longest : end
+        let isNew = phase == .off, before = changedHere
         do { try launch(.until(end), allowsBattery: allowsBattery) } catch {
             NSLog("%@", "Keynod stay awake: not started for the iPhone: \(error)")
             return (error as? StartProblem ?? .failed).answer
         }
         let deadline = world.uptime() + world.startPatience
         while session?.lid == .asking, world.uptime() < deadline { try? await Task.sleep(nanoseconds: 200_000_000) }
-        // Without an answer from the guard, nobody knows what this Mac can do.
-        return session.map { $0.lid == .asking ? LinkAnswer.failed : LinkAnswer.done } ?? LinkAnswer.failed
+        guard session?.lid == .asking else { return session == nil ? LinkAnswer.failed : LinkAnswer.done }
+        // Without an answer from the guard, nobody knows what this Mac can do. Someone here may have made the session theirs.
+        if isNew, changedHere == before { quit() }
+        return LinkAnswer.failed
     }
 
     /// Someone at this Mac ends the session, or tries again when that didn't work.

@@ -36,18 +36,18 @@ enum AwakePlan: Equatable {
         return end
     }
 
-    /// The next time a clock on the wall shows this, at least a minute from now and a few seconds more, so that
+    /// The next time a clock on the wall shows this, at least `shortest` from now and a few seconds more, so that
     /// an end can still be started a moment after it was shown. When daylight saving begins, a time the
     /// clock skips becomes the first one after the gap; when it ends, a time it shows twice is the first of the two.
-    static func next(hour: Int, minute: Int, after now: Date, calendar: Calendar = .current) -> Date? {
+    static func next(hour: Int, minute: Int, after now: Date, shortest: TimeInterval = shortest, calendar: Calendar = .current) -> Date? {
         guard (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
         return calendar.nextDate(after: now.addingTimeInterval(shortest + 5), matching: DateComponents(hour: hour, minute: minute, second: 0),
                                  matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
     }
 
     /// The morning after an evening of unattended work.
-    static func nextMorning(after now: Date, calendar: Calendar = .current) -> AwakePlan {
-        next(hour: 9, minute: 0, after: now, calendar: calendar).map(AwakePlan.until) ?? .minutes(8 * 60)
+    static func nextMorning(after now: Date, shortest: TimeInterval = shortest, calendar: Calendar = .current) -> AwakePlan {
+        next(hour: 9, minute: 0, after: now, shortest: shortest, calendar: calendar).map(AwakePlan.until) ?? .minutes(8 * 60)
     }
 }
 
@@ -77,6 +77,8 @@ struct AwakeForm: Equatable {
     var allowsBattery = false
     /// The end of the session that is being changed.
     var current: Date?
+    /// A time of day that is closer than this means tomorrow's.
+    var shortest = AwakePlan.shortest
 
     /// `time` starts at a full hour, one to two hours from now.
     init(now: Date, calendar: Calendar = .current) {
@@ -93,7 +95,7 @@ struct AwakeForm: Equatable {
     func plan(now: Date, calendar: Calendar = .current) -> AwakePlan {
         switch choice {
         case .minutes(let minutes): return .minutes(minutes)
-        case .morning: return .nextMorning(after: now, calendar: calendar)
+        case .morning: return .nextMorning(after: now, shortest: shortest, calendar: calendar)
         case .custom:
             // Nothing to start when either isn't a number.
             guard let hours = Self.number(hours), let minutes = Self.number(minutes) else { return .minutes(0) }
@@ -101,7 +103,8 @@ struct AwakeForm: Equatable {
         case .same: return current.map(AwakePlan.until) ?? .minutes(0)
         case .time:
             let parts = calendar.dateComponents([.hour, .minute], from: time)
-            return AwakePlan.next(hour: parts.hour ?? 0, minute: parts.minute ?? 0, after: now, calendar: calendar).map(AwakePlan.until) ?? .minutes(0)
+            return AwakePlan.next(hour: parts.hour ?? 0, minute: parts.minute ?? 0, after: now, shortest: shortest, calendar: calendar)
+                .map(AwakePlan.until) ?? .minutes(0)
         }
     }
 

@@ -13,5 +13,5 @@ shot() { # name, arguments
 us="-AppleLocale en_US -AppleLanguages (en)"; tr="-AppleLocale en_TR -AppleLanguages (en)"
 WAIT=10 shot 00-warm -tryState off $us
 for f in ~/Library/Logs/DiagnosticReports/KeynodPhone*; do [ -e "$f" ] && { grep -o '"symbol":"[^"]*"' "$f" | head -30; grep -oE '"(reason|message|type)":"[^"]*"' "$f" | head; xcrun simctl spawn "$dev" log show --last 1m --predicate 'process == "KeynodPhone"' | grep -i 'fatal\|terminat\|exception' | tail -5; exit 1; }; done
-for s in on lid stale change-refused; do shot "$s" -tryState $s $us; done; xcrun simctl ui "$dev" appearance dark; shot dark-lid -tryState lid $us
+for s in ending ended-silent on; do shot "$s" -tryState $s $us; done; shot sheet -tryState ending -trySheet plain $us; xcrun simctl ui "$dev" appearance dark; shot dark-ended -tryState ended-silent $us
 ls phone | wc -l

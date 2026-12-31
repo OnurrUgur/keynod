@@ -173,6 +173,22 @@ final class AwakePlanTests: XCTestCase {
         }
     }
 
+    /// From an iPhone a session lasts at least 3 minutes. So a time that is closer means tomorrow, as it does within a minute at the Mac.
+    func testATimeThatIsTooCloseForTheIPhoneIsTomorrows() throws {
+        let istanbul = calendar("Europe/Istanbul")
+        for (now, day) in [("08:56:54", 30), ("08:56:56", 31), ("08:58:30", 31), ("08:59:30", 31), ("09:00:00", 31)] {
+            let now = date("2026-12-30T\(now)+03:00")
+            var form = AwakeForm(now: now, calendar: istanbul)
+            form.shortest = AwakePlan.shortestFromAfar
+            form.choice = .morning
+            let end = date("2026-12-\(day)T09:00:00+03:00")
+            XCTAssertEqual(try form.end(now: now, calendar: istanbul), end)
+            form.choice = .time
+            form.time = end
+            XCTAssertEqual(try form.end(now: now, calendar: istanbul), end)
+        }
+    }
+
     func testWhatIsTypedIsAWholeNumberOrNone() {
         for (text, number) in [("3", 3), (" 12 ", 12), ("0", 0), ("", 0), ("90", 90), ("1.5", nil), ("-2", nil), ("10000", nil), ("two", nil)] as [(String, Int?)] {
             XCTAssertEqual(AwakeForm.number(text), number, text)
@@ -323,20 +339,18 @@ final class AwakePlanTests: XCTestCase {
         XCTAssertEqual(charger.stopsStart(on(.charger, 100, .critical)), .hot)
         XCTAssertEqual(battery.stopsStart(on(.battery, 100, .critical)), .hot)
         XCTAssertNil(charger.stopsStart(on(.charger, 100, .serious, lidClosed: true)), "a long build gets a Mac that warm")
-        XCTAssertNil(battery.stopsStart(on(.battery, 100, .serious)))
-        XCTAssertEqual(battery.stopsStart(on(.battery, 100, .serious, lidClosed: true)), .hot, "maybe in a bag")
+        XCTAssertNil(battery.stopsStart(on(.battery, 100, .serious, lidClosed: true)))
+        let warm = on(.battery, 80, .serious, lidClosed: true)
+        XCTAssertNil(battery.ends(warm, before: warm), "however long it takes")
     }
 
     func testAReadingThatMayPassHasToComeTwice() {
-        let rules = AwakeRules(), battery = AwakeRules(allowsBattery: true)
+        let rules = AwakeRules()
         XCTAssertNil(rules.ends(on(.unknown), before: on(.charger)))
         XCTAssertNil(rules.ends(on(.unknown), before: nil))
         XCTAssertEqual(rules.ends(on(.unknown), before: on(.unknown)), .powerUnknown)
         XCTAssertNil(rules.ends(on(.charger), before: on(.unknown)))
         XCTAssertEqual(rules.ends(on(.battery), before: on(.charger)), .unplugged, "a reading that says battery is enough")
-        let warm = on(.battery, 80, .serious, lidClosed: true)
-        XCTAssertNil(battery.ends(warm, before: on(.battery, 80)))
-        XCTAssertEqual(battery.ends(warm, before: warm), .hot)
         XCTAssertEqual(rules.ends(on(.charger, 80, .critical), before: on(.charger, 80)), .hot, "at once")
     }
 }

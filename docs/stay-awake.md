@@ -20,10 +20,10 @@ The end is a moment, not a clock reading. It stays the same when you travel to a
 
 On a [paired iPhone](install.md#with-the-iphone-app), **Keep awake…** on the Mac's card offers the same lengths, from 3 minutes, and **Allow on battery**, and shows the end before you send it, in the iPhone's time. When the Mac is in another time zone, its time stands next to it. **Change…** and **Stop** work on any session, wherever it was started.
 
-The Mac decides, with the same limits as for a session started there, and answers. Until then the card says "Waiting for your Mac…", and after 45 seconds that there is no answer yet. If the Mac refuses, the card says why. It also says when a session lasts only while the lid is open, when it may use the battery, and when normal sleep couldn't be turned back on.
+The Mac decides, with the same limits as for a session started there, and answers. Until then the card says "Waiting for your Mac…", and after 45 seconds that there is no answer yet. If the Mac refuses, or can't tell within 45 seconds whether it worked, the card says so, and nothing starts later. It also says when a session lasts only while the lid is open, when it may use the battery, and when normal sleep couldn't be turned back on.
 
 - A Mac that is asleep or offline doesn't get the command. One that arrives more than a few minutes late starts nothing. One that you gave before someone started, changed or stopped a session at the Mac changes nothing there.
-- During a session the Mac reports every five minutes. When it stops for longer than twelve, the card shows the end only as the Mac's last report, and says when that was. Don't rely on the session then: the Mac may have lost power.
+- During a session the Mac reports every five minutes. When it stops for longer than twelve, the card shows the end only as the Mac's last report, and says when that was. Don't rely on the session then: the Mac may have lost power. When the time is up, the card says "Ending…" until the Mac reports that it can sleep again.
 - Only one of the two apps newer than 0.6.0? Then the iPhone has the older button, **Keep awake overnight**, until the next 09:00 and only on a charger. On a laptop it needs the [setup](#setup).
 
 ## What it doesn't change
@@ -36,7 +36,7 @@ The Mac decides, with the same limits as for a session started there, and answer
 - **On a charger** by default: on battery a session doesn't start, and unplugging ends it. When macOS doesn't say whether a charger is connected, Keynod doesn't assume one, and says that it can't tell. A desktop Mac always counts as connected, except while a UPS runs it.
 - **On battery** when you turn on **Allow on battery**. That counts for one session, and Keynod doesn't remember it. Unplugged, it doesn't start at 20% or less, and it ends at 20%, or when macOS doesn't say how full the battery is.
 - **On a charger that is too weak**, a session ends when the battery is at 10% and doesn't charge.
-- **A hot Mac** ends any session once macOS calls the heat critical. On battery with the lid closed, one step earlier: the Mac may be in a bag.
+- **A hot Mac** ends any session once macOS calls the heat critical, whatever the power source and the lid. A Mac that is only warm from long work goes on.
 
 These limits matter because macOS, while sleep is turned off for a closed lid, also skips the sleep it would force on a Mac that is overheating or has an empty battery. They are no promise that a closed Mac stays cool. It needs room for air: don't carry it in a bag while Stay Awake is on.
 
@@ -66,7 +66,7 @@ sudo rm /etc/sudoers.d/keynod-pmset
 
 ## Turning sleep back on
 
-Against idle sleep, Keynod holds an ordinary power assertion, which macOS drops when Keynod is gone (`pmset -g assertions` lists it as "Keynod Stay Awake"). The setting for a closed lid is different: macOS keeps it until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when power or heat doesn't allow it any more, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep, unless a display on a charger keeps a closed Mac awake anyway or another session has started.
+Against idle sleep, Keynod holds an ordinary power assertion, which macOS drops when Keynod is gone (`pmset -g assertions` lists it as "Keynod Stay Awake"). The setting for a closed lid is different: macOS keeps it until someone changes it, even when the app that set it crashes, and after a restart. So a small helper, part of Keynod, sets it and stays for as long as the session lasts. It turns sleep back on when the session's time is up, when power or heat doesn't allow it any more, when you stop it, and within seconds when Keynod quits, crashes or is force quit. It then checks with the system that sleep really is on. If the lid is closed by then, it puts the Mac to sleep, unless a display on a charger keeps a closed Mac awake anyway or another session has started. A Mac that is too hot goes to sleep with a display too.
 
 - **"Still awake · Try again"** means that sleep couldn't be turned back on, for example because the rule above is gone. Keynod keeps trying; **Try Again** in the panel or on the iPhone tries now. When you quit Keynod and sleep doesn't come back on, it warns you first. If you quit all the same, its helper gives up after two minutes: turn sleep on by hand, or open Keynod again.
 - **"Sleep is off"** means that something else turned sleep off: another app, or a Keynod up to 0.6.0 that didn't get to turn it on again. Keynod leaves it alone unless you click **Turn Sleep Back On** in the panel, which needs the rule above.

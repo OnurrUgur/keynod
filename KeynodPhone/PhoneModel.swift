@@ -1115,6 +1115,8 @@ extension PhoneModel {
         case "stale": awake.until = end(3); awake.at = now.addingTimeInterval(-3000)
         case "stale-checking": awake.until = end(3); awake.at = now.addingTimeInterval(-3000); state.readAt = now.addingTimeInterval(-3600)
         case "stuck": awake.until = end(1); awake.stuck = true
+        case "ending": awake.until = end(-0.01)
+        case "ended-silent": awake.until = end(-0.4); awake.at = now.addingTimeInterval(-3000)
         case "unplugged": refuse(LinkAnswer.unplugged)
         case "overtaken": refuse(LinkAnswer.overtaken)
         case "late": refuse(LinkAnswer.late)

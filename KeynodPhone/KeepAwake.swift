@@ -20,6 +20,7 @@ struct KeepAwakeControls: View {
                     } else if let end = awake.sessionEnd(now: context.date) {
                         session(awake, end: end, now: context.date)
                     } else {
+                        if awake.isEnding(now: context.date) { ending(awake, now: context.date) }
                         Button { isPicking = true } label: {
                             Label("Keep awake\u{2026}", systemImage: "moon")
                                 .frame(maxWidth: .infinity)
@@ -58,7 +59,7 @@ struct KeepAwakeControls: View {
             if old.stuck != true { say(stuckText) }
         } else if let end = new.sessionEnd(now: now) {
             if end != old.sessionEnd(now: now) || old.stuck == true { say("\(macName ?? "Your Mac") stays awake until \(AwakeText.short(end, now: now))") }
-        } else if old.isRepeated(now: now) {
+        } else if old.isRepeated(now: now), !new.isRepeated(now: now) {
             say("\(macName ?? "Your Mac") can sleep again")
         }
     }
@@ -70,9 +71,7 @@ struct KeepAwakeControls: View {
         VStack(alignment: .leading, spacing: 4) {
             // Nobody knows about a Mac that has stopped reporting, so it doesn't look like one that is awake.
             if awake.isStale(now: now) {
-                Label("Last report: awake until \(AwakeText.short(end, now: now))", systemImage: "moon")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
+                lastReport(end, now: now)
             } else {
                 Label("Awake until \(AwakeText.short(end, now: now))", systemImage: "moon.fill")
                     .font(.headline)
@@ -96,6 +95,24 @@ struct KeepAwakeControls: View {
                 Text("Stop").frame(maxWidth: .infinity)
             }
         }
+    }
+
+    /// The time is up, but only the Mac can say that it may sleep again.
+    @ViewBuilder private func ending(_ awake: LinkAwake, now: Date) -> some View {
+        if awake.isStale(now: now), let end = awake.until ?? awake.lidOpenUntil {
+            VStack(alignment: .leading, spacing: 4) {
+                lastReport(end, now: now)
+                stale(awake, now: now)
+            }
+        } else {
+            progress("Ending\u{2026}")
+        }
+    }
+
+    private func lastReport(_ end: Date, now: Date) -> some View {
+        Label("Last report: awake until \(AwakeText.short(end, now: now))", systemImage: "moon")
+            .font(.headline)
+            .foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func stale(_ awake: LinkAwake, now: Date) -> some View {
@@ -190,6 +207,7 @@ private struct KeepAwakeSheet: View {
         // Someone who changes one thing shouldn't change the other without noticing.
         form.change(from: awake?.sessionEnd())
         form.allowsBattery = awake?.sessionEnd() != nil && awake?.battery == true
+        form.shortest = AwakePlan.shortestFromAfar
         switch UserDefaults.standard.string(forKey: "trySheet") {
         case "custom": form.choice = .custom
         case "time": form.choice = .time

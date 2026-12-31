@@ -317,8 +317,10 @@ final class AwakeGuardCore {
     private func finish(_ end: AwakeGuard.End) {
         // macOS doesn't look at the lid again when sleep is allowed again: a closed Mac would stay awake.
         // Not when the user is logging out or runs `pmset` themselves.
-        let sleeps = !skipsSleep && end != .signal && end != .turnedOnElsewhere && wantsSleep(after: end)
-        phase = sleeps ? .leaving(end, tries: 3, next: world.uptime() + Self.sleepDelay) : .done
+        // Keynod may have seen the heat first: then this guard only heard "stop".
+        let why = world.conditions().heat == .critical ? .hot : end
+        let sleeps = !skipsSleep && end != .signal && end != .turnedOnElsewhere && wantsSleep(after: why)
+        phase = sleeps ? .leaving(why, tries: 3, next: world.uptime() + Self.sleepDelay) : .done
         // The next session doesn't have to wait for that, and stops it.
         world.dropLock()
         world.report(.off(end))

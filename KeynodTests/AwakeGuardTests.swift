@@ -344,12 +344,13 @@ final class AwakeGuardTests: XCTestCase {
         XCTAssertEqual(events, [.on, .off(.powerUnknown)], "the start was the first time")
     }
 
-    func testWarmInABagEndsItAtTheSecondLook() {
+    func testOnlyCriticalHeatEndsIt() {
         conditions = AwakeConditions(power: PowerReading(source: .battery, percent: 80), isLidClosed: true)
         core.handle(.start(version: AwakeGuard.version, deadline: now.addingTimeInterval(600), seconds: 600, rules: AwakeRules(allowsBattery: true)))
         conditions.heat = .serious
-        core.tick()
-        XCTAssertEqual(events, [.on])
+        for _ in 1...3 { core.tick() }
+        XCTAssertEqual(events, [.on], "long work with the lid closed")
+        conditions.heat = .critical
         core.tick()
         XCTAssertEqual(events, [.on, .off(.hot)])
     }
@@ -377,6 +378,28 @@ final class AwakeGuardTests: XCTestCase {
         conditions.heat = .critical
         core.tick()
         XCTAssertEqual(events, [.on, .off(.hot)])
+        leave()
+        XCTAssertFalse(mac.log.contains("sleep"))
+    }
+
+    /// Keynod sees the heat too, and may be the first to say stop. It cools down a little before the Mac sleeps.
+    func testAMacThatIsTooHotSleepsAlsoWhenKeynodEndsIt() {
+        start()
+        mac.closedLidWantsSleep = false
+        conditions.isLidClosed = true
+        conditions.heat = .critical
+        core.handle(.stop)
+        XCTAssertEqual(events, [.on, .off(.stopped)])
+        conditions.heat = .serious
+        leave()
+        XCTAssertEqual(mac.log.last, "sleep")
+    }
+
+    func testAnOpenMacThatIsTooHotIsNotPutToSleepByAStopEither() {
+        start()
+        mac.closedLidWantsSleep = false
+        conditions.heat = .critical
+        core.handle(.stop)
         leave()
         XCTAssertFalse(mac.log.contains("sleep"))
     }
