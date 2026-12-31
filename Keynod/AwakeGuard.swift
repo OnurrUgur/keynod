@@ -115,6 +115,8 @@ final class AwakeGuardCore {
     private var isAlone = true
     /// Until when that keeps this one from saying that sleep is back on.
     private var doubtEnd: TimeInterval = 0
+    /// A command to turn sleep off was still running at the last try. What it did shows only a moment after it ends.
+    private var hadLateCommand = false
     private var skipsSleep = false
     /// The mark is still there after this session, so it isn't the sign of a new one.
     private var leftMark = false
@@ -260,7 +262,12 @@ final class AwakeGuardCore {
             return
         }
         let problem = result == .refused ? AwakeGuard.Problem.needsSetup : .failed
-        if isBackOn(after: result == .refused ? .refused : world.sleep.setSleepOff(false)) {
+        var undone = result
+        if result != .refused {
+            undone = world.sleep.setSleepOff(false)
+            if undone == .refused { undone = .failed } // The one before it wasn't, and may still do something.
+        }
+        if isBackOn(after: undone) {
             world.mark.remove()
             giveUp(problem)
         } else {
@@ -302,13 +309,17 @@ final class AwakeGuardCore {
 
     /// Never the command's word alone: the value has to read "on", with no late command left to change it.
     private func isBackOn(after result: SleepSwitchResult) -> Bool {
-        switch result {
-        case .done: settles(on: false) && !world.sleep.hasUnfinishedCommand
-        // Nothing was changed by it. Sleep can be on all the same, for example when nothing ever turned it off.
-        case .refused: world.sleep.isSleepOff == false && !world.sleep.hasUnfinishedCommand
-        // What the command before it did may still be on its way, and nothing would undo it.
-        case .failed: !settles(on: true) && world.sleep.isSleepOff == false && !world.sleep.hasUnfinishedCommand
+        guard !world.sleep.hasUnfinishedCommand else {
+            hadLateCommand = true
+            return false
         }
+        if result == .done, !settles(on: false) { return false }
+        // What the command before it did may still be on its way, and nothing would undo it.
+        // A refused one changed nothing. Sleep can be on all the same, for example when nothing ever turned it off.
+        if result == .failed || hadLateCommand, settles(on: true) { return false }
+        guard world.sleep.isSleepOff == false else { return false }
+        hadLateCommand = false
+        return true
     }
 
     private func settles(on off: Bool) -> Bool {

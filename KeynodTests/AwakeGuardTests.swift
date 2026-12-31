@@ -36,6 +36,12 @@ final class AwakeGuardTests: XCTestCase {
             return answer
         }
 
+        /// What a command that hung did.
+        func arrivesLate() {
+            log.append("late")
+            (off, saved) = (true, true)
+        }
+
         func sleepNow() -> Bool {
             log.append("sleep")
             guard refusesSleep == 0 else { refusesSleep -= 1; return false }
@@ -176,6 +182,16 @@ final class AwakeGuardTests: XCTestCase {
         XCTAssertTrue(mac.exists, "nothing else would ever turn it back on")
     }
 
+    func testNorIsItWhenTheRuleIsGoneInBetween() {
+        mac.answers = [true: .failed]
+        mac.turnsOffAnyway = true
+        mac.onCommand = { [mac] off in if off { mac.answers = [false: .refused] } }
+        start()
+        XCTAssertTrue(mac.off)
+        XCTAssertTrue(mac.exists)
+        XCTAssertEqual(events, [.stuck(.failed)])
+    }
+
     func testAFullDiskKeepsTheMarkOfASessionThatEndedBadly() {
         mac.off = true
         mac.exists = true
@@ -256,6 +272,32 @@ final class AwakeGuardTests: XCTestCase {
         mac.hasUnfinishedCommand = false
         core.handle(.stop)
         XCTAssertEqual(events.last, .off(.stopped))
+    }
+
+    /// It ends just before the next try, and turns sleep off a moment later.
+    func testALateCommandKeepsTheMarkUntilItsValueHasShown() {
+        for result in [SleepSwitchResult.done, .failed, .refused] {
+            let mac = FakeMac()
+            let core = AwakeGuardCore(world: AwakeGuardWorld(
+                sleep: mac, mark: mac, conditions: { [unowned self] in conditions }, takeLock: { _ in true }, dropLock: {},
+                now: { [unowned self] in now }, uptime: { [unowned self] in uptime },
+                pause: { [unowned self] in uptime += $0; if uptime > 7000.3, !mac.log.contains("late") { mac.arrivesLate() } },
+                report: { _ in }))
+            uptime = 5000
+            (mac.exists, mac.hasUnfinishedCommand) = (true, true)
+            core.handle(.restore(anyones: false))
+            XCTAssertTrue(mac.exists)
+            uptime = 7000
+            mac.hasUnfinishedCommand = false
+            mac.answers = [false: result]
+            core.tick()
+            XCTAssertTrue(mac.exists, "\(result): sleep is off now")
+            mac.answers = [:]
+            for _ in 0..<10 where !core.isDone { uptime += max(0.1, core.untilNextTick); core.tick() }
+            XCTAssertTrue(core.isDone)
+            XCTAssertFalse(mac.exists)
+            XCTAssertFalse(mac.off)
+        }
     }
 
     func testARemovedRuleIsNamed() {

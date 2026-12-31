@@ -153,6 +153,10 @@ final class StayAwake: ObservableObject {
         var patience: TimeInterval = 90
         /// How long the iPhone's command waits for a session to start. Several calls of sudo fit into it.
         var startPatience: TimeInterval = 45
+        /// Between two looks at the lid and the power.
+        var tick: TimeInterval = AwakeGuardCore.tick
+        /// Before another guard tries what the last one couldn't finish.
+        var pause: TimeInterval = 60
         var now: () -> Date = { Date() }
         /// Seconds on a clock that goes on while the Mac sleeps and that setting the time doesn't change.
         var uptime: () -> TimeInterval
@@ -620,7 +624,7 @@ final class StayAwake: ObservableObject {
         isStuckNow()
         // A guard that is stuck tries again by itself. Without one, this does.
         let number = linkNumber
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + world.pause) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.linkNumber == number, self.isStuck else { return }
                 self.restarts = 2
@@ -679,10 +683,13 @@ final class StayAwake: ObservableObject {
     /// whether that is over, and removes the mark.
     private func lookAgain() {
         let number = linkNumber
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + world.pause) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.phase == .off, self.linkNumber == number, self.world.mark.exists else { return }
+                let isOver = self.world.isSleepOff() == false
                 self.restore()
+                // A closed Mac was put to sleep after the session. If it is awake now, someone may be using it.
+                if isOver { self.link?.send(.skipSleep) }
             }
         }
     }
@@ -695,9 +702,9 @@ final class StayAwake: ObservableObject {
 
     private func watch() {
         guard session != nil || isStuck else { return }
-        let left = isStuck ? AwakeGuardCore.tick : timeLeft
+        let left = isStuck ? world.tick : timeLeft
         timer?.invalidate()
-        let timer = Timer(timeInterval: max(0.05, min(AwakeGuardCore.tick, left)), repeats: false) { [weak self] _ in
+        let timer = Timer(timeInterval: max(0.05, min(world.tick, left)), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(timer, forMode: .common) // Also while a menu is open.

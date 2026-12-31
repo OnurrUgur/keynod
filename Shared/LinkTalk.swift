@@ -9,6 +9,8 @@ struct LinkTalk: Codable, Equatable {
         var text: String
         /// Since when someone can see it. Nil while the app is in the background.
         var seen: Date?
+        /// The command, when there was no answer to it. It may still come.
+        var unanswered: LinkAsked?
 
         func isShown(now: Date) -> Bool { seen.map { now.timeIntervalSince($0) < 5 * 60 } ?? true }
     }
@@ -38,6 +40,10 @@ struct LinkTalk: Codable, Equatable {
             let isNewSession = last.map { $0.sessionEnd(now: now) == nil } == true && state.sessionEnd(now: now) != nil
             if last?.stuck == true || isNewSession && problem.action != "lock" { self.problem = nil }
         }
+        if let late = problem?.unanswered, state.answers?.contains(where: { $0.id == late.id }) == true {
+            problem = nil
+            asked.insert(late, at: 0)
+        }
         var settled = 0
         for (index, one) in asked.enumerated() {
             guard let answer = state.answers?.last(where: { $0.id == one.id }) else { continue }
@@ -54,21 +60,25 @@ struct LinkTalk: Codable, Equatable {
         // The Mac reports again and says nothing about it.
         if let over = asked.last(where: { $0.isOver(by: state) }) {
             asked.removeAll { $0.isOver(by: state) }
-            problem = Problem(action: over.action, text: Self.neverAnswered, seen: seen)
+            neverAnswered(over, seen: seen)
         }
         // Whatever the Mac said about the command, that is what it was for.
         if problem?.action == "awake-off", !state.isRepeated(now: now) { problem = nil }
     }
 
     /// After a look at iCloud: the Mac won't answer any more, and one without a session may not report for weeks.
-    /// Says so for a few minutes, and not for as long as that takes.
-    mutating func giveUp(seen: Date?, now: Date = Date()) {
+    /// Says so for a few minutes, and not for as long as that takes. `state`: what the Mac reported last.
+    mutating func giveUp(_ state: LinkAwake?, seen: Date?, now: Date = Date()) {
         guard let last = asked.last, last.wait(now: now) == .never else { return }
         asked = []
-        problem = Problem(action: last.action, text: Self.neverAnswered, seen: seen)
+        // The session is over, so nobody misses the answer.
+        if last.action == "awake-off", let state, !state.isRepeated(now: now) { return }
+        neverAnswered(last, seen: seen)
     }
 
-    private static let neverAnswered = "The Mac never answered. If it hasn\u{2019}t happened by now, it won\u{2019}t."
+    private mutating func neverAnswered(_ one: LinkAsked, seen: Date?) {
+        problem = Problem(action: one.action, text: "The Mac never answered. If it hasn\u{2019}t happened by now, it won\u{2019}t.", seen: seen, unanswered: one)
+    }
 
     /// The app is on the screen.
     mutating func see(now: Date = Date()) {

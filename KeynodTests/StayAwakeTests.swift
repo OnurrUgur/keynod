@@ -45,6 +45,8 @@ final class StayAwakeTests: XCTestCase {
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         var uptime: TimeInterval = 5000
         var patience: TimeInterval = 90
+        var tick: TimeInterval = 10
+        var pause: TimeInterval = 60
         let defaults = UserDefaults(suiteName: "keynod-tests-\(UUID().uuidString)")!
 
         var held: [FakeHold] { holds.filter(\.isHeld) }
@@ -74,7 +76,7 @@ final class StayAwakeTests: XCTestCase {
             }, askForSetup: { answer in
                 mac.setupAnswers.append(answer)
                 return { mac.closedSetups += 1 }
-            }, lockScreen: { mac.locks += 1 }, patience: mac.patience, now: { mac.look() }, uptime: { mac.uptime }, defaults: mac.defaults))
+            }, lockScreen: { mac.locks += 1 }, patience: mac.patience, tick: mac.tick, pause: mac.pause, now: { mac.look() }, uptime: { mac.uptime }, defaults: mac.defaults))
         return (awake, mac)
     }
 
@@ -981,6 +983,41 @@ final class StayAwakeTests: XCTestCase {
         await report(.off(.stopped), mac.links[0])
         XCTAssertEqual(awake.phase, .off)
         XCTAssertNil(awake.ended, "somebody asked for that")
+    }
+
+    /// By itself, without anyone calling `tick`.
+    func testItGoesOnLookingAtTheLidWhileSleepIsStuckOff() async throws {
+        let mac = Mac()
+        mac.tick = 0.05
+        let (awake, _) = make(mac)
+        try awake.begin(.minutes(60))
+        await report(.on, mac.links[0])
+        (mac.mark.exists, mac.sleepOff) = (true, true)
+        awake.turnOff()
+        await report(.stuck(.failed), mac.links[0])
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(mac.locks, 0)
+        (mac.conditions.isLidClosed, mac.conditions.closedLidWantsSleep) = (true, true)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(mac.locks, 1)
+    }
+
+    /// The mark can't be removed. The Mac was put to sleep after the session, and someone woke it up again from afar.
+    func testLookingAgainDoesNotPutTheMacToSleep() async throws {
+        for isOffAgain in [false, true] {
+            let mac = Mac()
+            mac.pause = 0.05
+            let (awake, _) = make(mac)
+            try awake.begin(.minutes(60))
+            await report(.on, mac.links[0])
+            (mac.mark.exists, mac.sleepOff) = (true, false)
+            awake.turnOff()
+            await report(.off(.stopped), mac.links[0])
+            mac.sleepOff = isOffAgain
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertEqual(mac.links.count, 2)
+            XCTAssertEqual(mac.links.last?.sent, isOffAgain ? [.restore(anyones: false)] : [.restore(anyones: false), .skipSleep])
+        }
     }
 
     func testAQuickLookDoesNotLeaveAClosedMacUnlocked() async {
