@@ -276,8 +276,8 @@ enum CLI {
 
     // MARK: import
 
-    private static let importUsage = "usage: keynod import <file> [--title \"T\"] [--map] [--plain NAME]... [--dry-run], "
-        + "or keynod import --check <file> [--title \"T\"]"
+    private static let importUsage = "usage: keynod import <file|-> [--title \"T\"] [--map] [--plain NAME]... [--dry-run], "
+        + "or keynod import --check <file|-> [--title \"T\"]"
 
     /// `keynod import <file>`: the variables of a dotenv file become one new secret, one concealed
     /// field per variable (`--plain` names the exceptions), in a single `create` request (always approved; see `CLIServer.create`).
@@ -304,7 +304,7 @@ enum CLI {
             case "--map": writeMap = true
             case "--check": check = true
             default:
-                guard path == nil, !a.hasPrefix("-") else { fail("import: unexpected \"\(a)\" (\(importUsage))") }
+                guard path == nil, (!a.hasPrefix("-") || a == "-") else { fail("import: unexpected \"\(a)\" (\(importUsage))") }
                 path = a
             }
             i += 1
@@ -313,27 +313,55 @@ enum CLI {
         guard !check || (!dryRun && !writeMap && plain.isEmpty) else {
             fail("import: --check only compares names; it takes no --map, --plain or --dry-run")
         }
-        guard let file = ApprovalText.destination(path, cwd: cwd(), home: NSHomeDirectory(), realpath: realPath) else {
-            fail("import: unsupported path \"\(path)\" (use an absolute, relative or ~/ path)")
+        let fromStdin = (path == "-")
+        if fromStdin, title == nil || title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+            fail("import: --title is required when reading from standard input")
         }
-        let shown = ApprovalText.tilde(file, home: NSHomeDirectory())
-        let data = readImportFile(file, shown: shown)
+        let file: String
+        let shown: String
+        let data: Data
+        if fromStdin {
+            file = cwd()
+            shown = "standard input"
+            data = readImportStdin()
+        } else {
+            guard let resolved = ApprovalText.destination(path, cwd: cwd(), home: NSHomeDirectory(), realpath: realPath) else {
+                fail("import: unsupported path \"\(path)\" (use an absolute, relative or ~/ path)")
+            }
+            file = resolved
+            shown = ApprovalText.tilde(file, home: NSHomeDirectory())
+            data = readImportFile(file, shown: shown)
+        }
         guard let text = String(data: data, encoding: .utf8) else { fail("import: \(shown) is not UTF-8 text") }
         let plan: DotEnv.Plan
         do {
             plan = try DotEnv.plan(try DotEnv.parse(text))
         } catch {
+            if fromStdin, "\(error)".contains("no variable with a value to import") {
+                fail("import: \(shown): \(error) (the command before the \"|\" may have failed)")
+            }
             fail("import: \(shown): \(error)")
         }
         let name = (title ?? DotEnv.defaultTitle(for: file)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !name.contains("\n") else { fail("import: the title must be one non-empty line") }
         let names = plan.variables.map(\.name)
         plan.notes.forEach { fputs("keynod: note: \($0)\n", stderr) }
-        if check { importCheck(plan, file: file, shown: shown, title: name) }
+        let refs = DotEnv.unresolvedReferences(in: plan.variables)
+        if !refs.isEmpty {
+            let refNames = refs.map(\.name).joined(separator: ", ")
+            var message = "import: \(shown) has unresolved 1Password references in: \(refNames) (values not shown)."
+            message += "\nResolve them first, then import the real values, for example:"
+            message += "\n  op inject --in-file .env | keynod import - --title \"\(ApprovalText.flatten(name))\""
+            if refs.contains(where: { $0.value.contains(" ") }) {
+                message += "\nA reference with a space (such as op://dev/aws/Access Keys/id) must be written as {{ op://dev/aws/Access Keys/id }} in the file before op inject can read it."
+            }
+            fail(message)
+        }
+        if check { importCheck(plan, file: fromStdin ? cwd() + "/(stdin)" : file, shown: shown, title: name) }
         if let unknown = plain.first(where: { !names.contains($0) }) {
             fail("import: --plain \(unknown): \(shown) has no variable of that name with a value")
         }
-        let folder = (file as NSString).deletingLastPathComponent
+        let folder = fromStdin ? cwd() : (file as NSString).deletingLastPathComponent
         let mapPath = folder == "/" ? "/" + ProjectMap.fileName : folder + "/" + ProjectMap.fileName
         let entries = names.map { (name: $0, ref: "\(name)/\($0)") }
         let map = ProjectMap.render(entries)
@@ -400,15 +428,19 @@ enum CLI {
             print("or name them all in a \(ProjectMap.fileName) (see `keynod help`).")
         }
         print("")
-        print("The values are still in plain text in \(shown). `keynod import --check \(ApprovalText.shellPath(file, home: NSHomeDirectory()))` says")
-        print("whether every name in it is mapped; once nothing reads the file, delete it.")
-        switch gitHistory(of: file) {
-        case .tracked:
-            print("warning: \(shown) is tracked by git, so these values are in the repository's history.")
-        case .committed:
-            print("warning: \(shown) was committed to git before, so these values are in the repository's history.")
-        case .untracked:
-            break
+        if fromStdin {
+            print("The values were read from standard input; Keynod did not write them to a file.")
+        } else {
+            print("The values are still in plain text in \(shown). `keynod import --check \(ApprovalText.shellPath(file, home: NSHomeDirectory()))` says")
+            print("whether every name in it is mapped; once nothing reads the file, delete it.")
+            switch gitHistory(of: file) {
+            case .tracked:
+                print("warning: \(shown) is tracked by git, so these values are in the repository's history.")
+            case .committed:
+                print("warning: \(shown) was committed to git before, so these values are in the repository's history.")
+            case .untracked:
+                break
+            }
         }
         print("A key that was ever committed, shared, or read by an AI agent is not safe just because it moved:")
         print("rotate it with its provider and store the new one.")
@@ -464,13 +496,17 @@ enum CLI {
         }
         print("")
         guard result.isComplete, let map else {
-            print("Keep the file for now: not everything in it reaches a command through Keynod.")
+            print(shown == "standard input" ? "Not everything in it reaches a command through Keynod." : "Keep the file for now: not everything in it reaches a command through Keynod.")
             exit(1)
         }
         if (try? allowance(of: map))?.allowed != true { print("Next: keynod allow (\(shownMap ?? ProjectMap.fileName) isn't allowed yet).") }
         print("Every name is mapped; values weren't compared. Check that \(shownMap ?? ProjectMap.fileName) names the secrets you mean.")
-        let rm = ApprovalText.pathDisplaysFaithfully(file) ? ": rm \(ApprovalText.shellPath(file, home: NSHomeDirectory()))" : "."
-        print("Once your project runs through `keynod run`, the file can go\(rm)")
+        if shown == "standard input" {
+            print("The values came from standard input (not a file on disk).")
+        } else {
+            let rm = ApprovalText.pathDisplaysFaithfully(file) ? ": rm \(ApprovalText.shellPath(file, home: NSHomeDirectory()))" : "."
+            print("Once your project runs through `keynod run`, the file can go\(rm)")
+        }
         exit(0)
     }
 
@@ -505,6 +541,13 @@ enum CLI {
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         handle.write(Data(text.utf8))
         return true
+    }
+
+    /// Standard input for `keynod import -`: at most 1 MB, like a file.
+    private static func readImportStdin() -> Data {
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        guard data.count <= AppModel.maxFileSize else { fail("import: standard input is larger than 1 MB") }
+        return data
     }
 
     /// The file `keynod import` reads: a regular file, not a symlink (so the approval names the

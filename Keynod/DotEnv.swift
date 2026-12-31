@@ -219,6 +219,11 @@ enum DotEnv {
         return Plan(variables: variables, notes: notes, leftOut: order.filter(passedOver.contains))
     }
 
+    /// Values that are still a reference to another tool's secret store, not the secret itself.
+    static func unresolvedReferences(in variables: [Entry]) -> [Entry] {
+        variables.filter { $0.value.hasPrefix("op://") }
+    }
+
     // MARK: Settings and secrets
 
     /// Words that mark a variable as a secret, whatever its value looks like.

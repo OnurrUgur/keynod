@@ -129,6 +129,8 @@ final class ApprovalTextTests: XCTestCase {
         XCTAssertEqual(source(["keynod", "import", ".env", "--map", "--plain", "PORT", "--plain", "NODE_ENV"]), "/Users/dev/src/app/.env")
         XCTAssertEqual(source(["keynod", "import", "--check", ".env"]), "/Users/dev/src/app/.env")
         XCTAssertNil(source(["keynod", "import", ".env", "--plain"]), "--plain without its value")
+        XCTAssertEqual(source(["keynod", "import", "-", "--title", "My App"]), "-", "stdin is a source, not a path")
+        XCTAssertEqual(source(["keynod", "import", "--title", "My App", "-"]), "-")
     }
 
     // MARK: Command text
@@ -136,6 +138,8 @@ final class ApprovalTextTests: XCTestCase {
     func testImportNamesTheFileItReads() {
         XCTAssertEqual(commandLine(purpose: "import", argv: ["keynod", "import", ".env"], home: home,
                                    target: "/Users/dev/src/app/.env"), "keynod import ~/src/app/.env")
+        XCTAssertEqual(commandLine(purpose: "import", argv: ["keynod", "import", "-", "--title", "My App"], home: home,
+                                   target: "-"), "keynod import - (standard input)")
         XCTAssertEqual(commandLine(purpose: "secret add", argv: ["keynod", "secret", "add"], home: home), "keynod secret add")
     }
 
