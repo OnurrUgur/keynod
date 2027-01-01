@@ -261,6 +261,49 @@ final class AwakeLinkTests: XCTestCase {
         XCTAssertEqual(card, LinkTalk())
     }
 
+    /// A Mac without a session has no reason to report again, so its silence would stay on the card for weeks.
+    func testTheCardGivesUpOnAMacThatNeverAnswers() {
+        let lock = asked("lock")
+        var card = talk(lock)
+        card.giveUp(report(), seen: now, now: now.addingTimeInterval(300))
+        XCTAssertEqual(card.asked, [lock], "it may still come")
+        let later = now.addingTimeInterval(3600)
+        XCTAssertEqual(lock.wait(now: later), .never)
+        card.giveUp(report(), seen: later, now: later)
+        XCTAssertEqual(card.asked, [])
+        XCTAssertEqual(card.problem?.isShown(now: later), true)
+        XCTAssertEqual(card.problem?.isShown(now: later.addingTimeInterval(600)), false)
+        // It comes after all.
+        var refused = card
+        card.hear(report(nil, [answer(lock)], at: 3600), after: report(), seen: later, now: later)
+        XCTAssertEqual(card, LinkTalk())
+        refused.hear(report(nil, [answer(lock, LinkAnswer.late)], at: 3600), after: report(), seen: later, now: later)
+        XCTAssertEqual(refused.problem?.text, answer(lock, LinkAnswer.late).problem(with: "lock"))
+    }
+
+    /// A closed Mac can fall asleep before its answer is out. What it reported before that says enough.
+    func testTheCardDoesNotMissTheAnswerToAStopThatWorked() {
+        let later = now.addingTimeInterval(3600)
+        for (state, isMissed) in [(report(), false), (report(7200), true), (nil, true)] {
+            var card = talk(asked("awake-off"))
+            card.giveUp(state, seen: later, now: later)
+            XCTAssertEqual(card.asked, [])
+            XCTAssertEqual(card.problem != nil, isMissed)
+        }
+    }
+
+    /// Asked twice while the Mac was offline: the first one comes too late, the second one works.
+    func testAnOldRefusalGoesWhenTheSameWorksAfterAll() {
+        for action in ["lock", "sleep"] {
+            let first = asked(action), second = asked(action, 1)
+            var card = talk(first, second)
+            card.hear(report(nil, [answer(first, LinkAnswer.late)]), after: report(), seen: now, now: now)
+            XCTAssertNotNil(card.problem)
+            card.hear(report(nil, [answer(first, LinkAnswer.late), answer(second)]), after: report(), seen: now, now: now)
+            XCTAssertNil(card.problem, action)
+        }
+    }
+
     func testTheLastProblemGoesOnceItIsSolved() {
         /// Whether the card still says it when `new` follows `old`.
         func stays(_ action: String, _ new: LinkAwake, after old: LinkAwake?) -> Bool {
