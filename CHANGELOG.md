@@ -4,6 +4,10 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `make dev` builds again with new versions of Xcode. Since 0.6.0 it stopped with "Multiple commands produce".
+
 ## [0.7.0] - 2027-01-01
 
 ### Added

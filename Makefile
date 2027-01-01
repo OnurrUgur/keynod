@@ -55,7 +55,7 @@ link:
 # keychain items, data folder and `keynod-dev` command, and says so everywhere (see DevMode.swift).
 # Builds, links ~/.local/bin/keynod-dev and opens it.
 DEV_APP := build-dev/Build/Products/Debug/Keynod Dev.app
-DEV_SETTINGS := SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG KEYNOD_DEV_MODE' PRODUCT_NAME='Keynod Dev' \
+DEV_SETTINGS := SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG KEYNOD_DEV_MODE' KEYNOD_PRODUCT_NAME='Keynod Dev' \
 	PRODUCT_BUNDLE_IDENTIFIER='$$(KEYNOD_BUNDLE_PREFIX).app.dev' CODE_SIGN_ENTITLEMENTS=Keynod/KeynodMac.entitlements
 
 dev: project

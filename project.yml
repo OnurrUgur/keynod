@@ -44,6 +44,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(KEYNOD_BUNDLE_PREFIX).app
+        # `make dev` changes this one: PRODUCT_NAME on the command line would rename Verqod's products too.
+        KEYNOD_PRODUCT_NAME: Keynod
+        PRODUCT_NAME: $(KEYNOD_PRODUCT_NAME)
         DEVELOPMENT_TEAM: $(KEYNOD_TEAM_ID)
         # Keynod/KeynodMac.entitlements (keychain only) or Keynod/Keynod.entitlements (keychain + iCloud),
         # chosen in Local.xcconfig. Empty without a Team ID: such a build starts, but its Vault can't store anything.

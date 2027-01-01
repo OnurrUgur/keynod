@@ -57,7 +57,7 @@ jobs:
         run: |
           xcodebuild -project Keynod.xcodeproj -scheme Keynod -configuration Debug \
             -destination 'platform=macOS' -derivedDataPath build-dev \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG KEYNOD_DEV_MODE' PRODUCT_NAME='Keynod Dev' \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG KEYNOD_DEV_MODE' KEYNOD_PRODUCT_NAME='Keynod Dev' \
             PRODUCT_BUNDLE_IDENTIFIER='dev.keynod.app.dev' CODE_SIGNING_ALLOWED=NO build
       - name: A Release build refuses development mode
         run: |
