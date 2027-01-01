@@ -29,9 +29,9 @@ op inject --in-file .env | keynod import - --title "My App"
 doppler secrets download --no-file --format env | keynod import - --title "My App"
 ```
 
-The values go straight from one tool to Keynod and are not written to a file by Keynod. Same limits and the same single approval as a file import.
+The values go straight from one tool to Keynod and are not written to a file by Keynod. Same limits and the same single approval as a file import; the approval says "standard input" where it would name the file. `--map` writes the `keynod.toml` in the current folder.
 
-If a value is an unresolved 1Password reference (`op://...`), the import stops before approval and names the variables. Resolve references first (for example with `op inject`), then import the real values.
+If a value is an unresolved 1Password reference (`op://...` or `{{ op://... }}`), the import stops before approval and names the variables. Resolve references first (for example with `op inject`), then import the real values. `--check` compares names only, so it also works on a `.env` that keeps its references.
 
 ## What it does with the file
 

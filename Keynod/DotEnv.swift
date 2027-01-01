@@ -219,9 +219,13 @@ enum DotEnv {
         return Plan(variables: variables, notes: notes, leftOut: order.filter(passedOver.contains))
     }
 
-    /// Values that are still a reference to another tool's secret store, not the secret itself.
+    /// Values that are still a reference to another tool's secret store, not the secret itself:
+    /// 1Password's `op://...`, also inside the `{{ }}` that `op inject` needs when it holds a space.
     static func unresolvedReferences(in variables: [Entry]) -> [Entry] {
-        variables.filter { $0.value.hasPrefix("op://") }
+        variables.filter { variable in
+            guard variable.value.hasPrefix("{{") else { return variable.value.hasPrefix("op://") }
+            return variable.value.dropFirst(2).drop(while: \.isWhitespace).hasPrefix("op://")
+        }
     }
 
     // MARK: Settings and secrets

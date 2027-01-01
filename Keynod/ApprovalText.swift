@@ -196,7 +196,8 @@ enum ApprovalText {
     /// (see `destination`): the one argument after `import` that isn't a flag,
     /// where `--title` and `--plain` take a value and `--map`, `--check` and
     /// `--dry-run` take none. Nil when there isn't exactly one, or another flag appears. The command parses its
-    /// arguments the same way, so the approval names the file it read.
+    /// arguments the same way, so the approval names the file it read. "-" is standard
+    /// input and stays "-", which no file resolves to: a path is always absolute here.
     static func importSource(argv: [String], cwd: String, home: String, realpath: (String) -> String?) -> String? {
         guard argv.count >= 3, argv[1] == "import" else { return nil }
         var file: String?
