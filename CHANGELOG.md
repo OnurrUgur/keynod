@@ -4,6 +4,8 @@ What changed in each Keynod release. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
 ### Added
 
 - **Keep Mac Awake** under the moon, in Keynod's window and in the menu bar's popover: 15 or 30 minutes, 1, 2 or 4 hours, until the next 09:00, until a time you pick, or a length of your own. It shows when the session ends before you start it, and the time left while it runs. You can extend, change or stop it. A click on the moon used to start a session until 09:00; now it opens this. ([docs/stay-awake.md](docs/stay-awake.md), [#96](https://github.com/OnurrUgur/keynod/issues/96))
@@ -138,7 +140,8 @@ First public release.
 - iPhone Face ID approvals over your private iCloud (Secure Enclave keys, no Keynod server), and Claude Code hooks (`keynod hooks install`) for permission prompts, questions, plan approvals and finished turns while Remote Mode is on.
 - Key Catcher: spots 27 kinds of copied API keys, tokens and PEM private keys locally (no clipboard history) and offers to save them.
 
-[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/OnurrUgur/keynod/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/OnurrUgur/keynod/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/OnurrUgur/keynod/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OnurrUgur/keynod/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/OnurrUgur/keynod/compare/v0.3.0...v0.4.0
